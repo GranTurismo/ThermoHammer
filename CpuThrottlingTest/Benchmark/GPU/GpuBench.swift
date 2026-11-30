@@ -87,8 +87,10 @@ final class GpuBench {
             }
             if done - lastPresent > 33_000_000 {   // ~30 fps on screen, never timed
                 lastPresent = done
-                show(scene.output)
-                onFrame(sceneT, fps)
+                autoreleasepool {                  // the drawable and its command buffer, freed every frame
+                    show(scene.output)
+                    onFrame(sceneT, fps)
+                }
             }
         }
         return (starts, durs)

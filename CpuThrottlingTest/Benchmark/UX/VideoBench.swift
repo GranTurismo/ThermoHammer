@@ -23,12 +23,14 @@ final class VideoBench {
         var results: [VideoCodecResult] = []
         for (i, clip) in VideoClip.allCases.enumerated() {
             guard isActive() else { break }
-            do {
-                results.append(try decode(clip, isActive: isActive) { f, fps, img, pos in onProgress(Double(i) + f, fps, clip, img, pos) })
-            } catch {
-                results.append(VideoCodecResult(clip: clip, fps: 0, decoder: nil, hardware: false, error: error.localizedDescription))
-                onProgress(Double(i) + 1, 0, clip, nil, nil)
-                Thread.sleep(forTimeInterval: 1)   // the stage says why for a moment
+            autoreleasepool {                      // each clip's samples, decoder and previews go before the next
+                do {
+                    results.append(try decode(clip, isActive: isActive) { f, fps, img, pos in onProgress(Double(i) + f, fps, clip, img, pos) })
+                } catch {
+                    results.append(VideoCodecResult(clip: clip, fps: 0, decoder: nil, hardware: false, error: error.localizedDescription))
+                    onProgress(Double(i) + 1, 0, clip, nil, nil)
+                    Thread.sleep(forTimeInterval: 1)   // the stage says why for a moment
+                }
             }
         }
         return VideoResult(codecs: results)
@@ -99,18 +101,20 @@ final class VideoBench {
             onProgress(min(1, el / (Self.warmupS + Self.measureS)), fps, image, at)
         }
         while !done && isActive() {
-            for (i, s) in list.enumerated() {
-                VTDecompressionSessionDecodeFrame(session, sampleBuffer: s, flags: flags, frameRefcon: nil, infoFlagsOut: nil)
-                if i % 20 == 19 { report() }
+            try autoreleasepool {                  // a pass of the clip: its previews freed as it ends
+                for (i, s) in list.enumerated() {
+                    VTDecompressionSessionDecodeFrame(session, sampleBuffer: s, flags: flags, frameRefcon: nil, infoFlagsOut: nil)
+                    if i % 20 == 19 { report() }
+                }
+                VTDecompressionSessionWaitForAsynchronousFrames(session)
+                let now = DispatchTime.now().uptimeNanoseconds
+                let el = Double(now - start) / 1e9
+                let (frames, failed) = counter.lock.withLock { (counter.frames, counter.failed) }
+                if failed != noErr && frames == 0 { throw GpuError(message: "\(clip.label) decode failed (\(failed))") }
+                if measuredFrom == 0 && el >= Self.warmupS { measuredFrom = now; framesAtMeasure = frames }
+                report()
+                done = el >= Self.warmupS + Self.measureS
             }
-            VTDecompressionSessionWaitForAsynchronousFrames(session)
-            let now = DispatchTime.now().uptimeNanoseconds
-            let el = Double(now - start) / 1e9
-            let (frames, failed) = counter.lock.withLock { (counter.frames, counter.failed) }
-            if failed != noErr && frames == 0 { throw GpuError(message: "\(clip.label) decode failed (\(failed))") }
-            if measuredFrom == 0 && el >= Self.warmupS { measuredFrom = now; framesAtMeasure = frames }
-            report()
-            done = el >= Self.warmupS + Self.measureS
         }
         let end = DispatchTime.now().uptimeNanoseconds
         let frames = counter.lock.withLock { counter.frames }

@@ -16,7 +16,7 @@ struct ContentView: View {
     @StateObject private var benchHistory = BenchmarkHistoryStore.shared
     @StateObject private var benchDismissals = BenchmarkUpdateDismissals.shared
     @Environment(\.requestReview) private var requestReview   // the App Store's rating sheet (ReviewPrompt)
-    @State private var runBenchmark = false            // the run kind picked: stress test or benchmark
+    @State private var runBenchmark = true             // the run kind picked: the benchmark (as on Android) or the stress test
 
     @State private var selectedDuration: TestDuration = .minutes5
     @State private var selectedThreadingType: StressThreadingType = .multi
@@ -639,9 +639,9 @@ struct ContentView: View {
     @ViewBuilder private var runControls: some View {
         VStack(spacing: 10) {
             if !engine.isRunning {
-                // run kind: the sustained stress test, or the five-section benchmark
+                // run kind: the five-section benchmark (first, as on Android), or the sustained stress test
                 HStack(spacing: 10) {
-                    ForEach([false, true], id: \.self) { bench in
+                    ForEach([true, false], id: \.self) { bench in
                         Button {
                             runBenchmark = bench
                             ThermoHaptics.tap()
@@ -656,7 +656,7 @@ struct ContentView: View {
                     }
                 }
                 if runBenchmark {
-                    Text("WHOLE PHONE · FIVE SECTIONS · SAME TESTS AS ANDROID")
+                    Text("WHOLE \(LeaderboardService.isMac ? "MAC" : "PHONE") · FIVE SECTIONS · SAME TESTS ON EVERY DEVICE")
                         .font(ThermoFont.mono(8)).foregroundColor(Forge.ink2)
                     myRunsButton
                 }

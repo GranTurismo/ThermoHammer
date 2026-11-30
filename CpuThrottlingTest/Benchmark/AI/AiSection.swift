@@ -77,8 +77,10 @@ struct AiSection: BenchmarkSection {
                 defer { BenchmarkEngine.clearRunningMarker(Self.runningKey) }
                 let measured: AiBench.Measured
                 do {
-                    measured = try bench.run(test, accel, input: input, seconds: Self.seconds, isActive: { engine.isActive }) { f, ips in
-                        engine.publishAi(test, accel: accel, progress: (Double(k) + f) / 3, rate: ips, detail: "\(label) · \(precision) · \(test.model.uppercased())")
+                    measured = try autoreleasepool {   // the model's interpreter and delegate, gone before the next one
+                        try bench.run(test, accel, input: input, seconds: Self.seconds, isActive: { engine.isActive }) { f, ips in
+                            engine.publishAi(test, accel: accel, progress: (Double(k) + f) / 3, rate: ips, detail: "\(label) · \(precision) · \(test.model.uppercased())")
+                        }
                     }
                 } catch {
                     runs.append(AiRun(test: test, accel: accel, ips: 0, error: error.localizedDescription))

@@ -30,10 +30,12 @@ struct UxSection: BenchmarkSection {
                 return GalleryResult(jpeg: try number(o, "jpeg"), webp: try number(o, "webp"), avif: try number(o, "avif")) }
             }
         }
+        // UX 4–7 each in its own autorelease pool: the frames, pixel buffers and Core Image results a test makes are
+        // freed when it ends, not at the end of the run (without these, ~1 GB was still held through QR and AI)
         // UX 4: the editing chain on the GPU — megapixels per second through all of it
         guard engine.isActive else { return }
         if first.rawValue <= UxTest.photo.rawValue {
-            ux.photoMps = noted(.photo) { () -> Double in
+            ux.photoMps = autoreleasepool { noted(.photo) { () -> Double in
                 guard let bench = GpuBench.shared else { throw GpuError(message: "Metal is unavailable") }
                 let scene = try PhotoEditScene(device: bench.device, library: bench.library, width: GpuBench.width, height: GpuBench.height)
                 let seconds = Float(UxTest.photo.seconds)
@@ -45,27 +47,27 @@ struct UxSection: BenchmarkSection {
                 let idx = starts.indices.filter { starts[$0] >= BenchmarkScore.warmupS }
                 guard idx.count >= 3 else { throw GpuError(message: "too few frames") }
                 return q(Double(idx.count) * 1e9 / Double(idx.reduce(Int64(0)) { $0 + durs[$1] }) * scene.megapixels)
-            } ?? 0
+            } ?? 0 }
         }
         // UX 5: each clip's decode rate — 4K60 in four codecs, 8K30 in two
         guard engine.isActive else { return }
         if first.rawValue <= UxTest.video.rawValue {
             engine.publishUx(.video, detail: "OPENING DECODERS", unit: "FPS")
-            ux.video = VideoBench().run(isActive: { engine.isActive }) { f, fps, clip, image, position in
+            ux.video = autoreleasepool { VideoBench().run(isActive: { engine.isActive }) { f, fps, clip, image, position in
                 engine.publishUx(.video, progress: f / Double(VideoClip.allCases.count),
                                  detail: position == nil ? "\(clip.label) · NOT SUPPORTED · 0 POINTS" : "\(clip.label) · VIDEOTOOLBOX",
                                  value: fps > 0 ? fps : -1, unit: "FPS")
                 engine.publishVideoFrame(image)
                 engine.publishVideoOsd(position.map { VideoOsd(format: "\(clip.codec.label) · \(clip.width)×\(clip.height) · \(clip.fps) FPS",
                                                                mbps: clip.mbps, positionS: $0, durationS: 3, speed: fps / Double(clip.fps)) })
-            }
+            } }
             engine.publishVideoOsd(nil)
         }
         // UX 6: a graded edit exported by each encoder, its quality checked
         guard engine.isActive else { return }
         if first.rawValue <= UxTest.export.rawValue {
             engine.publishUx(.export, detail: "OPENING ENCODERS", unit: "FPS")
-            ux.export = ExportBench().run(isActive: { engine.isActive }) { job, i, p, done in
+            ux.export = autoreleasepool { ExportBench().run(isActive: { engine.isActive }) { job, i, p, done in
                 let skipped = p.encoder == nil
                 let step = skipped ? (p.error ?? "not supported").uppercased() : p.stage
                 engine.publishUx(.export, progress: (Double(i) + p.fraction) / Double(ExportJob.allCases.count),
@@ -81,13 +83,13 @@ struct UxSection: BenchmarkSection {
                 }
                 engine.publishExportStage(ExportStage(job: job, encoder: p.encoder, hardware: p.encoder.map { !$0.contains("software") } ?? false,
                                                       framesDone: p.framesDone, elapsedS: p.elapsedS, fps: p.fps, step: step, queue: queue))
-            }
+            } }
             engine.publishExportStage(nil)
         }
         // UX 7: the shared QR frames, zxing-cpp on one thread (scored), then Vision (reported)
         guard engine.isActive else { return }
         engine.publishUx(.qr, detail: "PREPARING FRAMES", unit: "SCANS/S")
-        ux.qr = noted(.qr) { () -> QrResult in
+        ux.qr = autoreleasepool { noted(.qr) { () -> QrResult in
             let bench = try QrBench()
             let span = QrBench.zxingS + QrBench.visionS
             return bench.run(isActive: { engine.isActive }) { p in
@@ -95,7 +97,7 @@ struct UxSection: BenchmarkSection {
                 engine.publishUx(.qr, progress: overall, detail: p.phase + (p.phase == "VISION" ? " · NOT SCORED" : ""), value: p.rate, unit: "SCANS/S")
                 engine.publishQr(bench.previews[p.frame], found: p.found)
             }
-        }
+        } }
         guard engine.isActive else { return }
         ux.error = errors.isEmpty ? nil : errors.joined(separator: "; ")
         engine.publishUx(nil)

@@ -4,6 +4,7 @@ import UIKit
 import FirebaseAnalytics
 import FirebaseCore
 import FirebaseCrashlytics
+import MetricKit
 #endif
 
 /// Production-only Firebase Analytics and Crashlytics wrapper.
@@ -54,6 +55,40 @@ enum AppTelemetry {
         crash.setCustomValue(model, forKey: "device_model")
         if !soc.isEmpty { crash.setCustomValue(soc, forKey: "soc_or_cpu") }
         setPhaseContext(mode: "idle", section: "none")
+        MXMetricManager.shared.add(ExitReports.shared)   // iOS's own word on how the app ended (exits, crashes, hangs)
+        #endif
+    }
+
+    /**
+     * A benchmark the app went away in the middle of, last launch (RunTrace): where it was, in which state, and how
+     * near iOS's memory limit. Sent to Analytics (`benchmark_interrupted`) and to Crashlytics as a non-fatal, grouped by
+     * the app's state at the end (1 active, 2 inactive, 3 background), which shows the device and its free memory.
+     * Called at every launch: a trace is always removed, sent only where telemetry runs.
+     */
+    static func reportInterruptedRun() {
+        guard let t = RunTrace.takeLeftover() else { return }
+        #if !DEBUG
+        guard configured else { return }
+        func int(_ k: String) -> Int { (t[k] as? NSNumber)?.intValue ?? -1 }
+        func str(_ k: String) -> String { clip(t[k] as? String ?? "?") }
+        let started = t["started"] as? Double ?? 0, at = t["at"] as? Double ?? started
+        let secondsIn = Int(max(0, at - started))
+        let state = str("state"), test = str("test")
+        let params: [String: Any] = [
+            "section": str("section"), "test": test, "state": state,
+            "left_front": t["leftFront"] as? Bool == true ? 1 : 0,
+            "terminated": t["terminated"] as? Bool == true ? 1 : 0,
+            "seconds_in": secondsIn,
+            "avail_min_mb": int("availMinMb"), "footprint_max_mb": int("footMaxMb"), "limit_mb": int("limitMb"),
+            "thermal_max": int("thermalMax"),
+            "run_version": str("version"),
+        ]
+        Analytics.logEvent("benchmark_interrupted", parameters: params)
+        let code = ["active": 1, "inactive": 2, "background": 3][state] ?? 0
+        let what = "The app went away during \(test), \(secondsIn) s into the benchmark, \(state)"
+            + (int("availMinMb") >= 0 ? "; lowest free memory \(int("availMinMb")) MB of a \(int("limitMb")) MB limit" : "")
+        Crashlytics.crashlytics().record(error: NSError(domain: "BenchmarkInterrupted", code: code,
+                                                        userInfo: params.merging([NSLocalizedDescriptionKey: what]) { a, _ in a }))
         #endif
     }
 
@@ -129,3 +164,76 @@ enum AppTelemetry {
         #endif
     }
 }
+
+#if !DEBUG
+/**
+ * MetricKit: iOS's own account of how the app ended, which Crashlytics can't see — memory-limit and watchdog exits, and
+ * (iOS 15+) crash diagnostics the next launch after. Exit counts come once a day. Everything goes to Analytics; a day
+ * with an abnormal exit, and each crash diagnostic, also goes to Crashlytics as a non-fatal (domains "AppExits" and
+ * "MetricKitCrash"), where it shows with the device.
+ */
+final class ExitReports: NSObject, MXMetricManagerSubscriber {
+    static let shared = ExitReports()
+
+    private func clip(_ s: String) -> String { s.count <= 100 ? s : String(s.prefix(100)) }
+
+    func didReceive(_ payloads: [MXMetricPayload]) {
+        for p in payloads {
+            guard let exits = p.applicationExitMetrics else { continue }
+            let fg = exits.foregroundExitData, bg = exits.backgroundExitData
+            let counts: [String: Int] = [
+                "fg_normal": fg.cumulativeNormalAppExitCount,
+                "fg_memory_limit": fg.cumulativeMemoryResourceLimitExitCount,
+                "fg_watchdog": fg.cumulativeAppWatchdogExitCount,
+                "fg_bad_access": fg.cumulativeBadAccessExitCount,
+                "fg_illegal_instruction": fg.cumulativeIllegalInstructionExitCount,
+                "fg_abnormal": fg.cumulativeAbnormalExitCount,
+                "bg_normal": bg.cumulativeNormalAppExitCount,
+                "bg_memory_pressure": bg.cumulativeMemoryPressureExitCount,
+                "bg_memory_limit": bg.cumulativeMemoryResourceLimitExitCount,
+                "bg_cpu_limit": bg.cumulativeCPUResourceLimitExitCount,
+                "bg_watchdog": bg.cumulativeAppWatchdogExitCount,
+                "bg_task_timeout": bg.cumulativeBackgroundTaskAssertionTimeoutExitCount,
+                "bg_suspended_locked_file": bg.cumulativeSuspendedWithLockedFileExitCount,
+                "bg_bad_access": bg.cumulativeBadAccessExitCount,
+                "bg_abnormal": bg.cumulativeAbnormalExitCount,
+            ]
+            var params: [String: Any] = counts
+            params["app_version"] = clip(p.latestApplicationVersion)
+            Analytics.logEvent("app_exits", parameters: params)
+            let abnormal = ["fg_memory_limit", "fg_watchdog", "fg_bad_access", "fg_illegal_instruction", "fg_abnormal"]
+                .reduce(0) { $0 + (counts[$1] ?? 0) }
+            if abnormal > 0 {
+                let what = "iOS ended the app in front \(abnormal) time(s) in a day: memory limit \(counts["fg_memory_limit"] ?? 0), "
+                    + "watchdog \(counts["fg_watchdog"] ?? 0), bad access \(counts["fg_bad_access"] ?? 0), other \(counts["fg_abnormal"] ?? 0)"
+                Crashlytics.crashlytics().record(error: NSError(domain: "AppExits", code: 0,
+                                                                userInfo: params.merging([NSLocalizedDescriptionKey: what]) { a, _ in a }))
+            }
+        }
+    }
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for p in payloads {
+            for c in p.crashDiagnostics ?? [] {
+                let params: [String: Any] = [
+                    "app_version": clip(c.applicationVersion),
+                    "exception_type": c.exceptionType?.intValue ?? -1,
+                    "signal": c.signal?.intValue ?? -1,
+                    "termination": clip(c.terminationReason ?? ""),
+                ]
+                Analytics.logEvent("app_crash_diag", parameters: params)
+                let what = "MetricKit crash: exception \(c.exceptionType?.intValue ?? -1), signal \(c.signal?.intValue ?? -1)"
+                    + (c.terminationReason.map { ", \($0)" } ?? "")
+                Crashlytics.crashlytics().record(error: NSError(domain: "MetricKitCrash", code: c.signal?.intValue ?? 0,
+                                                                userInfo: params.merging([NSLocalizedDescriptionKey: what]) { a, _ in a }))
+            }
+            for h in p.hangDiagnostics ?? [] {
+                Analytics.logEvent("app_hang_diag", parameters: [
+                    "app_version": clip(h.applicationVersion),
+                    "hang_s": Int(h.hangDuration.converted(to: .seconds).value.rounded()),
+                ])
+            }
+        }
+    }
+}
+#endif

@@ -50,14 +50,16 @@ final class ExportBench {
         var results: [ExportJobResult] = []
         for (i, job) in ExportJob.allCases.enumerated() {
             guard isActive() else { break }
-            do {
-                let done = results
-                results.append(try export(job, isActive: isActive) { onProgress(job, i, $0, done) })
-            } catch {
-                results.append(ExportJobResult(job: job, fps: 0, psnr: 0, encoder: nil, hardware: false, error: error.localizedDescription))
-                onProgress(job, i, Progress(fraction: 1, fps: 0, framesDone: 0, elapsedS: 0, stage: "", image: nil, encoder: nil,
-                                            error: error.localizedDescription), results)
-                Thread.sleep(forTimeInterval: 1)   // the stage says why for a moment
+            autoreleasepool {                      // each export's source, encoder and check go before the next
+                do {
+                    let done = results
+                    results.append(try export(job, isActive: isActive) { onProgress(job, i, $0, done) })
+                } catch {
+                    results.append(ExportJobResult(job: job, fps: 0, psnr: 0, encoder: nil, hardware: false, error: error.localizedDescription))
+                    onProgress(job, i, Progress(fraction: 1, fps: 0, framesDone: 0, elapsedS: 0, stage: "", image: nil, encoder: nil,
+                                                error: error.localizedDescription), results)
+                    Thread.sleep(forTimeInterval: 1)   // the stage says why for a moment
+                }
             }
         }
         return ExportResult(jobs: results)
@@ -209,38 +211,44 @@ final class ExportBench {
         }
         var capped = false
         while isActive() && k < job.frames {
-            let now = DispatchTime.now().uptimeNanoseconds
-            let el = Double(now - start) / 1e9
-            let (encoded, failed) = sink.lock.withLock { (sink.encoded, sink.failed) }
-            if failed != noErr { throw GpuError(message: "the \(job.label) encoder failed (\(failed))") }
-            if measuredFrom == 0 && encoded >= Self.warmupFrames { measuredFrom = now; framesAtMeasure = encoded }
-            fps = rate(now, encoded)
-            if el >= Self.capS { capped = true; break }                    // too slow to finish: measured on what it did
+            // a frame at a time in an autorelease pool: each Core Image chain holds its 4K/8K source frame, and without
+            // one every frame of the export stayed in memory until the run ended
+            let stop: Bool = try autoreleasepool {
+                let now = DispatchTime.now().uptimeNanoseconds
+                let el = Double(now - start) / 1e9
+                let (encoded, failed) = sink.lock.withLock { (sink.encoded, sink.failed) }
+                if failed != noErr { throw GpuError(message: "the \(job.label) encoder failed (\(failed))") }
+                if measuredFrom == 0 && encoded >= Self.warmupFrames { measuredFrom = now; framesAtMeasure = encoded }
+                fps = rate(now, encoded)
+                if el >= Self.capS { capped = true; return true }              // too slow to finish: measured on what it did
 
-            let srcPx = try source.next(job.source)
-            let edited = look.edit(CIImage(cvPixelBuffer: srcPx), frame: k, loop: source.frames, fps: job.fps)
-            var out: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
-            guard let out else { throw GpuError(message: "the \(job.label) encoder ran out of buffers") }
-            // rendered on the GPU while the previous frame goes to the encoder
-            let task = try ci.startTask(toRender: edited, to: CIRenderDestination(pixelBuffer: out))
-            if Self.samples.contains(k) { refs[k] = bitmap(edited, window) }
-            if let p = pending { try encode(p) }
-            pending = (task, out, k)
-            k += 1
+                let srcPx = try source.next(job.source)
+                let edited = look.edit(CIImage(cvPixelBuffer: srcPx), frame: k, loop: source.frames, fps: job.fps)
+                var out: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+                guard let out else { throw GpuError(message: "the \(job.label) encoder ran out of buffers") }
+                // rendered on the GPU while the previous frame goes to the encoder
+                let task = try ci.startTask(toRender: edited, to: CIRenderDestination(pixelBuffer: out))
+                if Self.samples.contains(k) { refs[k] = bitmap(edited, window) }
+                if let p = pending { try encode(p) }
+                pending = (task, out, k)
+                k += 1
 
-            if now - lastPreview > 300_000_000 {   // a small preview every 0.3 s (a few ms, inside the timed span)
-                lastPreview = now
-                let small = edited.transformed(by: CGAffineTransform(scaleX: 1280 / Double(w), y: 1280 / Double(w)))
-                if let cg = ci.createCGImage(small, from: small.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) {
-                    image = UIImage(cgImage: cg)
+                if now - lastPreview > 300_000_000 {   // a small preview every 0.3 s (a few ms, inside the timed span)
+                    lastPreview = now
+                    let small = edited.transformed(by: CGAffineTransform(scaleX: 1280 / Double(w), y: 1280 / Double(w)))
+                    if let cg = ci.createCGImage(small, from: small.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) {
+                        image = UIImage(cgImage: cg)
+                    }
                 }
+                if now - lastReport > 100_000_000 {
+                    lastReport = now
+                    onProgress(Progress(fraction: 0.88 * Double(encoded) / Double(job.frames), fps: fps, framesDone: encoded, elapsedS: el,
+                                        stage: "ENCODING", image: image, encoder: encoder))
+                }
+                return false
             }
-            if now - lastReport > 100_000_000 {
-                lastReport = now
-                onProgress(Progress(fraction: 0.88 * Double(encoded) / Double(job.frames), fps: fps, framesDone: encoded, elapsedS: el,
-                                    stage: "ENCODING", image: image, encoder: encoder))
-            }
+            if stop { break }
         }
         if let p = pending { try encode(p); pending = nil }
         guard isActive() else { throw GpuError(message: "stopped") }

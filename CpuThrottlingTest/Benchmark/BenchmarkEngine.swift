@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import os   // os_proc_available_memory
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BENCHMARK ENGINE — the run, in Android's order: getting ready (cool and
@@ -20,14 +21,15 @@ final class BenchmarkEngine: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var preparingBusy = false
     @Published private(set) var preparingElapsed = 0
-    @Published private(set) var cpuTest: CpuTest?
+    // each test the stage shows is also where the run trace says the run is (RunTrace)
+    @Published private(set) var cpuTest: CpuTest? { didSet { if let cpuTest { RunTrace.shared.test("cpu.\(cpuTest)") } } }
     @Published private(set) var cpuProgress: CpuProgress?
-    @Published private(set) var memTest: MemTest?
+    @Published private(set) var memTest: MemTest? { didSet { if let memTest { RunTrace.shared.test("mem.\(memTest)") } } }
     @Published private(set) var memProgress: MemProgress?
-    @Published private(set) var gpuTest: GpuTest?
+    @Published private(set) var gpuTest: GpuTest? { didSet { if let gpuTest { RunTrace.shared.test("gpu.\(gpuTest)") } } }
     @Published private(set) var gpuFps = -1.0
     @Published private(set) var gpuProgress = 0.0     // 0..1 through the test's timeline
-    @Published private(set) var uxTest: UxTest?
+    @Published private(set) var uxTest: UxTest? { didSet { if let uxTest { RunTrace.shared.test("ux.\(uxTest)") } } }
     @Published private(set) var uxProgress = 0.0
     @Published private(set) var uxDetail = ""
     @Published private(set) var uxValue = -1.0
@@ -39,8 +41,8 @@ final class BenchmarkEngine: ObservableObject {
     @Published private(set) var qrFrame: UIImage?     // the frame under the scanner (QR test)
     @Published private(set) var qrFound: [CGPoint]?   // where the scanner found the code in it, frame pixels
     @Published var stageTitle = ""                 // set by later sections (AI)
-    @Published private(set) var aiTest: AiTest?
-    @Published private(set) var aiAccel: AiAccel?
+    @Published private(set) var aiTest: AiTest? { didSet { traceAi() } }
+    @Published private(set) var aiAccel: AiAccel? { didSet { traceAi() } }
     @Published private(set) var aiProgress = 0.0     // 0..1 through the model's three accelerators
     @Published private(set) var aiRate = -1.0
     @Published private(set) var aiDetail = ""
@@ -127,6 +129,7 @@ final class BenchmarkEngine: ObservableObject {
         watchFront()
         UIApplication.shared.isIdleTimerDisabled = true
         runActivity.begin("ThermoHammer benchmark")
+        RunTrace.shared.begin()
         let t = Thread { [weak self] in self?.runAll() }
         t.qualityOfService = .userInitiated
         t.stackSize = 8 << 20
@@ -179,6 +182,10 @@ final class BenchmarkEngine: ObservableObject {
     }
 
     func publishAiVisual(_ v: AiVisual?) { ui { self.aiVisual = v } }
+
+    private func traceAi() {
+        if let aiTest { RunTrace.shared.test("ai.\(aiTest).\(aiAccel.map { "\($0)" } ?? "loading")") }
+    }
 
     /** The UX test on the stage now: its progress, what it's doing and its live number. */
     func publishUx(_ test: UxTest?, progress: Double = 0, detail: String = "", value: Double = -1, unit: String = "") {
@@ -277,11 +284,13 @@ final class BenchmarkEngine: ObservableObject {
             let from = startFrom
             if from == nil {
                 AppTelemetry.setPhaseContext(mode: "benchmark", section: "cpu")
-                r.cpu = try runCpu()
+                // each section in its own autorelease pool: what the frameworks hand back autoreleased (images, pixel
+                // buffers, Metal command buffers) is freed when it ends, not when the run's thread does
+                r.cpu = try autoreleasepool { try runCpu() }
                 guard isActive else { return finish(nil, error: nil) }
                 if charging() { r.validityFlags |= BenchFlag.powerEvent }
                 AppTelemetry.setPhaseContext(mode: "benchmark", section: "mem")
-                r.mem = try runMem()
+                r.mem = try autoreleasepool { try runMem() }
                 guard isActive else { return finish(nil, error: nil) }
             }
             for section in laterSections where !(["ux", "photo", "video", "export", "qr", "ai"].contains(from) && section is GpuSection)
@@ -289,7 +298,7 @@ final class BenchmarkEngine: ObservableObject {
                 if charging() { r.validityFlags |= BenchFlag.powerEvent }
                 let secName = section is GpuSection ? "gpu" : section is UxSection ? "ux" : section is AiSection ? "ai" : "other"
                 AppTelemetry.setPhaseContext(mode: "benchmark", section: secName)
-                try section.run(self, &r)
+                try autoreleasepool { try section.run(self, &r) }
                 guard isActive else { return finish(nil, error: nil) }
             }
             if lock.withLock({ lostFront }) { r.validityFlags |= BenchFlag.interference }
@@ -301,6 +310,7 @@ final class BenchmarkEngine: ObservableObject {
 
     private func finish(_ r: BenchmarkResult?, error: String?) {
         lock.withLock { active = false }
+        RunTrace.shared.end()   // the run ended here: nothing to report at the next launch
         let durationSec = max(0, Int(Date().timeIntervalSince(benchStartDate)))
         if let r {
             AppTelemetry.logBenchmarkFinished(status: "completed", totalScore: r.total, verified: r.isVerified, durationSec: durationSec)
@@ -400,5 +410,154 @@ final class BenchmarkEngine: ObservableObject {
         ui { self.memTest = nil }
         guard let ram, let storage, let db else { throw MemError(message: "stopped") }
         return MemResult(ram: ram, storage: storage, db: db)
+    }
+}
+
+// MARK: - the run trace
+
+/**
+ * Where a benchmark was when the app went away. iOS can end an app mid-run without a crash report (over its memory
+ * limit, or its watchdog), and a user can swipe it away: neither reaches Crashlytics, and Analytics only sees a run
+ * that started and never ended. So while a run is on, a small record in UserDefaults says which test is running,
+ * whether the app is in front, and how close the app has come to its memory limit. Every way a run ends (done,
+ * stopped, failed) removes it; one still there at the next launch is reported (AppTelemetry.reportInterruptedRun).
+ *
+ * `state` is the app's at the end: "active" (in front: iOS ended it, or it crashed), "inactive" (the app switcher,
+ * Control Center, a call: a swipe away from the switcher ends it here) or "background" (left; iOS ends suspended
+ * apps when it needs the memory). It measures, it never changes the run.
+ */
+final class RunTrace {
+    static let shared = RunTrace()
+    static let key = "benchmark.trace"
+
+    private let lock = NSLock()
+    private var trace: [String: Any]?
+    private var timer: DispatchSourceTimer?
+    private var observers: [NSObjectProtocol] = []
+    private var savedAt: TimeInterval = 0
+    private var savedAvailMin = Int.max, savedFootMax = 0
+
+    private init() {}
+
+    func begin() {
+        let now = Date().timeIntervalSince1970
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
+            + " (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))"
+        lock.withLock {
+            trace = ["version": version, "started": now, "at": now, "section": "preparing", "test": "preparing",
+                     "state": "active", "leftFront": false, "terminated": false, "thermalMax": 0]
+            savedAvailMin = .max; savedFootMax = 0
+            persist(now)
+            observers.forEach(NotificationCenter.default.removeObserver)
+            let nc = NotificationCenter.default
+            let states: [(Notification.Name, String)] = [
+                (UIApplication.didBecomeActiveNotification, "active"), (UIApplication.willResignActiveNotification, "inactive"),
+                (UIApplication.didEnterBackgroundNotification, "background"), (UIApplication.willEnterForegroundNotification, "inactive")]
+            observers = states.map { name, state in
+                nc.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                    self?.change { t in
+                        t["state"] = state
+                        if state != "active" { t["leftFront"] = true }
+                    }
+                }
+            }
+            observers.append(nc.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+                self?.change { $0["terminated"] = true }   // a normal end (⌘Q on a Mac, iOS asking a running app to quit)
+            })
+            timer?.cancel()
+            let t = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+            t.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(250))
+            t.setEventHandler { [weak self] in self?.sample() }
+            t.resume()
+            timer = t
+        }
+        sample()
+    }
+
+    /** The test the stage shows now, as "section.test" (e.g. "ux.export", "ai.depth.gpu"). */
+    func test(_ name: String) {
+        lock.withLock {
+            guard var t = trace, t["test"] as? String != name else { return }
+            t["test"] = name
+            t["section"] = String(name.prefix { $0 != "." })
+            trace = t
+            persist(Date().timeIntervalSince1970)
+        }
+    }
+
+    func end() {
+        lock.withLock {
+            trace = nil
+            UserDefaults.standard.removeObject(forKey: Self.key)
+            timer?.cancel(); timer = nil
+            observers.forEach(NotificationCenter.default.removeObserver); observers = []
+        }
+    }
+
+    /** The trace the last launch left (the app went away mid-run), removed as it's read. */
+    static func takeLeftover() -> [String: Any]? {
+        let d = UserDefaults.standard
+        guard let t = d.dictionary(forKey: key) else { return nil }
+        d.removeObject(forKey: key)
+        return t
+    }
+
+    private func change(_ body: (inout [String: Any]) -> Void) {
+        lock.withLock {
+            guard var t = trace else { return }
+            body(&t)
+            trace = t
+            persist(Date().timeIntervalSince1970)
+        }
+    }
+
+    /** Once a second: memory and heat. Saved when it reaches a new low of free memory or a new high (by 32 MB), else every 10 s. */
+    private func sample() {
+        let avail = Self.availableMb(), foot = Self.footprintMb()
+        let thermal = ProcessInfo.processInfo.thermalState.rawValue
+        lock.withLock {
+            guard var t = trace else { return }
+            var save = false
+            if avail >= 0, avail < (t["availMinMb"] as? Int ?? .max) {
+                t["availMinMb"] = avail
+                if foot >= 0 { t["limitMb"] = avail + foot }   // iOS's limit for this app: what it uses plus what's left
+                if avail + 32 <= savedAvailMin { save = true }
+            }
+            if foot > (t["footMaxMb"] as? Int ?? -1) {
+                t["footMaxMb"] = foot
+                if foot >= savedFootMax + 32 { save = true }
+            }
+            if thermal > (t["thermalMax"] as? Int ?? 0) { t["thermalMax"] = thermal; save = true }
+            trace = t
+            let now = Date().timeIntervalSince1970
+            if save || now - savedAt >= 10 { persist(now) }
+        }
+    }
+
+    /** Writes the trace (lock held). UserDefaults hands it to cfprefsd at once, so it outlives the app being killed. */
+    private func persist(_ now: TimeInterval) {
+        guard var t = trace else { return }
+        t["at"] = now
+        trace = t
+        savedAt = now
+        savedAvailMin = t["availMinMb"] as? Int ?? .max
+        savedFootMax = t["footMaxMb"] as? Int ?? 0
+        UserDefaults.standard.set(t, forKey: Self.key)
+    }
+
+    /** Memory the app can still take before iOS ends it, MB; -1 where there's no such limit (a Mac). */
+    static func availableMb() -> Int {
+        let b = os_proc_available_memory()
+        return b > 0 ? Int(b >> 20) : -1
+    }
+
+    /** The app's memory as iOS counts it against that limit (phys_footprint, GPU memory included), MB. */
+    static func footprintMb() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint >> 20) : -1
     }
 }

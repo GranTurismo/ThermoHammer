@@ -32,7 +32,7 @@ struct WelcomeView: View {
                     body: "Processor, memory and storage, 3D graphics with ray tracing, everyday apps and AI image models. Each test is 9,000 points on a Snapdragon 8 Elite.",
                     accent: Ramp.at(0.25), art: 1),
         WelcomePage(kicker: "02 · SAME WORK EVERYWHERE", title: "Byte-identical on every platform",
-                    body: "iPhone, Android and Mac run the very same C\u{2060}+\u{2060}+, the same 3D scenes and the same AI models. A score means the same thing on every device.",
+                    body: "Every device runs the very same C\u{2060}+\u{2060}+, the same 3D scenes and the same AI models, so a score means the same thing wherever it was made.",
                     accent: Forge.phaseCooldown, art: 2),
         WelcomePage(kicker: "03 · CAN'T BE GAMED", title: "Scored where no one can tune for it",
                     body: "Phone makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, unplugged, nothing else running — reach the leaderboard.",
@@ -291,7 +291,8 @@ private struct WelcomeArt: View {
         label(&ctx, "CPU + MEM + GPU + UX + AI", CGPoint(x: size.width * 0.42, y: ty + 26), Forge.ink2, 9)
     }
 
-    /** The same packets, in the same order, flowing from one seed into an Android phone, an iPhone and a Mac. */
+    /** The same packets, in the same order, flowing from one seed into an iPhone, an iPad and a Mac
+     *  (no other platforms named in the Apple apps: App Store guideline 2.3.10). */
     private func sameWork(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ a: Double) {
         let packet = [BenchColor.cpu, BenchColor.mem, Forge.phaseCalibration, Forge.phaseMeasured, BenchColor.ai]
         let src = CGPoint(x: size.width / 2, y: size.height * 0.12)
@@ -301,7 +302,7 @@ private struct WelcomeArt: View {
         label(&ctx, "ONE TEST · ONE SEED", src, Forge.phaseCooldown, 9, anchor: .center)
         let devY = size.height * 0.62
         let xs = [size.width * 0.17, size.width * 0.5, size.width * 0.83]
-        let names = ["ANDROID", "iPHONE", "MAC"]
+        let names = ["iPHONE", "iPAD", "MAC"]
         for k in 0..<3 {
             let p = stage(a, 0.1 + Double(k) * 0.12, 0.45)
             let x = xs[k]
@@ -326,14 +327,16 @@ private struct WelcomeArt: View {
               Forge.ink2.opacity(a), 9, anchor: .center)
     }
 
+    /// 0 iPhone, 1 iPad, 2 Mac.
     private func device(_ ctx: inout GraphicsContext, _ kind: Int, _ c: CGPoint, _ p: Double) {
         let col = Forge.ink1.opacity(0.8 * p)
         if kind < 2 {
-            let r = CGRect(x: c.x - 27, y: c.y - 56, width: 54, height: 112)
-            ctx.fill(Path(roundedRect: r, cornerRadius: 12), with: .color(Forge.surface.opacity(p)))
-            ctx.stroke(Path(roundedRect: r, cornerRadius: 12), with: .color(col), lineWidth: 1.5)
-            if kind == 0 { ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: r.minY + 5.5, width: 5, height: 5)), with: .color(col)) }
-            else { ctx.fill(Path(roundedRect: CGRect(x: c.x - 9, y: r.minY + 6, width: 18, height: 5), cornerRadius: 3), with: .color(col)) }
+            let w: CGFloat = kind == 0 ? 54 : 84
+            let r = CGRect(x: c.x - w / 2, y: c.y - 56, width: w, height: 112)
+            ctx.fill(Path(roundedRect: r, cornerRadius: kind == 0 ? 12 : 9), with: .color(Forge.surface.opacity(p)))
+            ctx.stroke(Path(roundedRect: r, cornerRadius: kind == 0 ? 12 : 9), with: .color(col), lineWidth: 1.5)
+            if kind == 0 { ctx.fill(Path(roundedRect: CGRect(x: c.x - 9, y: r.minY + 6, width: 18, height: 5), cornerRadius: 3), with: .color(col)) }
+            else { ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2, y: r.minY + 4.5, width: 4, height: 4)), with: .color(col)) }
         } else {
             let r = CGRect(x: c.x - 46, y: c.y - 36, width: 92, height: 60)
             ctx.fill(Path(roundedRect: r, cornerRadius: 6), with: .color(Forge.surface.opacity(p)))

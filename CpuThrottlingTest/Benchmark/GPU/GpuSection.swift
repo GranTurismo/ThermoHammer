@@ -13,17 +13,22 @@ struct GpuSection: BenchmarkSection {
                 r.rayTracingProblem = problem
                 continue
             }
-            let scene = try makeScene(test, bench)
-            let seconds = Float(test.seconds)
-            engine.publishGpu(test, fps: -1, progress: 0)
-            let (starts, durs) = try bench.run(scene, seconds: seconds, isActive: { engine.isActive }) { t, fps in
-                engine.publishGpu(test, fps: fps, progress: Double(t / seconds))
+            // each scene in its own autorelease pool: its textures and buffers go before the next one loads
+            let stopped: Bool = try autoreleasepool {
+                let scene = try makeScene(test, bench)
+                let seconds = Float(test.seconds)
+                engine.publishGpu(test, fps: -1, progress: 0)
+                let (starts, durs) = try bench.run(scene, seconds: seconds, isActive: { engine.isActive }) { t, fps in
+                    engine.publishGpu(test, fps: fps, progress: Double(t / seconds))
+                }
+                guard engine.isActive else { return true }
+                guard let result = BenchmarkScore.summarize(test, starts: starts, durNs: durs, startTempC: nil, endTempC: nil) else {
+                    throw GpuError(message: "\(test.title): too few frames rendered")
+                }
+                r.gpu.append(result)
+                return false
             }
-            guard engine.isActive else { return }
-            guard let result = BenchmarkScore.summarize(test, starts: starts, durNs: durs, startTempC: nil, endTempC: nil) else {
-                throw GpuError(message: "\(test.title): too few frames rendered")
-            }
-            r.gpu.append(result)
+            if stopped { return }
         }
         engine.publishGpu(nil, fps: -1, progress: 0)
     }

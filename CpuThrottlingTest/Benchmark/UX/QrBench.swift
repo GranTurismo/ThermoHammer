@@ -67,8 +67,10 @@ final class QrBench {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         func scan(_ j: Int) throws -> VNBarcodeObservation? {
-            try VNImageRequestHandler(cvPixelBuffer: buffers[j], options: [:]).perform([request])
-            return request.results?.first { $0.payloadStringValue == texts[j] }
+            try autoreleasepool {                  // Vision's handler and its results, freed each scan
+                try VNImageRequestHandler(cvPixelBuffer: buffers[j], options: [:]).perform([request])
+                return request.results?.first { $0.payloadStringValue == texts[j] }
+            }
         }
         _ = try scan(0)                                   // loads the detector
         var ok = 0, j = 0

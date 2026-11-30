@@ -66,7 +66,9 @@ final class AiBench {
         let limit = UInt64(seconds * 1e9)
         var lastReport = t0
         while DispatchTime.now().uptimeNanoseconds - t0 < limit && isActive() {
-            try runner.invoke()
+            // each inference in an autorelease pool: the GPU delegate makes Metal command buffers that would otherwise
+            // pile up for the whole run (the pool costs well under a microsecond, far less than any inference)
+            try autoreleasepool { try runner.invoke() }
             n += 1
             let now = DispatchTime.now().uptimeNanoseconds
             if now - lastReport > 150_000_000 {
