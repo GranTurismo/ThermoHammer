@@ -29,6 +29,24 @@ if (app.Environment.IsDevelopment())
 
 //app.UseHttpsRedirection();
 app.MapEndpoints();
+
+// Stored UX and total scores follow the current UX formula: recomputed from each run's stored test points, so a formula
+// fix reaches the runs already on the board. Changes nothing when they already match; a database that isn't up yet
+// only skips it until the next start.
+try
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ThermoDbContext>();
+    var runs = await db.BenchmarkRuns.Where(r => r.BenchmarkVersion == BenchmarkScoring.CurrentVersion).ToListAsync();
+    int rescored = runs.Count(BenchmarkScoring.RescoreUx);
+    if (rescored > 0) await db.SaveChangesAsync();
+    app.Logger.LogInformation("UX rescore: {Rescored} of {Runs} version {Version} runs updated", rescored, runs.Count, BenchmarkScoring.CurrentVersion);
+}
+catch (Exception e)
+{
+    app.Logger.LogWarning(e, "UX rescore skipped");
+}
+
 app.Run();
 
 public partial class Program { }

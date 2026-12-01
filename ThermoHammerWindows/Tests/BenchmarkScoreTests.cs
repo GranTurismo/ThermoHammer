@@ -56,6 +56,16 @@ public class BenchmarkScoreTests
     }
 
     [Fact]
+    public void A_phone_with_no_4K_decoder_or_encoder_loses_a_seventh_of_UX_each_not_all_of_it()
+    {
+        Assert.Equal(6000, UxScore.Overall([6000, 6000, 6000, 6000, 6000], 6000, 6000));
+        Assert.Equal(5143, UxScore.Overall([6000, 6000, 6000, 6000, 6000], 0, 6000));
+        Assert.Equal(4286, UxScore.Overall([6000, 6000, 6000, 6000, 6000], 0, 0));
+        Assert.Equal(343, UxScore.Overall([829, 254, 1362, 200, 442], 0, 0));      // Redmi A3, 2026-12-01 (was 0)
+        Assert.Equal(0, UxScore.Overall([6000, 0, 6000, 6000, 6000], 6000, 6000)); // a failed everyday test still zeroes it
+    }
+
+    [Fact]
     public void Version_5_totals_the_five_sections_and_has_no_LLM_test()
     {
         var r = Fixtures.Result();

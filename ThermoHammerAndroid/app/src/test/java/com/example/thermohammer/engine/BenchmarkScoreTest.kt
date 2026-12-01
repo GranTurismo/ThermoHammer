@@ -113,6 +113,14 @@ class BenchmarkScoreTest {
     }
 
     @Test
+    fun `a phone with no 4K decoder loses a seventh of UX, not all of it`() {
+        assertEquals(5143, ux(6000, 6000, 6000, 6000, 0, 6000, 6000).score)      // 6/7 of 6000
+        assertEquals(4286, ux(6000, 6000, 6000, 6000, 0, 0, 6000).score)         // no decoder, no encoder: 5/7
+        // Redmi A3 (Helio G36), 2026-12-01: no 4K decode or encode; scored 0 while playback sat inside the mean
+        assertEquals(343, ux(829, 254, 1362, 200, 0, 0, 442).score)
+    }
+
+    @Test
     fun `export counts only what passes the quality check`() {
         val r4 = UxScore.REF_EXPORT; val r8 = UxScore.REF_EXPORT_8K
         fun export(vararg r: Pair<Double, Double>) =
@@ -161,13 +169,14 @@ class BenchmarkScoreTest {
     }
 
     @Test
-    fun `UX is the geometric mean of its six tests and joins the total`() {
-        assertEquals(6000, UxScore.overall(listOf(6000, 6000, 6000, 6000, 6000, 6000)))
-        assertEquals(4000, UxScore.overall(listOf(8000, 2000, 8000, 2000, 8000, 2000)))
-        assertEquals(0, UxScore.overall(listOf(6000, 6000, 6000, 0, 6000, 6000)))
-        assertEquals(4000, ux(8000, 2000, 8000, 2000, 8000, 4000, 2000).score)
+    fun `UX is the geometric mean of its five everyday tests plus playback and export, and joins the total`() {
+        assertEquals(6000, UxScore.overall(listOf(6000, 6000, 6000, 6000, 6000)))
+        assertEquals(4000, UxScore.overall(listOf(8000, 2000, 8000, 2000, 4000)))
+        assertEquals(0, UxScore.overall(listOf(6000, 6000, 6000, 0, 6000)))
+        assertEquals(4000, ux(8000, 2000, 8000, 2000, 4000, 4000, 4000).score)
+        assertEquals(5000, ux(8000, 2000, 8000, 2000, 11000, 4000, 4000).score)  // playback adds its seventh, unlike the mean
         val result = BenchmarkResult(emptyList(), gpuScore = 5000, gpuName = "", validityFlags = 0,
-            ux = ux(8000, 2000, 8000, 2000, 8000, 4000, 2000))
+            ux = ux(8000, 2000, 8000, 2000, 4000, 4000, 4000))
         assertEquals(9000, result.total)
     }
 
@@ -183,7 +192,7 @@ class BenchmarkScoreTest {
         val cpu = CpuResult(ref.map { (t, r) -> com.example.thermohammer.engine.cpu.CpuTestRun(t, mapOf("K" to r)) })
         assertEquals(9000, cpu.score)
         val result = BenchmarkResult(emptyList(), gpuScore = 5000, gpuName = "", validityFlags = 0,
-            ux = ux(8000, 2000, 8000, 2000, 8000, 4000, 2000), cpu = cpu)
+            ux = ux(8000, 2000, 8000, 2000, 4000, 4000, 4000), cpu = cpu)
         assertEquals(9000 + 5000 + 4000, result.total)
     }
 

@@ -446,13 +446,26 @@ public static class BenchmarkScoring
     };
 
     /// <summary>
-    /// The six everyday UX tests' geometric mean six sevenths, the export one seventh — a phone with no 4K encoder loses
-    /// a seventh, not the section (like ray tracing in GPU). UxScore.overall(everyday, export) in the app.
+    /// The five everyday UX tests' geometric mean five sevenths; video playback and export one seventh each, added — a
+    /// phone with no 4K decoder or encoder loses a seventh for each, not the section (like ray tracing in GPU). Playback
+    /// used to sit inside the mean, which zeroed UX on every phone that can't decode 4K (Redmi A3, Galaxy A15 5G, … on
+    /// 2026-12-01). UxScore.overall(everyday, video, export) in the app.
     /// </summary>
-    public static int UxWithExport(int everyday, int export) =>
-        everyday <= 0 ? 0 : (int)Math.Round((6.0 * everyday + Math.Max(export, 0)) / 7, MidpointRounding.AwayFromZero);
+    public static int UxOverall(int everyday, int video, int export) =>
+        everyday <= 0 ? 0 : (int)Math.Round((5.0 * everyday + Math.Max(video, 0) + Math.Max(export, 0)) / 7, MidpointRounding.AwayFromZero);
 
-    /// <summary>Geometric mean of the six everyday UX tests (0 if any is 0) — UxScore.overall in the app.</summary>
+    /// <summary>A stored run's UX and total from its stored test points, by the current formula; true if they changed.</summary>
+    public static bool RescoreUx(BenchmarkRun r)
+    {
+        int ux = UxOverall(Ux(r.WebScore, r.ScrollScore, r.GalleryScore, r.PhotoScore, r.QrScore), r.VideoScore, r.ExportScore);
+        int total = r.CpuScore + r.MemScore + r.Score + ux + r.AiScore;
+        if (ux == r.UxScore && total == r.TotalScore) return false;
+        r.UxScore = ux;
+        r.TotalScore = total;
+        return true;
+    }
+
+    /// <summary>Geometric mean of the five everyday UX tests (0 if any is 0) — UxScore.overall in the app.</summary>
     public static int Ux(params int[] points)
     {
         if (points.Length == 0 || points.Any(p => p <= 0)) return 0;
@@ -573,7 +586,7 @@ public static class BenchmarkScoring
         int exportScore = ExportPoints(Counted(r.ExportAvc, r.ExportAvcPsnr), Counted(r.ExportHevc, r.ExportHevcPsnr),
             Counted(r.ExportAv1, r.ExportAv1Psnr), Counted(r.Export8kHevc, r.Export8kHevcPsnr));
         int qrScore = QrPoints(r.QrRate);
-        int ux = UxWithExport(Ux(webScore, scrollScore, galleryScore, photoScore, videoScore, qrScore), exportScore);
+        int ux = UxOverall(Ux(webScore, scrollScore, galleryScore, photoScore, qrScore), videoScore, exportScore);
         int cpu = Cpu(r.CpuMath, r.CpuData, r.CpuCrypto, r.CpuMulti);
         int aiCpu = AiAccel(AiIps(r, 0), RefAiCpu), aiGpu = AiAccel(AiIps(r, 1), RefAiGpu);
         int ai = Ai(aiCpu, aiGpu);

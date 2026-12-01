@@ -197,8 +197,8 @@ public class BenchmarkMappingTests
         }).ToDao();
         Assert.Equal(18000, run.WebScore);
         Assert.Equal(3000, run.QrScore);
-        Assert.Equal(8496, run.UxScore);                       // (6 · 9000 · (2 · ⅓)^(1/6) + export 9000) / 7
-        Assert.Equal(run.CpuScore + run.MemScore + 9000 + 8496 + run.AiScore, run.TotalScore);
+        Assert.Equal(8499, run.UxScore);                       // (5 · 9000 · (2 · ⅓)^(1/5) + video 9000 + export 9000) / 7
+        Assert.Equal(run.CpuScore + run.MemScore + 9000 + 8499 + run.AiScore, run.TotalScore);
         Assert.Equal(40, run.MlKitQrRate);
     }
 
@@ -219,6 +219,26 @@ public class BenchmarkMappingTests
         Assert.Equal(6000, noAvif.GalleryScore);                 // two formats of three
         Assert.True(noAv1.UxScore > 0 && noAvif.UxScore > 0);
         Assert.Equal(0, Request(r => { ReferenceUx(r); r.PhotoEdit = 0; }).ToDao().UxScore);   // a failed test zeroes UX
+        var noDecoder = Request(r => { ReferenceUx(r); r.VideoAvc = r.VideoHevc = r.VideoVp9 = r.VideoAv1 = r.Video8kHevc = r.Video8kAv1 = 0;
+            r.VideoHardware = 0; }).ToDao();
+        Assert.Equal(0, noDecoder.VideoScore);
+        Assert.Equal(7714, noDecoder.UxScore);                 // no 4K decoder: a seventh off, not the whole section
+    }
+
+    [Fact]
+    public void RescoreBringsAStoredRunToTheCurrentUxFormula()
+    {
+        // Redmi A3, run 2026 (2026-12-01): stored with UX 0 while playback sat inside the geometric mean
+        var run = new BenchmarkRun
+        {
+            Hash = "", DeviceManufacturer = "Xiaomi", DeviceModel = "Xiaomi Redmi A3", OsVersion = "16",
+            BenchmarkVersion = 5, CpuScore = 443, MemScore = 1514, Score = 106, AiScore = 381, UxScore = 0, TotalScore = 2444,
+            WebScore = 829, ScrollScore = 254, GalleryScore = 1362, PhotoScore = 200, VideoScore = 0, ExportScore = 0, QrScore = 442,
+        };
+        Assert.True(BenchmarkScoring.RescoreUx(run));
+        Assert.Equal(343, run.UxScore);
+        Assert.Equal(443 + 1514 + 106 + 343 + 381, run.TotalScore);
+        Assert.False(BenchmarkScoring.RescoreUx(run));        // a second pass changes nothing
     }
 
     [Fact]

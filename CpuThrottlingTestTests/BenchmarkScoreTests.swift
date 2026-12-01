@@ -38,6 +38,14 @@ final class BenchmarkScoreTests: XCTestCase {
         XCTAssertEqual(BenchmarkScore.refPoints, 9000)            // 1.5× the 6,000-point scale: phones total about what they did in version 4
     }
 
+    func testAPhoneWithNo4KDecoderOrEncoderLosesASeventhOfUxEachNotAllOfIt() {
+        XCTAssertEqual(UxScore.overall([6000, 6000, 6000, 6000, 6000], video: 6000, export: 6000), 6000)
+        XCTAssertEqual(UxScore.overall([6000, 6000, 6000, 6000, 6000], video: 0, export: 6000), 5143)
+        XCTAssertEqual(UxScore.overall([6000, 6000, 6000, 6000, 6000], video: 0, export: 0), 4286)
+        XCTAssertEqual(UxScore.overall([829, 254, 1362, 200, 442], video: 0, export: 0), 343)       // Redmi A3, 2026-12-01 (was 0)
+        XCTAssertEqual(UxScore.overall([6000, 0, 6000, 6000, 6000], video: 6000, export: 6000), 0)  // a failed everyday test still zeroes it
+    }
+
     func testTheTotalIsTheFiveSectionsWithNoLlm() {
         var r = BenchmarkResult()
         r.ai = AiResult(runs: AiTest.allCases.flatMap { t in [AiAccel.cpu, .gpu].map { AiRun(test: t, accel: $0, ips: AiScore.ref(t, $0)) } },

@@ -363,7 +363,7 @@ data class UxResult(
     val qrPoints: Int,
     val error: String? = null
 ) {
-    val score: Int get() = UxScore.overall(listOf(webPoints, scrollPoints, galleryPoints, photoPoints, videoPoints, qrPoints), exportPoints)
+    val score: Int get() = UxScore.overall(listOf(webPoints, scrollPoints, galleryPoints, photoPoints, qrPoints), videoPoints, exportPoints)
 }
 
 object UxScore {
@@ -426,16 +426,18 @@ object UxScore {
     fun qrPoints(zxingRate: Double): Int = (zxingRate.coerceAtLeast(0.0) * QR_WEIGHT).roundToInt()
 
     /**
-     * The six everyday tests' geometric mean counts six sevenths, the export one seventh — like ray tracing in the GPU
-     * section: a phone with no 4K encoder (an emulator, a budget chip) loses a seventh, not the whole section.
+     * The five everyday tests' geometric mean counts five sevenths; video playback and export one seventh each, added —
+     * like ray tracing in the GPU section: a phone with no 4K decoder or encoder (an emulator, a budget chip) loses a
+     * seventh for each, not the whole section. Playback used to sit inside the mean, which zeroed UX on every phone that
+     * can't decode 4K (Redmi A3, Galaxy A15 5G, … on 2026-12-01).
      */
-    fun overall(everyday: List<Int>, export: Int): Int {
+    fun overall(everyday: List<Int>, video: Int, export: Int): Int {
         val g = overall(everyday)
         if (g <= 0) return 0
-        return ((6.0 * g + export.coerceAtLeast(0)) / 7).roundToInt()
+        return ((5.0 * g + video.coerceAtLeast(0) + export.coerceAtLeast(0)) / 7).roundToInt()
     }
 
-    /** Geometric mean of the six everyday UX tests; 0 if any failed. */
+    /** Geometric mean of the five everyday UX tests (web, scrolling, gallery, photo editing, QR); 0 if any failed. */
     fun overall(points: List<Int>): Int {
         if (points.isEmpty() || points.any { it <= 0 }) return 0
         return exp(points.sumOf { ln(it.toDouble()) } / points.size).roundToInt()

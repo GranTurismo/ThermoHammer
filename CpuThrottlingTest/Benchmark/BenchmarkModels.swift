@@ -376,7 +376,7 @@ struct UxResult {
     var videoPoints: Int { video.map(UxScore.videoPoints) ?? 0 }
     var exportPoints: Int { export.map(UxScore.exportPoints) ?? 0 }
     var qrPoints: Int { UxScore.qrPoints(qr?.rate ?? 0) }
-    var score: Int { UxScore.overall([webPoints, scrollPoints, galleryPoints, photoPoints, videoPoints, qrPoints], export: exportPoints) }
+    var score: Int { UxScore.overall([webPoints, scrollPoints, galleryPoints, photoPoints, qrPoints], video: videoPoints, export: exportPoints) }
 }
 
 enum UxScore {
@@ -419,10 +419,11 @@ enum UxScore {
     }
     static func qrPoints(_ rate: Double) -> Int { Int((max(rate, 0) * qrWeight).rounded()) }
     static func overall(_ points: [Int]) -> Int { geomean(points) }
-    /// The six everyday tests' geometric mean six sevenths, the export one seventh: no 4K encoder costs a seventh, not the section.
-    static func overall(_ everyday: [Int], export: Int) -> Int {
+    /// The five everyday tests' geometric mean five sevenths; video playback and export one seventh each, added: no 4K
+    /// decoder or encoder costs a seventh each, not the section (playback inside the mean zeroed UX on budget phones).
+    static func overall(_ everyday: [Int], video: Int, export: Int) -> Int {
         let g = geomean(everyday)
-        return g <= 0 ? 0 : Int(((6 * Double(g) + Double(max(export, 0))) / 7).rounded())
+        return g <= 0 ? 0 : Int(((5 * Double(g) + Double(max(video, 0)) + Double(max(export, 0))) / 7).rounded())
     }
 }
 

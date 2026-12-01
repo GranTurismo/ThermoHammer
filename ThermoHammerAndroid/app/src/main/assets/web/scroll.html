@@ -182,9 +182,12 @@ const feed = document.getElementById('feed');
 const top_ = document.getElementById('top');
 const bar = document.getElementById('bar');
 let built = 0;
-function fill() {
-  // build ahead of the viewport, recycle far behind it (keeping the scroll position steady)
-  while (feed.offsetTop + feed.offsetHeight - (window.scrollY + 720) < AHEAD) feed.appendChild(makeCard(built++));
+function fill(dy = 0) {
+  // build ahead of the viewport and of the scroll about to happen (dy), recycle far behind it (keeping the scroll
+  // position steady). Building for dy first matters at high speeds: a frame that scrolled past AHEAD would otherwise
+  // stop at the end of the page, so faster levels would cost no more than ~AHEAD per frame and every phone that got
+  // there held them all, up to MAX_SPEED (S26 and Redmi Note 10T: 854,555 px/s on 2.2.1, while really ~200k)
+  while (feed.offsetTop + feed.offsetHeight - (window.scrollY + 720 + dy) < AHEAD) feed.appendChild(makeCard(built++));
   if (feed.children.length > KEEP) {
     let removed = 0;
     while (feed.children.length > KEEP - 20) { removed += feed.firstChild.offsetHeight + 14; feed.removeChild(feed.firstChild); }
@@ -229,7 +232,8 @@ async function run() {
     {
       const w0 = performance.now(); let p = await nextFrame();
       while (performance.now() - w0 < WARMUP_MS) {
-        const ts = await nextFrame(); window.scrollBy(0, START_SPEED * Math.min(ts - p, 4 * vsync) / 1000); p = ts; fill();
+        const ts = await nextFrame(); const dy = START_SPEED * Math.min(ts - p, 4 * vsync) / 1000; p = ts;
+        fill(dy); window.scrollBy(0, dy);
       }
     }
     let speed = START_SPEED, level = 0, best = 0, fails = 0, lastDropRate = 1, startTries = 0;
@@ -238,16 +242,20 @@ async function run() {
     let prev = await nextFrame();
     while (performance.now() - t0 < SECONDS * 1000 && fails < 2 && speed <= MAX_SPEED) {
       const levelStart = prev;
-      let frames = 0, dropped = 0;
+      let frames = 0, dropped = 0, asked = 0, moved = 0;
       while (prev - levelStart < LEVEL_S * 1000) {
         const ts = await nextFrame();
         const dt = ts - prev; prev = ts;
         const late = Math.max(0, Math.round(dt / vsync) - 1);
         frames += 1; dropped += late;
-        window.scrollBy(0, speed * Math.min(dt, 4 * vsync) / 1000);
-        fill();
+        const dy = speed * Math.min(dt, 4 * vsync) / 1000;
+        fill(dy);
+        const y = window.scrollY; window.scrollBy(0, dy);
+        asked += dy; moved += window.scrollY - y;
       }
-      const rate = dropped / (frames + dropped);
+      // a level the page didn't really scroll at (it ran out of feed) counts as all frames missed; the slack is for
+      // scroll offsets snapping to device pixels
+      const rate = moved >= 0.9 * asked ? dropped / (frames + dropped) : 1;
       totalFrames += frames; totalDropped += dropped;
       if (speed === START_SPEED) lastDropRate = Math.min(lastDropRate, rate);
       bridge.progress(`LEVEL ${level + 1} · ${Math.round(1000 / vsync)} HZ · ${Math.round(rate * 100)}% DROPPED`,

@@ -144,8 +144,8 @@ public sealed partial record BenchmarkRecord
         [
             UxScore.WebPoints(new WebResult(WebLayout, WebCanvas, WebCss, WebSvg, WebJs)), UxScore.ScrollPoints(ScrollSpeed),
             UxScore.GalleryPoints(new GalleryResult(GalleryJpeg, GalleryWebp, GalleryAvif)), UxScore.PhotoPoints(PhotoEdit),
-            UxScore.VideoPoints(video), UxScore.QrPoints(QrRate),
-        ], UxScore.ExportPoints(export));
+            UxScore.QrPoints(QrRate),
+        ], UxScore.VideoPoints(video), UxScore.ExportPoints(export));
         double Ips(int test, int accel) => Ai.Length == 18 ? Ai[test * 3 + accel] : 0;
         int AccelScore(AiAccel a) => AiScore.Accel(a, AiTests.All.Select((_, i) => Ips(i, (int)a)).ToArray());
         int ai = AiScore.Overall(AccelScore(AiAccel.Cpu), AccelScore(AiAccel.Gpu));

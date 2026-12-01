@@ -261,7 +261,7 @@ public sealed record UxResult(WebResult? Web, ScrollResult? Scroll, GalleryResul
     public int VideoPoints => Video is { } v ? UxScore.VideoPoints(v) : 0;
     public int ExportPoints => Export is { } e ? UxScore.ExportPoints(e) : 0;
     public int QrPoints => UxScore.QrPoints(Qr?.Rate ?? 0);
-    public int Score => UxScore.Overall([WebPoints, ScrollPoints, GalleryPoints, PhotoPoints, VideoPoints, QrPoints], ExportPoints);
+    public int Score => UxScore.Overall([WebPoints, ScrollPoints, GalleryPoints, PhotoPoints, QrPoints], VideoPoints, ExportPoints);
 }
 
 public static class UxScore
@@ -300,11 +300,14 @@ public static class UxScore
                                             0.25 * Math.Max(r.Counted(ExportJob.Hevc8k), 0) / RefExport8k));
     }
     public static int QrPoints(double rate) => BenchmarkScore.Round(Math.Max(rate, 0) * QrWeight);
-    /// <summary>The six everyday tests' geometric mean six sevenths, the export one seventh.</summary>
-    public static int Overall(int[] everyday, int export)
+    /// <summary>
+    /// The five everyday tests' geometric mean five sevenths; video playback and export one seventh each, added: no 4K
+    /// decoder or encoder costs a seventh each, not the section (playback inside the mean zeroed UX on budget phones).
+    /// </summary>
+    public static int Overall(int[] everyday, int video, int export)
     {
         int g = BenchmarkScore.Geomean(everyday);
-        return g <= 0 ? 0 : BenchmarkScore.Round((6.0 * g + Math.Max(export, 0)) / 7);
+        return g <= 0 ? 0 : BenchmarkScore.Round((5.0 * g + Math.Max(video, 0) + Math.Max(export, 0)) / 7);
     }
 }
 
