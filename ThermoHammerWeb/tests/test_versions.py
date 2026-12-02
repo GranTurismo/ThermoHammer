@@ -84,7 +84,7 @@ class FakeApi:
     def stress_board(self):
         return self.stress
 
-    def benchmark_run(self, run_id, ttl=6 * 3600, keep_missing=False):
+    def benchmark_run(self, run_id, ttl=6 * 3600, keep_missing=False, missing_ttl=None):
         self.requests += 1
         self.asked.append((run_id, ttl))
         return self.details.get(run_id)

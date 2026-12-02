@@ -35,6 +35,20 @@ def sections_word(version: int) -> str:
     return NUMBER_WORDS.get(n, str(n))
 
 
+# a section after "in": "beat the Galaxy A55 in graphics by 20%" (the API's highlights and duels say it the same way)
+AREAS = {"cpu": "CPU speed", "mem": "memory and storage", "gpu": "graphics", "ux": "everyday apps", "ai": "AI"}
+SECTION_LABELS = {"cpu": "CPU", "mem": "Memory", "gpu": "GPU", "ux": "Everyday UX", "ai": "AI"}
+
+
+def section_label(key: str) -> str:
+    return SECTION_LABELS.get(key, key.upper())
+
+
+def and_list(items: list[str]) -> str:
+    """"CPU speed, graphics and AI"."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
 TEXT_TYPES = {".css", ".js", ".svg", ".json", ".txt", ".xml", ".html", ".webmanifest"}
 
 
@@ -364,6 +378,60 @@ class Builder:
             if run.device:
                 self._stress_run(site, run)
 
+    @staticmethod
+    def _title_of(site: Site, ref: dict) -> tuple[str, str | None]:
+        """A run the API names ({id, deviceModel, …}): its device as the site calls it, and its page if it has one."""
+        other = site.all_bench_runs.get(ref.get("id"))
+        if other and other.device:
+            return other.device.title, f"/run/{other.id}/"
+        return ref.get("deviceModel") or "another device", None
+
+    def _duel(self, site: Site, run: BenchRun) -> dict | None:
+        """The challenge a run answered, told from the outside: "Pixel 9 beat the Galaxy A55 by 11%"."""
+        c = run.challenge
+        if not c or not c.get("opponent"):
+            return None
+        me = run.device.title
+        them, link = self._title_of(site, c["opponent"])
+        mine, theirs = run.total, int(c["opponent"].get("totalScore") or 0)
+        won = c.get("won")
+        rows = []
+        for sec in c.get("sections") or []:
+            a, b = int(sec.get("mine") or 0), int(sec.get("theirs") or 0)
+            top = max(a, b, 1)
+            winner = "even" if top == 0 or abs(a - b) / top < 0.01 else ("a" if a > b else "b")
+            rows.append({"key": sec["key"], "label": section_label(sec["key"]), "a": a, "b": b,
+                         "share_a": a / top, "share_b": b / top, "winner": winner})
+        won_rows = [r for r in rows if r["winner"] == "a"]
+        if won is None:
+            headline = f"Dead even with the {them}"
+            detail = f"{num(mine)} to {num(theirs)}: within 1%."
+        elif won:
+            headline = f"The {me} beat the {them} by {max(1, int(abs(c.get('margin') or 0) * 100 + 1e-9))}%"
+            detail = f"{num(mine)} to {num(theirs)}." + (
+                " Faster in every section." if len(won_rows) == len(rows) and rows else
+                f" Faster in {and_list([AREAS[r['key']] for r in won_rows])}." if won_rows else "")
+        elif won_rows:
+            best = max(won_rows, key=lambda r: r["a"] / max(1, r["b"]))
+            headline = f"The {me} beat the {them} in {AREAS[best['key']]} by {max(1, int((best['a'] / max(1, best['b']) - 1) * 100 + 1e-9))}%"
+            detail = f"Overall the {them} leads, {num(theirs)} to {num(mine)}."
+        else:
+            headline = f"The {them} won this round"
+            detail = f"{num(theirs)} to {num(mine)}."
+        return {"them": them, "link": link, "mine": mine, "theirs": theirs, "won": won, "headline": headline,
+                "detail": detail, "rows": rows}
+
+    def _answers(self, site: Site, run: BenchRun) -> list[dict]:
+        """Who took this run's challenge, newest first."""
+        out = []
+        for a in run.answers:
+            ref = a.get("answer") or {}
+            title, link = self._title_of(site, ref)
+            won = a.get("challengerWon")
+            out.append({"title": title, "link": link, "total": int(ref.get("totalScore") or 0),
+                        "verdict": "tied" if won is None else ("fell short" if won else "beat it")})
+        return out
+
     def _bench_run(self, site: Site, run: BenchRun) -> None:
         d = run.device
         health = d.health(run)
@@ -374,10 +442,12 @@ class Builder:
         self.page(
             f"/run/{run.id}/", "run.html.j2", index=False,
             title=f"{d.title} scored {num(run.total)} on ThermoHammer (run #{run.id})",
-            description=f"A verified ThermoHammer benchmark run of a {d.title}{scored}: {num(run.total)} points ({sections}). "
+            description=(f"{run.highlight['text']}. " if run.current and run.highlight else "")
+                        + f"A verified ThermoHammer benchmark run of a {d.title}{scored}: {num(run.total)} points ({sections}). "
                         + (f"Can your {d.noun} beat it?" if run.current else "Not comparable with today's board."),
             og_image=og_image, og_alt=f"{d.title}: {num(run.total)} points on ThermoHammer", crumbs=crumbs,
-            run=run, d=d, health=health, embed_path=f"/embed/run/{run.id}/")
+            run=run, d=d, health=health, embed_path=f"/embed/run/{run.id}/",
+            duel=self._duel(site, run) if run.current else None, answers=self._answers(site, run) if run.current else [])
         self.page(
             f"/cert/{run.id}/", "cert.html.j2", index=False,
             title=f"Health certificate: {d.title}, run #{run.id} | ThermoHammer",

@@ -206,6 +206,9 @@ class Cards:
                run.created.isoformat() if run.created else None]
         if not run.current:
             key.append(["version", run.benchmark_version])
+        line = run.highlight["text"] if run.current and run.highlight else ""
+        if line:
+            key.append(["line", line])
 
         def draw() -> Image.Image:
             img, d = self.canvas(f"Run #{run.id}" if run.current else f"Run #{run.id} · version {run.benchmark_version}")
@@ -218,7 +221,11 @@ class Cards:
             self.text(d, (60, 318), "BENCHMARK SCORE", "mono", 18, INK2, spacing=0.14)
             self.text(d, (56, 344), f"{run.total:,}", "monob", 118, INK0)
             if run.current:
-                self.text(d, (60, 510), f"CAN YOUR {dev.noun.upper()} BEAT THIS?", "monob", 22, TEAL, spacing=0.08)
+                if line:
+                    # the board's best line about it, under the score: what a friend sees before tapping the link
+                    text, size = self.fit(d, line, "mono", 560, 22, 15)
+                    self.text(d, (60, 496), text, "mono", size, INK0)
+                self.text(d, (60, 544 if line else 510), f"CAN YOUR {dev.noun.upper()} BEAT THIS?", "monob", 22, TEAL, spacing=0.08)
             else:
                 self.text(d, (60, 510), f"SCORING VERSION {run.benchmark_version} · NOT ON TODAY'S BOARD", "mono", 20, INK1,
                           spacing=0.08)

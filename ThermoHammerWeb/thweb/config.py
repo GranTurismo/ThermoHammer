@@ -17,6 +17,7 @@ class Config:
     cache: Path          # API answers and rendered share images
     noindex: bool        # a preview copy: every page asks search engines to stay away
     max_pairs: int       # most comparison pages to make
+    challenge_links: bool = False  # run pages offer "Take the challenge" into the app (apps 2.3 and later know the link)
 
     @property
     def site_url(self) -> str:
@@ -40,6 +41,24 @@ class Config:
     support_url = "https://gtgroup.dev/thermohammer.html"
     support_email = "kupatadze2000@outlook.com"
     publisher = "GranTurismo Group"
+    android_package = "com.granturismo.thermohammer"
+
+    def challenge_play_url(self, run_id: int) -> str:
+        """Google Play, carrying the run whose challenge this is: the app reads it from the install referrer."""
+        from urllib.parse import quote
+        referrer = f"utm_source=thermohammer.gtgroup.dev&utm_medium=challenge&utm_content=challenge_{run_id}"
+        return f"{self.play_url}&referrer={quote(referrer, safe='')}"
+
+    @staticmethod
+    def challenge_app_url(run_id: int) -> str:
+        """Opens the challenge in an installed app (iPhone, iPad, Mac, Windows)."""
+        return f"thermohammer://challenge/{run_id}"
+
+    def challenge_intent_url(self, run_id: int) -> str:
+        """Android: opens the challenge in the app, or Google Play (with the challenge) when it isn't installed."""
+        from urllib.parse import quote
+        return (f"intent://challenge/{run_id}#Intent;scheme=thermohammer;package={self.android_package};"
+                f"S.browser_fallback_url={quote(self.challenge_play_url(run_id), safe='')};end")
 
 
 def load() -> Config:
@@ -52,4 +71,5 @@ def load() -> Config:
         cache=Path(env.get("TH_CACHE", ROOT / ".cache")),
         noindex=env.get("TH_NOINDEX", "") not in ("", "0", "false"),
         max_pairs=int(env.get("TH_MAX_PAIRS", "5000")),
+        challenge_links=env.get("TH_CHALLENGE_LINKS", "") not in ("", "0", "false"),
     )

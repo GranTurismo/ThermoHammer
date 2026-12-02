@@ -31,8 +31,9 @@ class Api:
     def _file(self, path: str) -> Path:
         return self.dir / (hashlib.sha1(path.encode()).hexdigest()[:20] + ".json")
 
-    def get(self, path: str, ttl: float = 0.0, keep_missing: bool = False):
-        """The JSON at `path`, or None for a 404. `ttl` seconds of age are fine; `keep_missing` remembers a 404 too."""
+    def get(self, path: str, ttl: float = 0.0, keep_missing: bool = False, missing_ttl: float | None = None):
+        """The JSON at `path`, or None for a 404. `ttl` seconds of age are fine; `keep_missing` remembers a 404 too, for
+        `missing_ttl` seconds (default: `ttl`)."""
         file = self._file(path)
         cached = None
         if file.exists():
@@ -44,7 +45,7 @@ class Api:
             age = time.time() - cached.get("at", 0)
             if cached.get("status") == 200 and age <= ttl:
                 return cached["body"]
-            if cached.get("status") == 404 and keep_missing and age <= ttl:
+            if cached.get("status") == 404 and keep_missing and age <= (ttl if missing_ttl is None else missing_ttl):
                 return None
         last_error: Exception | None = None
         for attempt in range(3):
@@ -76,8 +77,8 @@ class Api:
     def stress_board(self):
         return self.get("/leaderboard") or []
 
-    def benchmark_run(self, run_id: int, ttl: float = 6 * 3600, keep_missing: bool = False):
-        return self.get(f"/benchmark/{run_id}", ttl=ttl, keep_missing=keep_missing)
+    def benchmark_run(self, run_id: int, ttl: float = 6 * 3600, keep_missing: bool = False, missing_ttl: float | None = None):
+        return self.get(f"/benchmark/{run_id}", ttl=ttl, keep_missing=keep_missing, missing_ttl=missing_ttl)
 
     def stamps(self, run_id: int):
         return self.get(f"/stamps/{run_id}", ttl=FOREVER) or []

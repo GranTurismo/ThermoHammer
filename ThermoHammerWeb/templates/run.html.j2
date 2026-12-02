@@ -11,6 +11,9 @@
       {% if run.created %}<span><b>Tested</b>{{ run.created | day }}</span>{% endif %}
       {% if run.app_version %}<span><b>App</b>{{ run.app_version }}</span>{% endif %}
     </p>
+    {% if run.current and run.highlights %}
+    <ul class="hl">{% for h in run.highlights %}<li{% if loop.first %} class="top"{% endif %}>{{ h.text }}</li>{% endfor %}</ul>
+    {% endif %}
   </div>
   <div class="dev-total">
     <small>Benchmark score</small>
@@ -21,6 +24,26 @@
 
 <section class="wrap page-body">
   {% if not run.current %}{{ m.earlier_note(run) }}{% endif %}
+  {% if duel %}
+  <div class="block panel duel">
+    <p class="duel-tag">Challenge answered · {% if duel.link %}<a class="link" href="{{ url(duel.link) }}">the {{ duel.them }}'s run</a>{% else %}the {{ duel.them }}'s run{% endif %}</p>
+    <h2>{{ duel.headline }}</h2>
+    <p class="sec-lede">{{ duel.detail }}</p>
+    <div class="duo-legend">
+      <span style="--c:{{ A_COLOR }}"><i></i>{{ d.title }}</span>
+      <span style="--c:{{ B_COLOR }}"><i></i>{{ duel.them }}</span>
+    </div>
+    <div class="mirror">
+      {% for r in duel.rows %}
+      <div class="mrow" style="--c:{{ section_meta[r.key].color if r.key in section_meta else '#9FB4BC' }}">
+        <span class="mside a{% if r.winner == 'a' %} win{% endif %}"><span>{{ r.a | num }}</span><span class="mbar"><i style="--w:{{ '%.1f' | format(r.share_a * 100) }}%"></i></span></span>
+        <span class="mid">{{ section_meta[r.key].label if r.key in section_meta else r.label }}<small>{% if r.winner == 'even' %}even{% elif r.winner == 'a' %}{{ d.title }}{% else %}{{ duel.them }}{% endif %}</small></span>
+        <span class="mside b{% if r.winner == 'b' %} win{% endif %}"><span class="mbar"><i style="--w:{{ '%.1f' | format(r.share_b * 100) }}%"></i></span><span>{{ r.b | num }}</span></span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
   <div class="grid2">
     <figure class="panel brackets">
       <div class="panel-head"><span class="panel-title">{{ number_word(run.section_list | length) | capitalize }} sections</span><span class="panel-note">dashed: the {{ reference_points(run.benchmark_version) | num }} reference</span></div>
@@ -41,7 +64,17 @@
   {% endif %}
 
   {% if run.current %}
-  {{ m.beat('Can your ' ~ d.noun ~ ' beat ' ~ (run.total | num) ~ '?', 'ThermoHammer is free. It runs the same ' ~ SECTIONS_WORD ~ ' sections on your ' ~ d.noun ~ ', and clean runs join the leaderboard next to this one.') }}
+  {{ m.challenge(run, 'Can your ' ~ d.noun ~ ' beat ' ~ (run.total | num) ~ '?', 'ThermoHammer is free. It runs the same ' ~ SECTIONS_WORD ~ ' sections on your ' ~ d.noun ~ ', and clean runs join the leaderboard next to this one.') }}
+  {% if answers %}
+  <div class="block">
+    <h2>Who took this challenge</h2>
+    <ul class="answers">
+      {% for a in answers %}
+      <li><span>{% if a.link %}<a class="link" href="{{ url(a.link) }}">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}</span><b>{{ a.total | num }}</b><i class="v-{{ a.verdict | replace(' ', '-') }}">{{ a.verdict }}</i></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% else %}
   {{ m.beat('Where does your ' ~ d.noun ~ ' stand today?', 'ThermoHammer is free. It runs the ' ~ SECTIONS_WORD ~ ' sections on your ' ~ d.noun ~ ', scored with version ' ~ site.version ~ ', and clean runs join the current leaderboard.') }}
   {% endif %}
@@ -69,7 +102,7 @@
     {{ m.embed_box(embed_path, d.title ~ ' on ThermoHammer, run #' ~ run.id, 300) }}
     <p class="share-label">Share this run</p>
     {% if run.current %}
-    {{ m.share(d.title ~ ' scored ' ~ (run.total | num) ~ ' on ThermoHammer', d.title ~ ' scored ' ~ (run.total | num) ~ ' on the ThermoHammer benchmark. Can your ' ~ d.noun ~ ' beat it?') }}
+    {{ m.share(d.title ~ ' scored ' ~ (run.total | num) ~ ' on ThermoHammer', d.title ~ ' scored ' ~ (run.total | num) ~ ' on the ThermoHammer benchmark' ~ ((' — ' ~ run.highlight.inline) if run.highlight else '') ~ '. Can your ' ~ d.noun ~ ' beat it?') }}
     {% else %}
     {{ m.share(d.title ~ ' scored ' ~ (run.total | num) ~ ' on ThermoHammer', d.title ~ ' scored ' ~ (run.total | num) ~ ' on the ThermoHammer benchmark (scoring version ' ~ run.benchmark_version ~ ').') }}
     {% endif %}

@@ -1,8 +1,8 @@
 {# Pieces several pages share. #}
 
-{% macro store_buttons(compact=false) %}
+{% macro store_buttons(compact=false, play_url=none) %}
 <div class="stores{% if compact %} stores-compact{% endif %}">
-  <a class="store" href="{{ cfg.play_url }}" rel="noopener" data-store="play">
+  <a class="store" href="{{ play_url or cfg.play_url }}" rel="noopener" data-store="play">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 3.5v17l14-8.5z" fill="currentColor"/></svg>
     <span><small>Get it on</small>Google Play</span>
   </a>
@@ -133,6 +133,22 @@
   <h2>{{ heading }}</h2>
   <p class="sec-lede">{{ body }}</p>
   {{ store_buttons() }}
+</div>
+{% endmacro %}
+
+{# A run page's call to action: the run is a challenge. Google Play carries the run id through the install; "Take the
+   challenge" opens it in an installed app (on Android it falls back to Google Play, with the challenge). #}
+{% macro challenge(run, heading, body) %}
+<div class="block beat" id="challenge">
+  <h2>{{ heading }}</h2>
+  <p class="sec-lede">{{ body }}</p>
+  {% if cfg.challenge_links %}
+  <p class="take">
+    <a class="btn btn-primary" href="{{ cfg.challenge_app_url(run.id) }}" data-take data-intent="{{ cfg.challenge_intent_url(run.id) }}" rel="nofollow">Take the challenge</a>
+    <span>Opens the challenge in ThermoHammer, and your next run answers it. No app yet? Get it below: from Google Play the challenge comes along; elsewhere, come back here after installing and tap again.</span>
+  </p>
+  {% endif %}
+  {{ store_buttons(play_url=cfg.challenge_play_url(run.id)) }}
 </div>
 {% endmacro %}
 

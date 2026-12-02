@@ -260,4 +260,6 @@
   var ua = navigator.userAgent || '';
   var mine = /Android/i.test(ua) ? 'play' : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'appstore' : null;
   if (mine) $$('[data-store="' + mine + '"]').forEach(function (el) { el.classList.add('is-yours'); });
+  // Android opens a challenge through an intent link: the app if it's installed, otherwise Google Play with the challenge
+  if (mine === 'play') $$('[data-take]').forEach(function (el) { el.href = el.getAttribute('data-intent'); });
 })();

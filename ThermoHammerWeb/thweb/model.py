@@ -251,6 +251,16 @@ class BenchRun:
     device: "Device | None" = None
     benchmark_version: int = 0             # the scoring version it was scored with (BenchmarkScoring.CurrentVersion then)
     current: bool = True                   # scored with the board's version; an earlier run is never ranked or compared
+    # what the API says about it on today's board: the best true lines ({text, inline, kind}), the challenge it answered
+    # (a duel: opponent, won, margin, sections[key, mine, theirs]) and the runs that took its own challenge
+    highlights: list[dict] = field(default_factory=list)
+    challenge: dict | None = None
+    answers: list[dict] = field(default_factory=list)
+
+    @property
+    def highlight(self) -> dict | None:
+        """The best line about this run, if the board gives it one."""
+        return self.highlights[0] if self.highlights else None
 
     def ratio(self, key: str) -> float:
         return self.scores.get(key, 0) / reference_points(self.benchmark_version)
@@ -277,7 +287,9 @@ def bench_run_from_detail(d: dict) -> BenchRun:
     return BenchRun(
         id=d["id"], created=parse_time(d.get("createdAt")), app_version=d.get("appVersion") or "",
         os_version=d.get("osVersion") or "", os_build=d.get("osBuild") or "", total=int(d.get("totalScore") or 0),
-        scores=scores, sections=d.get("sections", []), benchmark_version=int(d.get("benchmarkVersion") or 0))
+        scores=scores, sections=d.get("sections", []), benchmark_version=int(d.get("benchmarkVersion") or 0),
+        highlights=[h for h in (d.get("highlights") or []) if h.get("text")], challenge=d.get("challenge") or None,
+        answers=list(d.get("answers") or []))
 
 
 # ── devices ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -710,7 +722,9 @@ def load_site(api: Api, data_dir: Path, max_pairs: int = 5000, log=print) -> Sit
     run_id = 1
     while misses < MISSES_TO_STOP:
         known = run_id <= known_top
-        d = api.benchmark_run(run_id, ttl=6 * 3600 if known else 0, keep_missing=run_id < known_top)
+        # a run's highlights and challenge answers change with the board: asked again every 15 minutes; an id that
+        # doesn't exist is asked again every 6 hours
+        d = api.benchmark_run(run_id, ttl=15 * 60 if known else 0, keep_missing=run_id < known_top, missing_ttl=6 * 3600)
         if d is None:
             misses = misses + 1 if run_id > known_top else misses
         else:
