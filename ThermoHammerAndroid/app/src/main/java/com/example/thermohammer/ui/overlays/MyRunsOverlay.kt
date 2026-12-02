@@ -68,8 +68,15 @@ fun MyRunsOverlay(isNetworkConnected: Boolean, onDismiss: () -> Unit, onChanged:
         scope.launch {
             note = try {
                 val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null
-                val res = BenchmarkUpload.submit(context, record, soc)
+                // a run made since a challenge arrived answers it, wherever it's sent from; this screen has no room for the
+                // duel, so its headline comes as a toast
+                val res = BenchmarkUpload.submit(context, record, soc,
+                    com.example.thermohammer.network.ChallengeSync.challengeOf(context, record.timestamp))
                 withContext(Dispatchers.IO) { store.markSubmitted(record.id, res.id) }
+                res.duel?.let { duel ->
+                    com.example.thermohammer.network.ChallengeSync.answered(context, duel)
+                    duel.headline?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+                }
                 load(); onChanged()
                 record.id to "Submitted · rank #${res.rank}"
             } catch (e: Exception) {

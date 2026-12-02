@@ -7,7 +7,8 @@ import com.example.thermohammer.data.BenchmarkRecord
 /** Submits a stored benchmark run: fresh session, payload hashed with its key, server-scored. */
 object BenchmarkUpload {
 
-    suspend fun submit(context: Context, record: BenchmarkRecord, socModel: String?): BenchmarkSubmitResponse {
+    /** [challengeOf]: the leaderboard run whose challenge this run answers — sent outside the signed text, like appVersion. */
+    suspend fun submit(context: Context, record: BenchmarkRecord, socModel: String?, challengeOf: Int? = null): BenchmarkSubmitResponse {
         val session = ApiClient.api.createSession()
         val appVersion = try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -99,7 +100,8 @@ object BenchmarkUpload {
             validityFlags = record.validityFlags,
             appVersion = appVersion
         )
-        val payload = unsigned.copy(hash = ThermoHasher.computeBenchmarkHash(session.encryptionKey, unsigned.canonical()))
+        val payload = unsigned.copy(hash = ThermoHasher.computeBenchmarkHash(session.encryptionKey, unsigned.canonical()),
+            challengeOf = challengeOf?.takeIf { it > 0 })
         return try {
             ApiClient.api.submitBenchmark(payload).also {
                 com.example.thermohammer.telemetry.AppTelemetry.logResultUploaded("benchmark", true)

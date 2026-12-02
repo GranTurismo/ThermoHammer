@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BATTERY_STATS" />
+    <!-- "Android updated": a system update always reboots the phone (UpdateNoticeReceiver); Android 13+ asks the user -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -14,15 +17,34 @@
         android:resizeableActivity="true"
         android:windowSoftInputMode="adjustResize"
         android:theme="@style/Theme.ThermoHammer">
+        <!-- singleTask: a challenge link opened from a browser reaches the running app (onNewIntent) instead of starting
+             a second one, with an engine of its own, on top of it -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- thermohammer://challenge/{runId}: the run page's challenge (also its intent:// link) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="thermohammer" android:host="challenge" />
+            </intent-filter>
         </activity>
+
+        <!-- On boot after a system update: one "Android updated" notification (data/UpdateNotice.kt) -->
+        <receiver
+            android:name=".UpdateNoticeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- The driver check (engine/DriverCheck.kt): a MediaTek NPU, and the GPU settings the AI tuning tries, are
              tried first in a process of their own, so a driver that crashes takes down that process and not the app -->

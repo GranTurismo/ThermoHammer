@@ -43,6 +43,34 @@ class ShareLinksTest {
             ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US, rank = 0))       // no rank: the plain text
     }
 
+    @Test fun ownBenchmarkTextWithAHighlightInsteadOfTheRank() {
+        assertEquals("My Xiaomi 17T Pro scored 32,366 on the ThermoHammer benchmark — the 3rd fastest Android phone tested. " +
+            "Can your phone beat it? U",
+            ShareLinks.benchmarkText("Xiaomi 17T Pro", 32366, "U", mine = true, locale = Locale.US, rank = 6,
+                highlight = "the 3rd fastest Android phone tested"))
+        // no highlight: today's text, with or without the rank
+        assertEquals(ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US, rank = 6),
+            ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US, rank = 6, highlight = null))
+        assertEquals(ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US),
+            ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US, highlight = " "))
+        // someone else's run never carries one
+        assertEquals("Y scored 2 on ThermoHammer. Can your phone beat it? u",
+            ShareLinks.benchmarkText("Y", 2, "u", mine = false, locale = Locale.US, rank = 3, highlight = "the fastest"))
+    }
+
+    @Test fun duelTexts() {
+        val url = ShareLinks.runUrl(2040)
+        assertEquals("My Pixel 9 beat the Galaxy A55 on ThermoHammer: 31,245 to 28,001. Can your phone beat it? " +
+            "https://thermohammer.gtgroup.dev/run/2040/",
+            ShareLinks.duelText("Pixel 9", "Galaxy A55", 31245, 28001, won = true, url = url, locale = Locale.US))
+        assertEquals("My Pixel 9 took on the Mac (M5) on ThermoHammer: 64,732 to 82,380. Can your phone beat us both? " +
+            "https://thermohammer.gtgroup.dev/run/2040/",
+            ShareLinks.duelText("Pixel 9", "Mac (M5)", 64732, 82380, won = false, url = url, locale = Locale.US))
+        assertEquals("My Pixel 9 tied with the Galaxy A55 on ThermoHammer: 28,100 to 28,001. Can your phone beat us both? " +
+            "https://thermohammer.gtgroup.dev/run/2040/",
+            ShareLinks.duelText("Pixel 9", "Galaxy A55", 28100, 28001, won = null, url = url, locale = Locale.US))
+    }
+
     @Test fun leaderboardBenchmarkText() {
         assertEquals("Samsung Galaxy S25 FE scored 21,004 on ThermoHammer. Can your phone beat it? https://thermohammer.gtgroup.dev/run/3/",
             ShareLinks.benchmarkText("Samsung Galaxy S25 FE", 21004, ShareLinks.runUrl(3), mine = false, locale = Locale.US))
@@ -102,6 +130,19 @@ class ShareLinksTest {
         assertEquals("https://thermohammer.gtgroup.dev/run/7/", c.url)
         assertEquals(listOf("CPU", "MEM", "GPU", "UX", "AI"), c.sections.map { it.name })
         assertEquals(6000, c.sections[2].points)                 // the board's "score" is the GPU section
+    }
+
+    @Test fun ownBenchmarkCardSharesItsHighlightOnlyWithAServerId() {
+        val result = com.example.thermohammer.engine.BenchmarkResult(tests = emptyList(), gpuScore = 6000, gpuName = "Adreno", validityFlags = 0)
+        val on = RunCard.ownBenchmark(result, "Xiaomi 17T Pro", "16", null, 0L, serverId = 2036, rank = 6,
+            highlight = "the 3rd fastest Android phone tested")
+        assertEquals("the 3rd fastest Android phone tested", on.highlight)
+        assertEquals(true, on.shareText.contains("benchmark — the 3rd fastest Android phone tested. Can your phone"))
+        val off = RunCard.ownBenchmark(result, "Xiaomi 17T Pro", "16", null, 0L, serverId = null, rank = 6,
+            highlight = "the 3rd fastest Android phone tested")
+        assertNull(off.highlight)
+        assertNull(off.rank)
+        assertEquals(false, off.shareText.contains("—"))
     }
 
     @Test fun leaderboardStressCardBuildsItsCurveFromTheStamps() {

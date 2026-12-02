@@ -30,6 +30,9 @@ import com.example.thermohammer.data.PendingResultStore
 import com.example.thermohammer.data.PendingTestResult
 import com.example.thermohammer.data.BenchmarkHistoryStore
 import com.example.thermohammer.data.BenchmarkRecord
+import com.example.thermohammer.data.ChallengeOpponent
+import com.example.thermohammer.data.Challenges
+import com.example.thermohammer.network.ChallengeSync
 import com.example.thermohammer.data.CsvExport
 import com.example.thermohammer.data.MyRuns
 import com.example.thermohammer.data.MyDeviceName
@@ -202,6 +205,12 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int) {
         }
     }
     BackHandler(enabled = showMyRuns) { showMyRuns = false }
+    // this phone's own runs on the board: no challenging them
+    val ownRunIds by produceState(emptySet<Int>(), myRunsTick) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            BenchmarkHistoryStore(context).all().mapNotNull { it.serverId }.toSet()
+        }
+    }
 
     val onPlatform = remember(entries, platform) { if (platform == 0) entries else entries.filter { it.os == platform } }
     val top = onPlatform.firstOrNull()?.totalScore?.coerceAtLeast(1) ?: 1
@@ -316,7 +325,15 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int) {
                     val card = RunCard.leaderboardBenchmark(run, detail?.takeIf { it.id == run.id })
                     coroutineScope.launch { ShareSheet.shareCard(context, card, "thermohammer-run-${run.id}.png") }
                 },
-                onPresent = { presentCard = RunCard.leaderboardBenchmark(run, detail?.takeIf { it.id == run.id }) }
+                onPresent = { presentCard = RunCard.leaderboardBenchmark(run, detail?.takeIf { it.id == run.id }) },
+                // the run becomes the pending challenge, with what the board already knows of it; the start screen comes
+                // forward with its card (ChallengeSync.opened)
+                onTakeChallenge = if (run.id in ownRunIds) null else ({
+                    ChallengeSync.open(context, run.id, Challenges.SOURCE_BOARD, ChallengeOpponent(run.deviceModel.trim(), run.os,
+                        detail?.takeIf { it.id == run.id }?.totalScore ?: run.totalScore,
+                        run.cpuScore, run.memScore, run.score, run.uxScore, run.aiScore))
+                    openRun = null
+                })
             )
         }
     }
@@ -1010,7 +1027,8 @@ internal fun BenchmarkDetailOverlay(
     onRetry: () -> Unit,
     onCompare: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
-    onPresent: (() -> Unit)? = null
+    onPresent: (() -> Unit)? = null,
+    onTakeChallenge: (() -> Unit)? = null     // null on this phone's own runs
 ) {
     val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
         else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
@@ -1045,6 +1063,20 @@ internal fun BenchmarkDetailOverlay(
                     Modifier.size(32.dp).clip(CircleShape).background(Forge.ink0.copy(alpha = 0.08f)).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) { Text("✕", color = Forge.ink0, fontSize = 12.sp, fontWeight = FontWeight.Black) }
+            }
+            // what the server finds worth telling about the run (newer servers only)
+            detail?.highlights?.takeIf { it.isNotEmpty() }?.let {
+                Spacer(Modifier.height(10.dp))
+                HighlightLines(it, centered = false, firstSize = 12f)
+            }
+            if (onTakeChallenge != null) {
+                Spacer(Modifier.height(12.dp))
+                Text("TAKE THE CHALLENGE", textAlign = TextAlign.Center, maxLines = 1,
+                    style = TextStyle(color = CompareB, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(CompareB.copy(alpha = 0.1f))
+                        .border(1.dp, CompareB.copy(alpha = 0.5f), RoundedCornerShape(10.dp)).clickable(onClick = onTakeChallenge)
+                        .padding(vertical = 10.dp))
             }
             HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Forge.ink0.copy(alpha = 0.1f))
 

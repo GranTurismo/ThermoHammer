@@ -177,6 +177,9 @@ dependencies {
   // Google Play's in-app rating card (ui/review/ReviewPrompt.kt)
   implementation(libs.play.review)
 
+  // Google Play's install referrer: a fresh install from a challenge's Play link (utm_content=challenge_{id}) starts with it
+  implementation(libs.install.referrer)
+
   // AI tests: LiteRT on the CPU and the GPU. Version 5 doesn't score the NPU, so Play builds carry no NPU runtime;
   // test builds keep LiteRT's vendor dispatch libraries (and Qualcomm's QNN in the bench build) for a report-only NPU run.
   implementation(libs.litert)

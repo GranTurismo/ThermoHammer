@@ -121,4 +121,29 @@ object AppTelemetry {
             putLong("on_board", if (onBoard) 1L else 0L)
         }
     }
+
+    /** A challenge became pending: [source] link (thermohammer://challenge/…), referrer (install from it) or board. */
+    fun logChallengeOpened(source: String) {
+        logEvent("challenge_opened") { putString("source", clipParam(source)) }
+    }
+
+    /** A run answered a challenge: [won] null is a tie (logged as 0); [marginPct] = this total / theirs − 1, in %. */
+    fun logChallengeAnswered(won: Boolean?, marginPct: Int) {
+        logEvent("challenge_answered") {
+            putLong("won", if (won == true) 1L else 0L)
+            putLong("margin_pct", marginPct.toLong())
+        }
+    }
+
+    /** The challenger saw who took a challenge: 1 they (the challenger) won, 0 lost, −1 a tie. */
+    fun logChallengeAnswerSeen(challengerWon: Boolean?) {
+        logEvent("challenge_answer_seen") {
+            putLong("challenger_won", when (challengerWon) { true -> 1L; false -> 0L; null -> -1L })
+        }
+    }
+
+    /** The "Android updated" notification was posted after a reboot onto a new OS. */
+    fun logUpdateNotified() {
+        logEvent("update_notified") {}
+    }
 }

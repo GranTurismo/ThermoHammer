@@ -49,6 +49,11 @@ fun BenchmarkResultOverlay(
     onBoard: Boolean,                         // on the leaderboard (submitted here, from its certificate or from MY RUNS)
     rank: Int?,                               // its place there, when it was submitted from this screen
     submitError: String?,
+    highlights: List<com.example.thermohammer.network.HighlightDto> = emptyList(),   // the submit's, best first
+    challengeable: Boolean = false,           // it has its own page on the site: sharing it is a challenge
+    duel: com.example.thermohammer.network.DuelDto? = null,                          // the challenge it just answered
+    onSendBack: (() -> Unit)? = null,         // the duel's SEND IT BACK
+    onTurnOnUpdateNotice: (() -> Unit)? = null,   // "Get a heads-up after system updates" — null hides it
     onSubmit: () -> Unit,
     onCopyReport: () -> Unit,
     onDismiss: () -> Unit,
@@ -89,7 +94,16 @@ fun BenchmarkResultOverlay(
                 }
                 Spacer(Modifier.height(14.dp))
                 // first thing under the score, not after twenty cards: where it ranks, then sharing that
-                RankBlock(result.isVerified, isNetworkConnected, isSubmitting, onBoard, rank, submitError, onSubmit, onShare)
+                RankBlock(result.isVerified, isNetworkConnected, isSubmitting, onBoard, rank, highlights, challengeable,
+                    submitError, onSubmit, onShare)
+                if (duel != null && onSendBack != null) {
+                    Spacer(Modifier.height(14.dp))
+                    com.example.thermohammer.ui.components.DuelBlock(duel, onSendBack)
+                }
+                if (onTurnOnUpdateNotice != null) {
+                    Spacer(Modifier.height(10.dp))
+                    UpdateNoticeOffer(onTurnOnUpdateNotice)
+                }
                 Spacer(Modifier.height(16.dp))
                 HealthCard(result, deviceName, history, recordId, osVersion, isNetworkConnected, onFindLostSpeed)
                 Spacer(Modifier.height(10.dp))
@@ -162,12 +176,14 @@ fun BenchmarkResultOverlay(
 }
 
 /**
- * Where the run stands on the leaderboard, under the score: one tap to see its rank (submitting it), then the rank and
- * a share of it (its own page as the link). Unverified runs say why they can't go there; offline, how to get them there.
+ * Where the run stands on the leaderboard, under the score: one tap to see its rank (submitting it), then the rank, the
+ * server's highlights, and a share of it — a challenge, its own page being the link. Unverified runs say why they can't go
+ * there; offline, how to get them there.
  */
 @Composable
 private fun RankBlock(
-    verified: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, rank: Int?, error: String?,
+    verified: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, rank: Int?,
+    highlights: List<com.example.thermohammer.network.HighlightDto>, challengeable: Boolean, error: String?,
     onSubmit: () -> Unit, onShare: (() -> Unit)?
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -180,9 +196,17 @@ private fun RankBlock(
                 } else {
                     MonoLabel("✓ ON THE LEADERBOARD", size = 10f, alpha = 0.8f)
                 }
+                if (highlights.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    com.example.thermohammer.ui.components.HighlightLines(highlights, centered = true)
+                }
                 if (onShare != null) {
                     Spacer(Modifier.height(10.dp))
-                    PrimaryButton(if (rank != null && rank > 0) "SHARE MY RANK" else "SHARE MY RESULT", onShare, accent = Forge.phaseMeasured)
+                    PrimaryButton(when {
+                        challengeable -> "CHALLENGE A FRIEND"
+                        rank != null && rank > 0 -> "SHARE MY RANK"
+                        else -> "SHARE MY RESULT"
+                    }, onShare, accent = Forge.phaseMeasured)
                 }
             }
             // only verified runs reach the leaderboard: no button for the others
@@ -212,6 +236,16 @@ private fun RankBlock(
             Text("⚠ $error", style = ThermoType.annotation(9f, Ramp.at(0.85f)),
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
+    }
+}
+
+/** Android 13+ asks before an app may notify: asked here, right after an upload, where the reason is plain. */
+@Composable
+private fun UpdateNoticeOffer(onTurnOn: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("Get a heads-up after system updates", style = ThermoType.annotation(9f, Forge.ink1), modifier = Modifier.weight(1f))
+        Text("TURN ON", style = ThermoType.label(9f, Forge.phaseMeasured),
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTurnOn).padding(horizontal = 8.dp, vertical = 6.dp))
     }
 }
 

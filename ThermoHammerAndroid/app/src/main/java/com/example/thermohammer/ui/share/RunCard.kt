@@ -40,10 +40,11 @@ sealed interface RunCard {
         override val verified: Boolean, override val url: String, override val mine: Boolean,
         val total: Int,
         val sections: List<Section>,
-        val rank: Int? = null             // its place on the leaderboard, when it was just submitted
+        val rank: Int? = null,            // its place on the leaderboard, when it was just submitted
+        val highlight: String? = null     // the server's first highlight for it ("inline"), when it was just submitted
     ) : RunCard {
         override val settings: String get() = "FULL BENCHMARK · ${sections.size} SECTIONS"
-        override val shareText: String get() = ShareLinks.benchmarkText(device, total, url, mine, rank = rank)
+        override val shareText: String get() = ShareLinks.benchmarkText(device, total, url, mine, rank = rank, highlight = highlight)
         /** A bar's full length: the largest section, but never under [BAR_FLOOR] (twice the reference phone's section). */
         val barMax: Int get() = maxOf(BAR_FLOOR, sections.maxOfOrNull { it.points } ?: 0)
     }
@@ -75,11 +76,11 @@ sealed interface RunCard {
             SECTION_ORDER.zip(listOf(cpu, mem, gpu, ux, ai)).filter { it.second > 0 }.map { Section(it.first, it.second) }
 
         fun ownBenchmark(result: BenchmarkResult, device: String, osVersion: String, chip: String?, timestamp: Long,
-                         serverId: Int?, rank: Int? = null): Benchmark = Benchmark(
+                         serverId: Int?, rank: Int? = null, highlight: String? = null): Benchmark = Benchmark(
             device = device, os = "Android $osVersion", date = ShareLinks.date(timestamp), chip = chip,
             verified = result.isVerified, url = ShareLinks.runUrl(serverId), mine = true, total = result.total,
             sections = sections(result.cpuScore, result.memScore, result.gpuScore, result.uxScore, result.aiScore),
-            rank = rank.takeIf { serverId != null })
+            rank = rank.takeIf { serverId != null }, highlight = highlight.takeIf { serverId != null })
 
         /** A leaderboard run: only verified runs are on the board. [detail] adds the date when it has loaded. */
         fun leaderboardBenchmark(entry: BenchmarkDto, detail: BenchmarkDetailDto?): Benchmark = Benchmark(

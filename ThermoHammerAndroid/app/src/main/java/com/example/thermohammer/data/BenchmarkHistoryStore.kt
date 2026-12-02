@@ -208,6 +208,9 @@ class BenchmarkHistoryStore(context: Context) {
     // ── "Did the update slow my phone?" — the benchmark card's dismissals, one per OS transition ──
     fun isDismissed(key: String): Boolean = prefs.getStringSet(KEY_DISMISSED, emptySet())?.contains(key) == true
 
+    /** Every dismiss key — what the boot-time update notice ([UpdateNotice]) leaves alone. */
+    fun dismissedKeys(): Set<String> = prefs.getStringSet(KEY_DISMISSED, emptySet())?.toSet() ?: emptySet()
+
     fun dismiss(key: String) {
         // getStringSet's result must not be mutated in place — copy first.
         val next = (prefs.getStringSet(KEY_DISMISSED, emptySet()) ?: emptySet()).toMutableSet()

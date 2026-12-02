@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.thermohammer.engine.Attribution
 import com.example.thermohammer.engine.RunKind
 import com.example.thermohammer.engine.RunPhase
@@ -56,7 +57,29 @@ import com.example.thermohammer.ui.components.ThermalMonitoringPanel
 import com.example.thermohammer.ui.components.ThermalReactor
 import com.example.thermohammer.ui.components.ThermalXRayCard
 import com.example.thermohammer.ui.theme.*
+import com.example.thermohammer.data.Challenges
+import com.example.thermohammer.data.ShareLinks
+import com.example.thermohammer.data.UpdateNoticeStore
+import com.example.thermohammer.network.ChallengeSync
+import com.example.thermohammer.network.DuelDto
+import com.example.thermohammer.network.HighlightDto
+import com.example.thermohammer.ui.components.ChallengeAnsweredCard
+import com.example.thermohammer.ui.components.ChallengeCard
 import kotlinx.coroutines.launch
+
+/**
+ * What submitting a run from the start screen's flow brought back, for the run with [recordId] — kept for the session
+ * like the rank always was (nothing of it is stored): its leaderboard id, rank and server total, the server's
+ * highlights, and the duel when it answered a challenge.
+ */
+private data class BenchOutcome(
+    val recordId: String,
+    val serverId: Int,
+    val rank: Int,
+    val score: Int,
+    val highlights: List<HighlightDto>,
+    val duel: DuelDto?
+)
 
 @Composable
 fun MainScreen() {
@@ -82,11 +105,21 @@ fun MainScreen() {
         }
     }
 
+    // ── Challenges: a pending one's run is fetched as soon as there is a connection; each one opened (link, install,
+    // board) brings the start screen forward, where its card is
+    val pendingChallenge by ChallengeSync.pending.collectAsState()
+    val challengeOpponentMissing = pendingChallenge != null && pendingChallenge?.opponent == null
+    LaunchedEffect(pendingChallenge?.runId, challengeOpponentMissing, isNetworkConnected.value) {
+        if (challengeOpponentMissing && isNetworkConnected.value) ChallengeSync.fetchOpponent(context)
+    }
+    val challengesOpened by ChallengeSync.opened.collectAsState()
+
     // the welcome: on first launch, and whenever the header's "?" asks for it
     val welcomePrefs = remember { context.getSharedPreferences("welcome", Context.MODE_PRIVATE) }
     var showWelcome by remember { mutableStateOf(!welcomePrefs.getBoolean("seen", false)) }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    LaunchedEffect(challengesOpened) { if (challengesOpened > 0) selectedTab = 0 }
     var selectedDuration by remember { mutableStateOf(TestDuration.MINUTES_5) }
     var selectedThreadingType by remember { mutableStateOf(com.example.thermohammer.engine.StressThreadingType.MULTI) }
     var selectedMode by remember { mutableStateOf(com.example.thermohammer.engine.StressMode.CPU) }
@@ -191,7 +224,7 @@ private fun DiagnosticsScreenWrapper(
     var benchSubmitting by remember { mutableStateOf(false) }
     var benchSubmitMsg by remember { mutableStateOf<String?>(null) }
     var benchSubmitErr by remember { mutableStateOf<String?>(null) }
-    var benchRank by remember { mutableStateOf<Pair<String, Int>?>(null) }      // record id → its rank, submitted this session
+    var benchOutcome by remember { mutableStateOf<BenchOutcome?>(null) }       // the last submit's answer, this session
     var benchRecordId by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
@@ -216,13 +249,18 @@ private fun DiagnosticsScreenWrapper(
         benchSubmitting = true; benchSubmitErr = null
         coroutineScope.launch {
             try {
-                val res = BenchmarkUpload.submit(context, record, engine.getSocModel())
+                // a pending challenge rides along (challengeOf) with a run made since it arrived; a failed submit leaves it pending
+                val challengeOf = ChallengeSync.challengeOf(context, record.timestamp)
+                val res = BenchmarkUpload.submit(context, record, engine.getSocModel(), challengeOf)
                 // the server's id: the run's share link and certificate (SITE/run/{id}/, SITE/cert/{id}/)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { benchStore.markSubmitted(record.id, res.id) }
                 benchRecords = benchStore.current()
                 benchSubmitMsg = "SUBMITTED · RANK #${res.rank}"
-                benchRank = record.id to res.rank
-                if (!showBenchResult) Toast.makeText(context, "Benchmark submitted — rank #${res.rank}", Toast.LENGTH_SHORT).show()
+                benchOutcome = BenchOutcome(record.id, res.id, res.rank, res.score,
+                    res.highlights.orEmpty().filter { !it.text.isNullOrBlank() }, res.duel)
+                res.duel?.let { ChallengeSync.answered(context, it) }
+                if (!showBenchResult) Toast.makeText(context, "Benchmark submitted — rank #${res.rank}" +
+                    (res.duel?.headline?.let { ". $it" } ?: ""), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 benchSubmitErr = e.message ?: "Submission failed"
                 if (!showBenchResult) Toast.makeText(context, "Submit failed: $benchSubmitErr", Toast.LENGTH_SHORT).show()
@@ -242,9 +280,10 @@ private fun DiagnosticsScreenWrapper(
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(at)))
     fun benchCard(result: com.example.thermohammer.engine.BenchmarkResult): RunCard.Benchmark {
         val rec = benchRecordOnScreen()
+        val outcome = benchOutcome?.takeIf { it.recordId == rec?.id }
         return RunCard.ownBenchmark(result, MyDeviceName.get(context), engine.getAndroidVersion(),
             engine.getSocModel().ifBlank { null }, rec?.timestamp ?: System.currentTimeMillis(), rec?.serverId,
-            rank = benchRank?.takeIf { it.first == rec?.id }?.second)
+            rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText)
     }
     fun stressCard(): RunCard.Stress? {
         val card = state.scorecard ?: return null
@@ -280,6 +319,26 @@ private fun DiagnosticsScreenWrapper(
             )?.takeUnless { historyStore.isDismissed(it) }
         }
     }
+
+    // ── "Android updated" notifications (UpdateNoticeReceiver): Android 13+ asks first — offered once, after an upload ──
+    val noticeStore = remember { UpdateNoticeStore(context) }
+    var noticeAsked by remember { mutableStateOf(noticeStore.permissionAsked) }
+    val noticePermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    fun offerUpdateNotice(): Boolean = android.os.Build.VERSION.SDK_INT >= 33 && !noticeAsked &&
+        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    // ── Challenges on the start screen: the pending one, and who took this phone's — asked at start and whenever the
+    // start screen comes back (ChallengeSync spaces the requests) ──
+    val pendingChallenge by ChallengeSync.pending.collectAsState()
+    val challengeAnswers by ChallengeSync.answers.collectAsState()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, isNetworkConnected) {
+        if (!isNetworkConnected) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { ChallengeSync.checkAnswers(context) }
+    }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     // ── Update impact, benchmark side: this phone's benchmark runs across an OS update ──
     var benchUpdate by remember { mutableStateOf<BenchmarkUpdateImpact.Insight?>(null) }
@@ -592,6 +651,44 @@ private fun DiagnosticsScreenWrapper(
             }
 
             AnimatedVisibility(
+                visible = pendingChallenge != null && !state.isRunning,
+                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
+                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+            ) {
+                pendingChallenge?.let { challenge ->
+                    ChallengeCard(
+                        challenge = challenge,
+                        onTake = {
+                            // exactly the start button: the benchmark, then the pre-flight checks
+                            onKindChange(RunKind.BENCHMARK)
+                            showPreTest = true
+                            preflightReport = null
+                        },
+                        onNotNow = { ChallengeSync.dismiss(context) }
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = challengeAnswers.isNotEmpty() && !state.isRunning,
+                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
+                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+            ) {
+                challengeAnswers.firstOrNull()?.let { answer ->
+                    ChallengeAnsweredCard(
+                        answer = answer,
+                        more = Challenges.moreText(challengeAnswers.size),
+                        onSeeDuel = {
+                            answer.answer?.id?.let { id ->
+                                try { uriHandler.openUri(ShareLinks.runUrl(id)) } catch (_: Exception) {
+                                    Toast.makeText(context, "No browser to open it", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        onOk = { ChallengeSync.markSeen(context, answer) }
+                    )
+                }
+            }
+            AnimatedVisibility(
                 visible = updateInsight != null && !state.isRunning,
                 enter = fadeIn(tween(300)) + expandVertically(tween(300)),
                 exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
@@ -861,6 +958,7 @@ private fun DiagnosticsScreenWrapper(
         }
         AnimatedVisibility(showBenchResult, enter = overlayEnter, exit = overlayExit) {
             state.benchResult?.let { result ->
+                val outcome = benchOutcome?.takeIf { it.recordId == benchRecordId }
                 com.example.thermohammer.ui.overlays.BenchmarkResultOverlay(
                     result = result,
                     deviceName = engine.getDeviceModel(),
@@ -871,8 +969,20 @@ private fun DiagnosticsScreenWrapper(
                     isSubmitting = benchSubmitting,
                     // submitted from here (this session), its certificate or MY RUNS
                     onBoard = benchRecordOnScreen()?.submitted == true || benchSubmitMsg != null,
-                    rank = benchRank?.takeIf { it.first == benchRecordId }?.second,
+                    rank = outcome?.rank,
                     submitError = benchSubmitErr,
+                    highlights = outcome?.highlights.orEmpty(),
+                    challengeable = (outcome?.serverId ?: benchRecordOnScreen()?.serverId) != null,
+                    duel = outcome?.duel,
+                    onSendBack = outcome?.let { o -> o.duel?.let { d -> {
+                        val text = ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
+                            o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId))
+                        ShareSheet.shareText(context, text)
+                    } } },
+                    onTurnOnUpdateNotice = if (outcome != null && offerUpdateNotice()) ({
+                        noticeStore.permissionAsked = true; noticeAsked = true
+                        noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }) else null,
                     onSubmit = {
                         // the run on screen is what gets sent, even if its saved copy can't be read back — never a silent no-op
                         val saved = benchRecords.firstOrNull { it.id == benchRecordId }

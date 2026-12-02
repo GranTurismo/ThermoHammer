@@ -28,11 +28,31 @@ object ShareLinks {
     /** Thousands separators as the app shows them everywhere ("%,d"). */
     fun points(total: Int, locale: Locale = Locale.getDefault()): String = String.format(locale, "%,d", total)
 
-    /** [rank]: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS). */
+    /**
+     * [rank]: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS).
+     * [highlight]: the server's best line about it, worded to sit inside a sentence ("the 3rd fastest Android phone
+     * tested"); it says more than a rank, so it takes the rank's place.
+     */
     fun benchmarkText(device: String, total: Int, url: String, mine: Boolean, locale: Locale = Locale.getDefault(),
-                      rank: Int? = null): String =
-        if (mine) "My $device scored ${points(total, locale)} on the ThermoHammer benchmark${rankText(rank)}. Can your phone beat it? $url"
+                      rank: Int? = null, highlight: String? = null): String {
+        val about = highlight?.trim()?.takeIf { it.isNotEmpty() }?.let { " — $it" } ?: rankText(rank)
+        return if (mine) "My $device scored ${points(total, locale)} on the ThermoHammer benchmark$about. Can your phone beat it? $url"
         else "$device scored ${points(total, locale)} on ThermoHammer. Can your phone beat it? $url"
+    }
+
+    /**
+     * SEND IT BACK after answering a challenge: [won] true = this run won, false = the [opponent] did, null = a tie.
+     * [mine] / [theirs] are the two totals; [url] is this run's own page (where the next friend picks it up).
+     */
+    fun duelText(device: String, opponent: String, mine: Int, theirs: Int, won: Boolean?, url: String,
+                 locale: Locale = Locale.getDefault()): String {
+        val score = "${points(mine, locale)} to ${points(theirs, locale)}"
+        return when (won) {
+            true -> "My $device beat the $opponent on ThermoHammer: $score. Can your phone beat it? $url"
+            false -> "My $device took on the $opponent on ThermoHammer: $score. Can your phone beat us both? $url"
+            null -> "My $device tied with the $opponent on ThermoHammer: $score. Can your phone beat us both? $url"
+        }
+    }
 
     /** " — #7 on the leaderboard", or nothing without a rank. */
     fun rankText(rank: Int?): String = if (rank != null && rank > 0) " — #$rank on the leaderboard" else ""

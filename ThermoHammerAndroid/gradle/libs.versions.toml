@@ -21,6 +21,7 @@ litert = "2.3.0"
 # Test builds only (the AI section's report-only NPU run): Qualcomm's QNN runtime
 qnnRuntime = "2.52.0"
 playReview = "2.0.2"
+installReferrer = "2.2"
 googleServices = "4.6.0"
 firebaseCrashlyticsGradle = "3.0.8"
 firebaseBom = "35.2.0"
@@ -61,6 +62,7 @@ litert-npu-mediatek = { module = "com.google.ai.edge.litert:litert-npu-runtime-m
 litert-npu-google-tensor = { module = "com.google.ai.edge.litert:litert-npu-runtime-google-tensor", version.ref = "litert" }
 qnn-runtime = { module = "com.qualcomm.qti:qnn-runtime", version.ref = "qnnRuntime" }
 play-review = { module = "com.google.android.play:review", version.ref = "playReview" }
+install-referrer = { module = "com.android.installreferrer:installreferrer", version.ref = "installReferrer" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-crashlytics = { group = "com.google.firebase", name = "firebase-crashlytics" }
 firebase-crashlytics-ndk = { group = "com.google.firebase", name = "firebase-crashlytics-ndk" }

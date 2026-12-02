@@ -190,7 +190,10 @@ data class BenchmarkPayload(
     @SerializedName("llmDecodeNpu") val llmDecodeNpu: Double = 0.0,
     @SerializedName("llmNpu") val llmNpu: String = "",
     @SerializedName("validityFlags") val validityFlags: Int,
-    @SerializedName("appVersion") val appVersion: String? = null
+    @SerializedName("appVersion") val appVersion: String? = null,
+    // The leaderboard run whose challenge this run answers. Like appVersion it is not signed (not in canonical()), and
+    // Gson leaves a null out of the body, so it is sent only while a challenge is pending.
+    @SerializedName("challengeOf") val challengeOf: Int? = null
 ) {
     /** Exactly what the server re-derives and verifies: fps at 2 decimals, invariant format. */
     fun canonical(): String = listOf("bench", benchmarkVersion, deviceManufacturer, deviceModel, osVersion, gpuName,
@@ -240,7 +243,58 @@ data class OsVersionStatsDto(
 data class BenchmarkSubmitResponse(
     @SerializedName("id") val id: Int,
     @SerializedName("score") val score: Int,
-    @SerializedName("rank") val rank: Int
+    @SerializedName("rank") val rank: Int,
+    // newer servers only — null otherwise (Gson skips Kotlin defaults, so every new field is nullable)
+    @SerializedName("highlights") val highlights: List<HighlightDto>? = null,   // 0–3, best first
+    @SerializedName("duel") val duel: DuelDto? = null                           // when the run answered a challenge
+)
+
+/**
+ * A line worth telling about a run, worded by the server: [text] on its own ("The 3rd fastest Android phone tested"),
+ * [inline] inside a sentence ("the 3rd fastest Android phone tested"). [kind] is informational. Shown as given.
+ */
+data class HighlightDto(
+    @SerializedName("text") val text: String?,
+    @SerializedName("inline") val inlineText: String?,
+    @SerializedName("kind") val kind: String? = null
+)
+
+/** A run as a challenge names it: which device, and its score. [os]: 1 iOS, 2 Android, 3 macOS, 4 Windows. */
+data class RunRefDto(
+    @SerializedName("id") val id: Int,
+    @SerializedName("deviceModel") val deviceModel: String?,
+    @SerializedName("os") val os: Int,
+    @SerializedName("totalScore") val totalScore: Int,
+    @SerializedName("createdAt") val createdAt: String? = null
+)
+
+/** One section of a duel: [key] cpu, mem, gpu, ux or ai; [title] as the apps label it. */
+data class DuelSectionDto(
+    @SerializedName("key") val key: String?,
+    @SerializedName("title") val title: String?,
+    @SerializedName("mine") val mine: Int,
+    @SerializedName("theirs") val theirs: Int
+)
+
+/**
+ * A run that answered a challenge, against the run that set it, told to whoever answered. [won]: true this run won,
+ * false the opponent did, null a tie (within 1 %). [margin] = this total / the opponent's − 1.
+ */
+data class DuelDto(
+    @SerializedName("opponent") val opponent: RunRefDto?,
+    @SerializedName("won") val won: Boolean?,
+    @SerializedName("margin") val margin: Double,
+    @SerializedName("sections") val sections: List<DuelSectionDto>?,
+    @SerializedName("headline") val headline: String?,
+    @SerializedName("detail") val detail: String?
+)
+
+/** Someone took one of this app's challenges: [answer] their run, [challenge] ours. [challengerWon] null = a tie. */
+data class ChallengeAnswerDto(
+    @SerializedName("answer") val answer: RunRefDto?,
+    @SerializedName("challenge") val challenge: RunRefDto?,
+    @SerializedName("challengerWon") val challengerWon: Boolean?,
+    @SerializedName("text") val text: String?
 )
 
 data class BenchmarkDto(
@@ -280,7 +334,11 @@ data class BenchmarkDetailDto(
     @SerializedName("osBuild") val osBuild: String?,
     @SerializedName("appVersion") val appVersion: String?,
     @SerializedName("totalScore") val totalScore: Int,
-    @SerializedName("sections") val sections: List<DetailSectionDto>
+    @SerializedName("sections") val sections: List<DetailSectionDto>,
+    // newer servers only — null otherwise
+    @SerializedName("highlights") val highlights: List<HighlightDto>? = null,
+    @SerializedName("challenge") val challenge: DuelDto? = null,              // the challenge this run answered
+    @SerializedName("answers") val answers: List<ChallengeAnswerDto>? = null   // who took this run's own challenge
 ) {
     /** What the app shows: every section but an LLM one (version 5 has no LLM test; a server may still send one). */
     val shownSections: List<DetailSectionDto> get() = sections.filter { it.key != "llm" }
@@ -337,6 +395,10 @@ interface ThermoApi {
     /** [os]: 1 iOS, 2 Android, 3 macOS — the server resolves [model] the way it stores submissions. */
     @GET("benchmark/model")
     suspend fun fetchModelStats(@Query("model") model: String, @Query("os") os: Int): ModelStatsDto
+
+    /** Who took the challenges these runs set ([ids]: comma-separated, this app's own run ids), newest first; [] for none. */
+    @GET("challenge/answers")
+    suspend fun fetchChallengeAnswers(@Query("ids") ids: String): List<ChallengeAnswerDto>
 }
 
 /**
