@@ -15,6 +15,8 @@ struct ContentView: View {
     @StateObject private var overlays = AppOverlays.shared   // speed check · presentation · certificate
     @StateObject private var benchHistory = BenchmarkHistoryStore.shared
     @StateObject private var benchDismissals = BenchmarkUpdateDismissals.shared
+    @StateObject private var challenges = ChallengeStore.shared   // a pending challenge, answers to this device's own
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview   // the App Store's rating sheet (ReviewPrompt)
     @State private var runBenchmark = true             // the run kind picked: the benchmark (as on Android) or the stress test
 
@@ -184,6 +186,30 @@ struct ContentView: View {
             // `-myRuns` opens MY RUNS (with `-benchmarkPicked`, on the benchmark pick, where its button is)
             if ProcessInfo.processInfo.arguments.contains("-benchmarkPicked") { runBenchmark = true }
             if ProcessInfo.processInfo.arguments.contains("-myRuns") { overlays.myRuns = true }
+            challengeChecks()
+        }
+        // thermohammer://challenge/{id}: a run's page on the site opened in the app — the challenge is pending from now on
+        .onOpenURL { url in
+            if let id = ChallengeLink.parse(url) { challenges.receive(id, source: "link") }
+        }
+        // a challenge just came in (a link, or TAKE THE CHALLENGE on the board): to the start screen, where its card is
+        .onChange(of: challenges.pending?.receivedAt) { received in
+            if received != nil { withAnimation(.easeInOut(duration: 0.28)) { selectedTab = 0 } }
+        }
+        .onChange(of: networkMonitor.isConnected) { online in if online { challengeChecks() } }
+        .onChange(of: scenePhase) { phase in if phase == .active { challengeChecks() } }
+        .onChange(of: selectedTab) { tab in if tab == 0 { challengeChecks() } }
+    }
+
+    /**
+     The pending challenge's run when it isn't known yet (it came in offline), and who took this device's challenges — the
+     latter at most every 10 minutes (ChallengeStore): on start, and whenever the start screen comes back. Online only.
+     */
+    private func challengeChecks() {
+        guard networkMonitor.isConnected else { return }
+        Task {
+            await challenges.loadOpponent()
+            await challenges.checkAnswers(ownIds: benchHistory.records.compactMap(\.serverId))
         }
     }
 
@@ -371,6 +397,7 @@ struct ContentView: View {
                     if selectedTab == 0 {
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 16) {
+                                challengeCards
                                 updateCard
                                 benchUpdateCard
                                 if !engine.isRunning { lostSpeedEntry }
@@ -447,6 +474,12 @@ struct ContentView: View {
         VStack(spacing: 0) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
+                    if !engine.isRunning && (challenges.active != nil || !challenges.answers.isEmpty) {
+                        challengeCards
+                            .padding(.horizontal, 4)
+                            .padding(.top, 10)
+                    }
+
                     if !engine.isRunning && currentUpdateInsight != nil {
                         updateCard
                             .padding(.horizontal, 4)
@@ -495,6 +528,29 @@ struct ContentView: View {
     }
 
     // MARK: the instrument's panels
+
+    /** Someone took one of this device's challenges (the newest first), and the challenge this device has to answer. */
+    @ViewBuilder private var challengeCards: some View {
+        if !engine.isRunning, let answer = challenges.answers.first {
+            ChallengeAnsweredCard(answer: answer, more: challenges.answers.count - 1) {
+                withAnimation(.easeOut(duration: 0.2)) { challenges.markSeen(answer) }
+            }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        if !engine.isRunning, let challenge = challenges.active {
+            ChallengeCard(
+                challenge: challenge,
+                onTake: {
+                    // exactly the RUN BENCHMARK button: the benchmark picked, then pre-flight
+                    runBenchmark = true
+                    ThermoHaptics.tap()
+                    showPreflight = true
+                },
+                onDismiss: { withAnimation(.easeOut(duration: 0.2)) { challenges.dismiss() } }
+            )
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
 
     @ViewBuilder private var benchUpdateCard: some View {
         if !engine.isRunning, let insight = benchUpdateInsight {

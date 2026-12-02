@@ -232,7 +232,8 @@ struct MyRunsView: View {
         Task { @MainActor in
             do {
                 let res = try await BenchmarkUpload.submitAndRemember(r)
-                note = (r.id, "Submitted · rank #\(res.rank)")
+                // a run that answered a challenge: the duel's headline here, where there's no result screen to show the duel
+                note = (r.id, "Submitted · rank #\(res.rank)" + (res.duel.map { " · \($0.headline)" } ?? ""))
             } catch {
                 note = (r.id, "Submit failed: \(error.localizedDescription)")
             }

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0098073FDCD545F09F8719F5 /* ShareLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54D426FFDF3DE94E4FB318E6 /* ShareLinks.swift */; };
+		00E25978DD20D889D276CEEF /* DuelBlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A4EE18EB1E9525F09C86B02 /* DuelBlock.swift */; };
 		010523425199F7D4F8009770 /* QRBitMatrixParser.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A973BE264B142F1ADE50C5FC /* QRBitMatrixParser.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
 		029B67566B2314C9932C322C /* AppTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B68FF1412BAC58BEF56B605C /* AppTelemetry.swift */; };
 		035BC1F400D8F1768D6519CA /* ComparisonModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9608B3D2047ADE4532990BD7 /* ComparisonModels.swift */; };
@@ -18,12 +19,14 @@
 		0B3C8A67B7F5D6731D5E928C /* web in Resources */ = {isa = PBXBuildFile; fileRef = 5D8BA3A790DED0C9AEBACCD0 /* web */; };
 		0D31AC57DD618E83E66925A9 /* LostSpeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E340FFBE7C683B5853211FBA /* LostSpeedView.swift */; };
 		0D67905962A7B5394D151D9E /* PhoneHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3DD32FD22D91AF13023A6B2 /* PhoneHealth.swift */; };
+		100FC27F7C90A4146FF870B5 /* ChallengeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95F99863E537ED599498548B /* ChallengeTests.swift */; };
 		128CC6DA3187F8AC9C5BBD0E /* qr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 04AA52F12959F9C339B17965 /* qr.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
 		16C2FB538E1824283D5E11CC /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B52B4BBBE4971D7FA97D28 /* NetworkMonitor.swift */; };
 		180B0863E95BB702E4F783D2 /* AiAgreement.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD6C5E0B4FD451D20B1580EB /* AiAgreement.swift */; };
 		19A7315ECBCA5D6DE3443BA7 /* TensorFlowLiteCMetal.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = D2C433F680247C7E9BE6CBA9 /* TensorFlowLiteCMetal.xcframework */; };
 		1C27089C0110F943DC74725E /* LeaderboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 329D81879CF186B50E3D88C3 /* LeaderboardService.swift */; };
 		1CCB273594A963BB93BADDA6 /* ResultPoint.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3A83DC6C6354ADEE2396C95F /* ResultPoint.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		20FE16EC5E0870CD3508EACC /* ChallengeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF94A92BAC05F8AE5F903F8 /* ChallengeStore.swift */; };
 		2562559D1B96DF0980AC56FA /* CsvExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A86DD9349394D6AB02C57E72 /* CsvExportTests.swift */; };
 		27A07FDCE2DBA6CE0D0FD89C /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BF7E5E30043DEFD609E79AD /* WelcomeView.swift */; };
 		295F4F17AB77A4C79749B26F /* QRDecoder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 62147F55D540D69324110F76 /* QRDecoder.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
@@ -35,6 +38,7 @@
 		2E556600ECE6B5B8526E79FA /* jetbrainsmono_regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BD2F472D58B9D9A79B16AFFA /* jetbrainsmono_regular.ttf */; };
 		32C4C19114D33352F3C13DB7 /* BenchmarkUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE14A5DA42D63ADD66D0F40 /* BenchmarkUpload.swift */; };
 		3460A743E41FDE9662DA3BF6 /* LakeValleyAsset.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8E9023D796CAE9DF6BB82E3 /* LakeValleyAsset.swift */; };
+		35AC43E572F016B7AD56E3F8 /* ChallengeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F719084771894EFFE2BB5410 /* ChallengeCard.swift */; };
 		3652D7711068141F72E01177 /* BenchmarkBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76C351D8CFE88EEC4201B631 /* BenchmarkBoardView.swift */; };
 		3736E009FD975FDAD77778DF /* BenchmarkStageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D08F7DB4C9C80F8D29FF7C86 /* BenchmarkStageView.swift */; };
 		373D46F4C7F7837D2522A802 /* ReviewPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB1DD15BBFEE6B5630F2EAB /* ReviewPrompt.swift */; };
@@ -136,6 +140,7 @@
 		D6D30306DCC5257CE0EE9E8A /* UpdateImpact.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82AA5172C65278C235126B08 /* UpdateImpact.swift */; };
 		DB2EE108325632FE972C6EB7 /* UxSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4984BB4820CBA600627E27FE /* UxSection.swift */; };
 		DBFDFC909BF48CC37B8E458C /* crypto_arm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D5489199479B80ECCD209569 /* crypto_arm.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
+		DBFE9BF48129807F25EF110A /* Challenge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8793D4191ECB7EECD7D4D5B /* Challenge.swift */; };
 		DCABF38983A5D21026133054 /* ForgeTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92E0097DE242FBE65093E7E /* ForgeTheme.swift */; };
 		DD2FCA94B8942E383281CB0C /* media in Resources */ = {isa = PBXBuildFile; fileRef = 15DE7B261F900C41BD5AA14F /* media */; };
 		DF5FBB02001D119B10D91E92 /* CharacterSet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 40892998CFE24E5382AC9B7C /* CharacterSet.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
@@ -264,6 +269,7 @@
 		6425D5465A368EB6097A4D2F /* ZXAlgorithms.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ZXAlgorithms.h; sourceTree = "<group>"; };
 		663F65BAE880188293A520A3 /* jetbrainsmono_bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = jetbrainsmono_bold.ttf; sourceTree = "<group>"; };
 		66950CA264BE9E6570B190F6 /* BenchmarkPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkPayloadTests.swift; sourceTree = "<group>"; };
+		6A4EE18EB1E9525F09C86B02 /* DuelBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuelBlock.swift; sourceTree = "<group>"; };
 		6BE1B256319A0D7E540E9340 /* SnapshotRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotRenderTests.swift; sourceTree = "<group>"; };
 		6C19A7ED546C1013EEC97C1D /* ReedSolomonDecoder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ReedSolomonDecoder.h; sourceTree = "<group>"; };
 		6CEFA77418A7EABCABF72FFD /* DetectorResult.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DetectorResult.h; sourceTree = "<group>"; };
@@ -314,6 +320,7 @@
 		958A9D263ECF24010C0731AA /* zueci_sjis.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = zueci_sjis.h; sourceTree = "<group>"; };
 		95A857EEB438245A2D238FD2 /* AiAgreementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiAgreementTests.swift; sourceTree = "<group>"; };
 		95D7479CF380E892C159D1F9 /* QRVersion.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = QRVersion.cpp; sourceTree = "<group>"; };
+		95F99863E537ED599498548B /* ChallengeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeTests.swift; sourceTree = "<group>"; };
 		9608B3D2047ADE4532990BD7 /* ComparisonModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComparisonModels.swift; sourceTree = "<group>"; };
 		961C2B2C11F274B9C8C92088 /* Range.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Range.h; sourceTree = "<group>"; };
 		97C808C91C93F15094EF8FB3 /* PerspectiveTransform.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = PerspectiveTransform.cpp; sourceTree = "<group>"; };
@@ -381,11 +388,13 @@
 		D66FEBFD2F82C9C2E3FF5A46 /* StructuredAppend.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StructuredAppend.h; sourceTree = "<group>"; };
 		D6DE37437FB7C80764352B7F /* QREncoder.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = QREncoder.cpp; sourceTree = "<group>"; };
 		D70D8055A8D1AF706392F63F /* QRMaskUtil.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = QRMaskUtil.cpp; sourceTree = "<group>"; };
+		D8793D4191ECB7EECD7D4D5B /* Challenge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Challenge.swift; sourceTree = "<group>"; };
 		D97424AF0EBE742E70F15587 /* neon_city.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = neon_city.bin; sourceTree = "<group>"; };
 		D99FEEB590C0C1B5CDC7C51C /* WhiteRectDetector.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = WhiteRectDetector.cpp; sourceTree = "<group>"; };
 		DC815853BE3F6387B5857444 /* Present.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Present.metal; sourceTree = "<group>"; };
 		DCA9B0EF865383BA4E13129C /* GlobalHistogramBinarizer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GlobalHistogramBinarizer.h; sourceTree = "<group>"; };
 		DCC511AB6D9558053259029B /* zueci_sb.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = zueci_sb.h; sourceTree = "<group>"; };
+		DCF94A92BAC05F8AE5F903F8 /* ChallengeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeStore.swift; sourceTree = "<group>"; };
 		DE57A21C6A398760018CF25F /* HRI.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HRI.cpp; sourceTree = "<group>"; };
 		E054E1D1519FAB8F7E779014 /* QRWriter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = QRWriter.cpp; sourceTree = "<group>"; };
 		E161CD6C4F5F923CA79878ED /* GpuSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpuSection.swift; sourceTree = "<group>"; };
@@ -396,6 +405,7 @@
 		E75AFE7856D8BC75B6833994 /* BitSource.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BitSource.h; sourceTree = "<group>"; };
 		EBB1DD15BBFEE6B5630F2EAB /* ReviewPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewPrompt.swift; sourceTree = "<group>"; };
 		EC1E17F2B612E88E19C906B7 /* BenchmarkUpdateImpact.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkUpdateImpact.swift; sourceTree = "<group>"; };
+		EE8F5F7E7E765E5476D6FA8C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		EEF7370A3693E941E39D09F6 /* zueci_big5.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = zueci_big5.h; sourceTree = "<group>"; };
 		EF1004CCF979001C8BB0DFC3 /* ReaderOptions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ReaderOptions.h; sourceTree = "<group>"; };
 		EF1C9DA9BF9CB2B10DDF4AD2 /* Barcode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Barcode.h; sourceTree = "<group>"; };
@@ -405,6 +415,7 @@
 		F5D53923F8DD3B06CBC4FCF9 /* TensorFlowLiteC.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = TensorFlowLiteC.xcframework; path = Vendor/TensorFlowLiteC/TensorFlowLiteC.xcframework; sourceTree = "<group>"; };
 		F640603DC088FDF28A30FD36 /* jetbrainsmono_medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = jetbrainsmono_medium.ttf; sourceTree = "<group>"; };
 		F6CAC53495ABD98E5F686A05 /* HybridBinarizer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HybridBinarizer.cpp; sourceTree = "<group>"; };
+		F719084771894EFFE2BB5410 /* ChallengeCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeCard.swift; sourceTree = "<group>"; };
 		F950B52614D92F534489CB96 /* DecodeHints.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DecodeHints.h; sourceTree = "<group>"; };
 		FA1F035ED1F44FD16929752E /* QREncoder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = QREncoder.h; sourceTree = "<group>"; };
 		FBD39E9555E7CA885E244920 /* BenchmarkDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkDetailView.swift; sourceTree = "<group>"; };
@@ -489,6 +500,7 @@
 				7DD55569A14DD3A42D804BF7 /* Assets.xcassets */,
 				CAAE576E7C38AC555B1B9695 /* BenchmarkUpdateCard.swift */,
 				EC1E17F2B612E88E19C906B7 /* BenchmarkUpdateImpact.swift */,
+				F719084771894EFFE2BB5410 /* ChallengeCard.swift */,
 				9608B3D2047ADE4532990BD7 /* ComparisonModels.swift */,
 				8E4099E6624D1B717D9A9E26 /* ComparisonView.swift */,
 				4E61339A94C4606A3CBEE8AF /* ContentView.swift */,
@@ -499,6 +511,7 @@
 				08CA1DA9A1EA746B9BD9685B /* ForgeOverlays.swift */,
 				A92E0097DE242FBE65093E7E /* ForgeTheme.swift */,
 				4D3FD2E4CA0EA1A7073ECD9E /* GoogleService-Info.plist */,
+				EE8F5F7E7E765E5476D6FA8C /* Info.plist */,
 				329D81879CF186B50E3D88C3 /* LeaderboardService.swift */,
 				9C07FAB39C7309076DA8FE11 /* LeaderboardView.swift */,
 				10B52B4BBBE4971D7FA97D28 /* NetworkMonitor.swift */,
@@ -746,6 +759,7 @@
 				E316E9938A2B8AD17BD0171B /* BenchmarkScoreTests.swift */,
 				7D97868A982B3262C960900E /* BenchmarkUpdateImpactTests.swift */,
 				7CD3956F225D6E1F09E7D617 /* CertificateTests.swift */,
+				95F99863E537ED599498548B /* ChallengeTests.swift */,
 				A86DD9349394D6AB02C57E72 /* CsvExportTests.swift */,
 				86E80651D4E2AC9DCEAE3109 /* FontTests.swift */,
 				46F7C8899095630C512844BF /* MyRunsTests.swift */,
@@ -808,7 +822,10 @@
 				274715EEA45FCD2E818FA57E /* BenchmarkResultView.swift */,
 				D08F7DB4C9C80F8D29FF7C86 /* BenchmarkStageView.swift */,
 				0DE14A5DA42D63ADD66D0F40 /* BenchmarkUpload.swift */,
+				D8793D4191ECB7EECD7D4D5B /* Challenge.swift */,
+				DCF94A92BAC05F8AE5F903F8 /* ChallengeStore.swift */,
 				362E134F5A19DBEF362D8A76 /* CpuBench.swift */,
+				6A4EE18EB1E9525F09C86B02 /* DuelBlock.swift */,
 				99A4C04A5775909EF39CEF3B /* MemBench.swift */,
 				7354176627F058B1AB370ADB /* MyRuns.swift */,
 				B33D66E87625097239856B57 /* MyRunsView.swift */,
@@ -967,6 +984,7 @@
 				F578590BF8D33D06C6BAE938 /* BenchmarkScoreTests.swift in Sources */,
 				578C032701AEBA139B284966 /* BenchmarkUpdateImpactTests.swift in Sources */,
 				687730C5F7B8FC968889FA51 /* CertificateTests.swift in Sources */,
+				100FC27F7C90A4146FF870B5 /* ChallengeTests.swift in Sources */,
 				2562559D1B96DF0980AC56FA /* CsvExportTests.swift in Sources */,
 				B18E9168086D0D122C39D768 /* FontTests.swift in Sources */,
 				7D52F1F9337E118785CFA271 /* MyRunsTests.swift in Sources */,
@@ -1008,6 +1026,9 @@
 				A613B76EA08F807C4F184A2B /* BitMatrixIO.cpp in Sources */,
 				D045CA56256E779AE5F986CA /* BitSource.cpp in Sources */,
 				FA153AC9F89B7C28AE7E3556 /* CertificateView.swift in Sources */,
+				DBFE9BF48129807F25EF110A /* Challenge.swift in Sources */,
+				35AC43E572F016B7AD56E3F8 /* ChallengeCard.swift in Sources */,
+				20FE16EC5E0870CD3508EACC /* ChallengeStore.swift in Sources */,
 				DF5FBB02001D119B10D91E92 /* CharacterSet.cpp in Sources */,
 				035BC1F400D8F1768D6519CA /* ComparisonModels.swift in Sources */,
 				AF35AF2AF30760735A0A05EF /* ComparisonView.swift in Sources */,
@@ -1017,6 +1038,7 @@
 				8145E1154CFEF6953B30961A /* CpuBench.swift in Sources */,
 				800D5F4180B9EFF3AF40226D /* CpuThrottlingTestApp.swift in Sources */,
 				5D8D8905F1D9E5F0380604E0 /* CsvExport.swift in Sources */,
+				00E25978DD20D889D276CEEF /* DuelBlock.swift in Sources */,
 				80A1DF8E6EE76F329690B2CA /* ECI.cpp in Sources */,
 				8BD77CEAA6A6AC9E9C2F1213 /* Error.cpp in Sources */,
 				4BE65188E552F108FA060BB6 /* ExportBench.swift in Sources */,
@@ -1143,6 +1165,7 @@
 					"$(SRCROOT)/BenchCore/include",
 					"$(SRCROOT)/BenchCore/third_party/zxing-cpp/src",
 				);
+				INFOPLIST_FILE = CpuThrottlingTest/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ThermoHammer;
 				INFOPLIST_KEY_CFBundleName = ThermoHammer;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -1317,6 +1340,7 @@
 					"$(SRCROOT)/BenchCore/include",
 					"$(SRCROOT)/BenchCore/third_party/zxing-cpp/src",
 				);
+				INFOPLIST_FILE = CpuThrottlingTest/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ThermoHammer;
 				INFOPLIST_KEY_CFBundleName = ThermoHammer;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;

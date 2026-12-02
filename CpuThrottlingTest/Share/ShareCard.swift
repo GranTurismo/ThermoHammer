@@ -53,6 +53,7 @@ struct BenchmarkCard {
     let serverId: Int?
     let mine: Bool              // this device's own run (the text says "My …")
     var rank: Int? = nil        // its place on the leaderboard, when it was just submitted
+    var highlight: String? = nil // the submit's best line about it, inside a sentence (Highlight.inline) — over the rank
 
     var url: String { ShareLinks.run(serverId) }
     var subline: String { [os, date.map(ShareLinks.cardDate), chip].compactMap { $0 }.joined(separator: " · ") }
@@ -104,7 +105,7 @@ enum ShareCard {
         switch self {
         case .benchmark(let b):
             return ShareLinks.benchmarkText(device: b.device, total: b.total.formatted(), url: b.url, mine: b.mine, noun: ShareService.noun,
-                                            rank: b.serverId == nil ? nil : b.rank)
+                                            rank: b.serverId == nil ? nil : b.rank, highlight: b.serverId == nil ? nil : b.highlight)
         case .stress(let s):
             return ShareLinks.stressText(device: s.device, capacity: s.capacity, minutes: s.minutes, url: s.url, mine: s.mine, noun: ShareService.noun)
         }
@@ -348,12 +349,13 @@ enum ShareService {
         return dir.appendingPathComponent(name)
     }
 
-    /// The card image (also kept as Caches/share/thermohammer-….png) and its text, through the share sheet.
-    @MainActor static func share(_ card: ShareCard, from anchor: UIView?) {
+    /// The card image (also kept as Caches/share/thermohammer-….png) and its text, through the share sheet. `text`: another
+    /// line in place of the card's own (a duel's SEND IT BACK).
+    @MainActor static func share(_ card: ShareCard, text: String? = nil, from anchor: UIView?) {
         guard let png = png(card), let image = UIImage(data: png) else { return }
         if card.mine { AppTelemetry.logResultShared(kind: card.kind, onBoard: card.url != ShareLinks.run(nil)) }
         try? png.write(to: cacheFile("share", card.fileName()), options: .atomic)
-        ShareSheet.present([image, card.text], from: anchor)
+        ShareSheet.present([image, text ?? card.text], from: anchor)
     }
 
     /// A CSV export (Caches/export/<name>) through the share sheet, as a file.

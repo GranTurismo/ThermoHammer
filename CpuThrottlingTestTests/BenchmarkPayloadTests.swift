@@ -46,6 +46,18 @@ final class BenchmarkPayloadTests: XCTestCase {
         XCTAssertEqual(json["llmNpu"] as? String, "")
     }
 
+    /// The challenge a run answers goes in the JSON only while one is pending, and never into the signed text.
+    func testChallengeOfIsSentButNotSigned() throws {
+        let plain = payload()
+        var answering = payload()
+        answering.challengeOf = 2028
+        XCTAssertEqual(answering.canonical(), plain.canonical())
+        let without = try JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as! [String: Any]
+        XCTAssertNil(without["challengeOf"])
+        let with = try JSONSerialization.jsonObject(with: JSONEncoder().encode(answering)) as! [String: Any]
+        XCTAssertEqual(with["challengeOf"] as? Int, 2028)
+    }
+
     /// History saved by 2.1.x and the version 5 drafts has an "llm" entry: it still loads, and no LLM score comes of it.
     func testARecordWithAnOldLlmEntryStillLoads() throws {
         var dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BenchmarkRecord(BenchmarkResult()))) as! [String: Any]

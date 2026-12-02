@@ -144,6 +144,9 @@ struct BenchmarkPayload: Encodable {
     let llmNpu = ""
     let validityFlags: Int
     let appVersion: String?
+    /// The leaderboard run whose challenge this run answers — sent only while one is pending (nil is left out of the
+    /// JSON), and, like appVersion, not part of the signed text: the server ignores an id it can't verify.
+    var challengeOf: Int? = nil
 
     /** Exactly what the server re-derives and verifies (BenchmarkScoring.Canonical). */
     func canonical() -> String {
@@ -167,12 +170,37 @@ struct BenchmarkPayload: Encodable {
     }
 }
 
-struct BenchmarkSubmitResponse: Decodable { let id: Int; let score: Int; let rank: Int }
+/** POST /benchmark's answer: the run's leaderboard id, its score and rank, the server's best lines about it (0–3, best
+ *  first) and, when it answered a challenge, the duel. The newer fields are optional, and one the app can't read is
+ *  dropped rather than failing a submit that the server already took. */
+struct BenchmarkSubmitResponse: Decodable {
+    let id: Int
+    let score: Int
+    let rank: Int
+    var highlights: [Highlight] = []
+    var duel: ChallengeDuel? = nil
+
+    private enum CodingKeys: String, CodingKey { case id, score, rank, highlights, duel }
+
+    init(id: Int, score: Int, rank: Int, highlights: [Highlight] = [], duel: ChallengeDuel? = nil) {
+        self.id = id; self.score = score; self.rank = rank; self.highlights = highlights; self.duel = duel
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        score = try c.decode(Int.self, forKey: .score)
+        rank = try c.decode(Int.self, forKey: .rank)
+        highlights = (try? c.decodeIfPresent([Highlight].self, forKey: .highlights)) ?? []
+        duel = try? c.decodeIfPresent(ChallengeDuel.self, forKey: .duel)
+    }
+}
 
 enum BenchmarkUpload {
     static let baseURL = URL(string: "https://thapi.gtgroup.dev")!
 
-    static func submit(_ r: BenchmarkRecord) async throws -> BenchmarkSubmitResponse {
+    /// `challengeOf`: the pending challenge this run answers, if any.
+    static func submit(_ r: BenchmarkRecord, challengeOf: Int? = nil) async throws -> BenchmarkSubmitResponse {
         let session = try await LeaderboardService.shared.createSession()
         let a = r.ai
         let m = r.media ?? MediaRecord()
@@ -201,7 +229,8 @@ enum BenchmarkUpload {
             storageRandomRead: r.storageRandomRead, storageRandomWrite: r.storageRandomWrite, storageDirect: r.storageDirect,
             dbInsert: r.dbInsert, dbUpdate: r.dbUpdate, dbQuery: r.dbQuery,
             validityFlags: r.validityFlags,
-            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+            challengeOf: challengeOf)
         let mac = HMAC<SHA256>.authenticationCode(for: Data(payload.canonical().utf8), using: SymmetricKey(data: Data(session.encryptionKey.utf8)))
         payload.hash = Data(mac).base64EncodedString()
         var request = URLRequest(url: baseURL.appendingPathComponent("benchmark"))
@@ -217,7 +246,11 @@ enum BenchmarkUpload {
         return try JSONDecoder().decode(BenchmarkSubmitResponse.self, from: data)
     }
 
-    /** Submits a run and marks it submitted with its leaderboard id — what its link and its certificate point at. */
+    /**
+     Submits a run and marks it submitted with its leaderboard id — what its link and its certificate point at. A run that
+     finished after the pending challenge came in answers it, from wherever it's submitted; a duel in the answer settles the
+     challenge (an older run, a failed submit, or one the server couldn't match to it, leaves it pending).
+     */
     @MainActor
     static func submitAndRemember(_ r: BenchmarkRecord) async throws -> BenchmarkSubmitResponse {
         // never the same run twice: the server would take it as a second run of this model
@@ -225,9 +258,11 @@ enum BenchmarkUpload {
             throw NSError(domain: "BenchmarkUpload", code: 0, userInfo: [NSLocalizedDescriptionKey: "This run is already on the leaderboard."])
         }
         do {
-            let res = try await submit(r)
+            let challengeOf = Challenge.answeredBy(runFinished: r.timestamp, pending: ChallengeStore.shared.pending)
+            let res = try await submit(r, challengeOf: challengeOf)
             BenchmarkHistoryStore.shared.markSubmitted(r.id, serverId: res.id)
             AppTelemetry.logResultUploaded(kind: "benchmark", success: true)
+            if let challengeOf, let duel = res.duel { ChallengeStore.shared.answered(challengeOf, duel: duel) }
             return res
         } catch {
             AppTelemetry.logResultUploaded(kind: "benchmark", success: false)

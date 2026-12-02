@@ -10,7 +10,9 @@ struct BenchmarkResultView: View {
     @State private var submitting = false
     @StateObject private var network = NetworkMonitor.shared
     @State private var submitMessage: String?
-    @State private var rank: Int?               // its place on the leaderboard, once submitted from here
+    // the submit's answer, once submitted from here: its rank, the server's lines about it, the duel if it answered a
+    // challenge — for this screen only, like the rank always was
+    @State private var submitAnswer: BenchmarkSubmitResponse?
     @State private var copied = false
     @ObservedObject private var history = BenchmarkHistoryStore.shared
 
@@ -18,6 +20,8 @@ struct BenchmarkResultView: View {
     private var serverId: Int? { record.flatMap { history.record($0.id)?.serverId } }
     /// Already on the leaderboard (here, from its certificate or from MY RUNS): no second submit button.
     private var submitted: Bool { record.flatMap { history.record($0.id)?.submitted } ?? false }
+    /// Its place on the leaderboard, once submitted from here.
+    private var rank: Int? { submitAnswer?.rank }
 
     /// The run as the share card and the presentation show it.
     private var card: BenchmarkCard {
@@ -25,7 +29,7 @@ struct BenchmarkResultView: View {
                       os: LeaderboardService.osLabel(LeaderboardService.osPlatform, record?.osVersion ?? UIDevice.current.systemVersion),
                       date: record?.timestamp ?? Date(), chip: BenchmarkUpload.chipName(), total: result.total,
                       sections: SectionScore.of(result), verified: result.isVerified && result.isComplete,
-                      serverId: serverId, mine: true, rank: rank)
+                      serverId: serverId, mine: true, rank: rank, highlight: submitAnswer?.highlights.first?.inline)
     }
 
     var body: some View {
@@ -54,6 +58,7 @@ struct BenchmarkResultView: View {
                     }
                     // first thing under the score, not after twenty cards: where it ranks, then sharing that
                     rankBlock
+                    if let duel = submitAnswer?.duel { duelBlock(duel) }
                     HealthCard(result: result, record: record, onFindLostSpeed: { AppOverlays.shared.lostSpeed = true })
                     if let cpu = result.cpu {
                         ForEach(CpuTest.allCases, id: \.self) { t in cpuCard(t, cpu) }
@@ -402,8 +407,13 @@ struct BenchmarkResultView: View {
                     } else {
                         Text("✓ ON THE LEADERBOARD").font(ThermoFont.mono(10, weight: .bold)).tracking(1).foregroundColor(Forge.phaseMeasured)
                     }
+                    // what's worth telling about it, as the server words it: the best line first, prominent
+                    if let lines = submitAnswer?.highlights, !lines.isEmpty {
+                        HighlightLines(lines: lines, firstSize: 15).padding(.top, 2)
+                    }
+                    // its link is its page on the site, which is where a friend takes the challenge
                     AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
-                        Text(rank ?? 0 > 0 ? "SHARE MY RANK" : "SHARE MY RESULT").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
+                        Text(serverId != nil ? "CHALLENGE A FRIEND" : "SHARE MY RESULT").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
                             .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
                     }
                     .padding(.top, 4)
@@ -420,8 +430,7 @@ struct BenchmarkResultView: View {
                         submitMessage = nil
                         Task {
                             do {
-                                let r = try await BenchmarkUpload.submitAndRemember(record)
-                                rank = r.rank
+                                submitAnswer = try await BenchmarkUpload.submitAndRemember(record)
                             } catch {
                                 submitMessage = error.localizedDescription
                             }
@@ -442,6 +451,18 @@ struct BenchmarkResultView: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// The challenge this run just answered, and sending it back: this run's link, so whoever opens it can answer in turn.
+    private func duelBlock(_ duel: ChallengeDuel) -> some View {
+        DuelBlock(duel: duel, device: card.device) { anchor in
+            let mine = submitAnswer?.score ?? result.total
+            ShareService.share(.benchmark(card),
+                               text: ShareLinks.duelText(device: card.device, opponent: duel.opponent.deviceModel, mine: mine.formatted(),
+                                                         theirs: duel.opponent.totalScore.formatted(), won: duel.won,
+                                                         url: ShareLinks.run(submitAnswer?.id ?? serverId), noun: ShareService.noun),
+                               from: anchor)
+        }
     }
 
     /// Why a run isn't verified — the result and MY RUNS say it the same way.

@@ -33,10 +33,37 @@ struct BenchmarkDetail: Decodable {
     private let serverSections: [Section]
     /// The run's sections — without an LLM one, a test this app no longer has (runs from before scoring version 5)
     var sections: [Section] { serverSections.filter { $0.key != "llm" } }
+    /// The server's best lines about the run on today's board, best first; none from an older server.
+    let highlights: [Highlight]
+    /// The challenge this run answered — the duel, from its owner's side; nil if none.
+    let challenge: ChallengeDuel?
+    /// The runs that took this run's challenge, newest first.
+    let answers: [ChallengeAnswer]
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, deviceManufacturer, deviceModel, socModel, gpuName, os, osVersion, osBuild, appVersion, totalScore
         case serverSections = "sections"
+        case highlights, challenge, answers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        deviceManufacturer = try c.decode(String.self, forKey: .deviceManufacturer)
+        deviceModel = try c.decode(String.self, forKey: .deviceModel)
+        socModel = try c.decodeIfPresent(String.self, forKey: .socModel)
+        gpuName = try c.decodeIfPresent(String.self, forKey: .gpuName)
+        os = try c.decode(Int.self, forKey: .os)
+        osVersion = try c.decode(String.self, forKey: .osVersion)
+        osBuild = try c.decodeIfPresent(String.self, forKey: .osBuild)
+        appVersion = try c.decodeIfPresent(String.self, forKey: .appVersion)
+        totalScore = try c.decode(Int.self, forKey: .totalScore)
+        serverSections = try c.decode([Section].self, forKey: .serverSections)
+        // newer servers' extras: optional, and never the reason a run can't be opened
+        highlights = (try? c.decodeIfPresent([Highlight].self, forKey: .highlights)) ?? []
+        challenge = try? c.decodeIfPresent(ChallengeDuel.self, forKey: .challenge)
+        answers = (try? c.decodeIfPresent([ChallengeAnswer].self, forKey: .answers)) ?? []
     }
 
     /// UTC time of the run, "27 Oct 2026" — the server sends .NET's 7 fractional digits, which are dropped here.
@@ -62,6 +89,8 @@ extension BenchmarkUpload {
 struct BenchmarkDetailOverlay: View {
     let entry: BenchmarkDto
     var onCompare: (() -> Void)? = nil
+    /// TAKE THE CHALLENGE: any run but this device's own.
+    var canChallenge = false
     let onClose: () -> Void
     @State private var detail: BenchmarkDetail?
     @State private var isLoading = true
@@ -91,6 +120,7 @@ struct BenchmarkDetailOverlay: View {
             Color.black.opacity(0.85).ignoresSafeArea().onTapGesture(perform: onClose)
             VStack(spacing: 14) {
                 header
+                if let lines = detail?.highlights, !lines.isEmpty { HighlightLines(lines: lines, alignment: .leading) }
                 HStack(spacing: 8) {
                     AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) { RunActionLabel(text: "SHARE", size: 9) }
                     Button { AppOverlays.shared.present = .benchmark(card) } label: { RunActionLabel(text: "PRESENT", size: 9) }
@@ -141,20 +171,32 @@ struct BenchmarkDetailOverlay: View {
                 Text("TOTAL POINTS").font(ThermoFont.mono(7)).foregroundColor(Forge.ink2)
             }
             Spacer()
-            if let onCompare {
-                Button(action: onCompare) {
-                    Text("⇄ COMPARE").font(ThermoFont.mono(9, weight: .black)).foregroundColor(Forge.phaseMeasured)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(Forge.phaseMeasured.opacity(0.1)).cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Forge.phaseMeasured.opacity(0.5), lineWidth: 1))
+            VStack(alignment: .trailing, spacing: 6) {
+                if let onCompare { headerButton("⇄ COMPARE", Forge.phaseMeasured, action: onCompare) }
+                // this run becomes the challenge the next benchmark answers; the start screen shows it
+                if canChallenge {
+                    headerButton("TAKE THE CHALLENGE", CompareColor.b) {
+                        ChallengeStore.shared.receive(entry.id, source: "board",
+                                                      opponent: detail.map(ChallengeOpponent.init) ?? ChallengeOpponent(entry))
+                        onClose()
+                    }
                 }
-                .buttonStyle(.plain)
             }
             Button(action: onClose) {
                 Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundColor(Forge.ink0)
                     .frame(width: 32, height: 32).background(Forge.ink0.opacity(0.08)).clipShape(Circle())
             }
         }
+    }
+
+    private func headerButton(_ text: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(ThermoFont.mono(9, weight: .black)).foregroundColor(color).lineLimit(1)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(color.opacity(0.1)).cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.5), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private func sectionCard(_ s: BenchmarkDetail.Section) -> some View {
@@ -210,5 +252,25 @@ struct BenchmarkDetailOverlay: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+}
+
+/** A run's highlights as the server words them: the first one prominent, the others smaller. */
+struct HighlightLines: View {
+    let lines: [Highlight]
+    var alignment: HorizontalAlignment = .center
+    var firstSize: CGFloat = 12
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 4) {
+            ForEach(Array(lines.prefix(3).enumerated()), id: \.offset) { i, h in
+                Text(h.text)
+                    .font(ThermoFont.mono(i == 0 ? firstSize : 9, weight: i == 0 ? .black : .regular))
+                    .foregroundColor(i == 0 ? Forge.phaseMeasured : Forge.ink2)
+                    .multilineTextAlignment(alignment == .leading ? .leading : .center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .center)
     }
 }

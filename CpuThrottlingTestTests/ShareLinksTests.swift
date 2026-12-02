@@ -36,6 +36,40 @@ final class ShareLinksTests: XCTestCase {
         XCTAssertFalse(ShareCard.benchmark(card).text.contains("#4"))
     }
 
+    /// A just-submitted run with highlights: the best one's inline form takes the rank's place.
+    func testBenchmarkTextWithItsHighlight() {
+        XCTAssertEqual(ShareLinks.benchmarkText(device: "Xiaomi 17T Pro", total: "32,366", url: "U", mine: true, noun: "phone", rank: 6,
+                                                highlight: "the 3rd fastest Android phone tested"),
+                       "My Xiaomi 17T Pro scored 32,366 on the ThermoHammer benchmark — the 3rd fastest Android phone tested. Can your phone beat it? U")
+        // no highlight: today's texts, with or without the rank
+        XCTAssertEqual(ShareLinks.benchmarkText(device: "Mac (M5)", total: "98,795", url: "U", mine: true, noun: "Mac", rank: 3, highlight: nil),
+                       "My Mac (M5) scored 98,795 on the ThermoHammer benchmark — #3 on the leaderboard. Can your Mac beat it? U")
+        XCTAssertEqual(ShareLinks.benchmarkText(device: "X", total: "1", url: "U", mine: true, noun: "phone", highlight: nil),
+                       ShareLinks.benchmarkText(device: "X", total: "1", url: "U", mine: true, noun: "phone"))
+        // someone else's run never gets one
+        XCTAssertEqual(ShareLinks.benchmarkText(device: "HONOR 600 Pro", total: "28,001", url: "U", mine: false, noun: "phone", rank: 2, highlight: "h"),
+                       "HONOR 600 Pro scored 28,001 on ThermoHammer. Can your phone beat it? U")
+        // a card without a leaderboard id mentions neither its rank nor its highlight
+        let card = BenchmarkCard(device: "X", os: "iOS 26", date: nil, chip: nil, total: 1, sections: [], verified: true,
+                                 serverId: nil, mine: true, rank: 4, highlight: "the fastest phone tested")
+        XCTAssertFalse(ShareCard.benchmark(card).text.contains("fastest"))
+        XCTAssertFalse(ShareCard.benchmark(card).text.contains("#4"))
+        let onBoard = BenchmarkCard(device: "X", os: "iOS 26", date: nil, chip: nil, total: 1, sections: [], verified: true,
+                                    serverId: 77, mine: true, rank: 4, highlight: "the fastest phone tested")
+        XCTAssertTrue(ShareCard.benchmark(onBoard).text.contains(" — the fastest phone tested. "))
+        XCTAssertFalse(ShareCard.benchmark(onBoard).text.contains("#4"))
+    }
+
+    /// SEND IT BACK after a duel: won, lost, tied.
+    func testDuelTexts() {
+        XCTAssertEqual(ShareLinks.duelText(device: "iPhone 17 Pro", opponent: "Pixel 9", mine: "31,245", theirs: "28,001", won: true, url: "U", noun: "phone"),
+                       "My iPhone 17 Pro beat the Pixel 9 on ThermoHammer: 31,245 to 28,001. Can your phone beat it? U")
+        XCTAssertEqual(ShareLinks.duelText(device: "iPhone 14", opponent: "Mac (M5)", mine: "64,732", theirs: "82,380", won: false, url: "U", noun: "phone"),
+                       "My iPhone 14 took on the Mac (M5) on ThermoHammer: 64,732 to 82,380. Can your phone beat us both? U")
+        XCTAssertEqual(ShareLinks.duelText(device: "Mac (M4)", opponent: "Mac (M5)", mine: "81,900", theirs: "82,380", won: nil, url: "U", noun: "Mac"),
+                       "My Mac (M4) tied with the Mac (M5) on ThermoHammer: 81,900 to 82,380. Can your Mac beat us both? U")
+    }
+
     func testStressTexts() {
         XCTAssertEqual(ShareLinks.stressText(device: "iPhone 17 Pro", capacity: 86.6, minutes: 15, url: "U", mine: true, noun: "phone"),
                        "My iPhone 17 Pro kept 87% of its speed through a 15-minute ThermoHammer stress test. Can your phone do better? U")

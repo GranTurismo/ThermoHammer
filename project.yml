@@ -51,6 +51,17 @@ targets:
         product: FirebaseCrashlytics
       - package: Firebase
         product: FirebaseAnalyticsCore
+    # what the generated Info.plist can't get from build settings: the thermohammer:// scheme, which opens a run's challenge
+    # from the site (ChallengeLink), on iPhone, iPad and the Mac. XcodeGen writes this file with its own defaults (the
+    # versions point at the build settings, as the generated keys do); GENERATE_INFOPLIST_FILE adds the rest
+    info:
+      path: CpuThrottlingTest/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.granturismo.thermohammer
+            CFBundleURLSchemes: [thermohammer]
     # more memory than iOS's default per-app limit: the UX test's 8K video decode and export on 4 GB iPhones
     # (it was first added for the LLM test, which version 5 no longer has)
     entitlements:

@@ -175,6 +175,34 @@ enum AppTelemetry {
         ])
         #endif
     }
+
+    /// A challenge came in: `source` link (a thermohammer:// link) or board (TAKE THE CHALLENGE on a leaderboard run).
+    static func logChallengeOpened(source: String) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("challenge_opened", parameters: ["source": clip(source)])
+        #endif
+    }
+
+    /// A benchmark answered the pending challenge: `won` this run won (a tie is 0); `marginPct` its total against the
+    /// challenger's, in whole percent (−21 = 21 % behind).
+    static func logChallengeAnswered(won: Bool, marginPct: Int) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("challenge_answered", parameters: [
+            "won": won ? 1 : 0,
+            "margin_pct": marginPct,
+        ])
+        #endif
+    }
+
+    /// CHALLENGE ANSWERED seen (OK): `challengerWon` 1 this device's run won, 0 it lost, −1 a tie.
+    static func logChallengeAnswerSeen(challengerWon: Int) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("challenge_answer_seen", parameters: ["challenger_won": challengerWon])
+        #endif
+    }
 }
 
 #if !DEBUG

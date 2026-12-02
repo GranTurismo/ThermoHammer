@@ -249,10 +249,12 @@ struct BenchmarkBoardView: View {
         .onChange(of: history.records.filter(\.submitted).count) { _ in Task { await load() } }
         .overlay {
             if let e = selected {
+                // no challenge from this device's own runs (the ones it submitted)
                 BenchmarkDetailOverlay(entry: e, onCompare: {
                     let rank = (onPlatform.firstIndex { $0.id == e.id } ?? -1) + 1
                     withAnimation(.spring()) { selected = nil; picking = true; picked = [PickedRun(entry: e, rank: rank)] }
-                }) { withAnimation(.spring()) { selected = nil } }.transition(.opacity)
+                }, canChallenge: !history.records.contains { $0.serverId == e.id }) { withAnimation(.spring()) { selected = nil } }
+                .transition(.opacity)
             }
         }
         .overlay {
@@ -283,7 +285,9 @@ struct BenchmarkBoardView: View {
                             Task {
                                 do {
                                     let res = try await BenchmarkUpload.submitAndRemember(r)
-                                    submitNote = "Submitted · \(res.score.formatted()) points · rank #\(res.rank)"   // the board reloads on the submit (onChange)
+                                    // the board reloads on the submit (onChange); a run that answered a challenge adds the duel's headline
+                                    submitNote = "Submitted · \(res.score.formatted()) points · rank #\(res.rank)"
+                                        + (res.duel.map { " · \($0.headline)" } ?? "")
                                 } catch { submitNote = error.localizedDescription }
                                 submittingId = nil
                             }
