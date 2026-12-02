@@ -1,5 +1,7 @@
 import CoreML
 import Foundation
+import Metal
+import ObjectiveC
 import TensorFlowLiteC
 import TensorFlowLiteCMetal
 
@@ -81,6 +83,81 @@ final class AiBench {
     }
 }
 
+/**
+ * The GPU name TensorFlow Lite's Metal delegate is shown while it sets a model up.
+ *
+ * TensorFlow Lite 2.17 (the last build Google published for iOS) picks its GPU kernels from the Metal device's name,
+ * looked up in a table that ends at the A17 Pro, the M1 family and the M2. Any other Apple GPU (A18, A19, M2 Pro and
+ * up, M3, M4, M5, …) is "unknown", and an unknown Apple GPU gets the A7's kernels (4 cores, no SIMD matrix maths):
+ * on an M5 the six models ran 2–6x slower than its GPU can (Upscale 26 vs 161 inferences/s), so a device lost
+ * points for being newer than the library. So while a GPU model is set up, the delegate is shown the known GPU
+ * nearest to the real one: the same generation of kernels Apple GPUs from the A14 and the M1 on get. Only the
+ * setting-up thread sees the stand-in; everything else (the leaderboard's GPU name included) sees the real name.
+ */
+enum TFLiteGpuName {
+    /// TensorFlow Lite 2.17's table (`AppleInfo` in gpu_info.cc): lowercased names it matches exactly.
+    static let known: Set<String> = [
+        "apple a7 gpu", "apple a8 gpu", "apple a8x gpu", "apple a9 gpu", "apple a9x gpu", "apple a10 gpu",
+        "apple a10x gpu", "apple a11 gpu", "apple a12 gpu", "apple a12x gpu", "apple a12z gpu", "apple a13 gpu",
+        "apple a14 gpu", "apple a15 gpu", "apple a16 gpu", "apple a17 pro gpu",
+        "apple m1 gpu", "apple m1", "apple m1 pro", "apple m1 max", "apple m1 ultra", "apple m2",
+    ]
+
+    /**
+     * The known name to show for the GPU `name`, or nil to leave it: a name TensorFlow Lite knows, a GPU older than
+     * the A14/M1 (`modern`: Metal's Apple 7 family or later), or not an Apple GPU. An M chip gets the M1 of its size,
+     * or the M2 when it's a plain one (the delegate sizes its work by the chip's GPU cores); an A chip the A17 Pro.
+     */
+    static func standIn(for name: String, modern: Bool) -> String? {
+        let n = name.lowercased()
+        guard modern, n.hasPrefix("apple "), !known.contains(n) else { return nil }
+        guard n.hasPrefix("apple m") else { return "Apple A17 Pro GPU" }
+        if n.contains("ultra") { return "Apple M1 Ultra" }
+        if n.contains("max") { return "Apple M1 Max" }
+        if n.contains("pro") { return "Apple M1 Pro" }
+        return "Apple M2"
+    }
+
+    /// This device's stand-in, if it needs one (launch argument -tfliteRealGpuName: none, for comparisons).
+    static let current: String? = {
+        guard !ProcessInfo.processInfo.arguments.contains("-tfliteRealGpuName"),
+              let device = MTLCreateSystemDefaultDevice() else { return nil }
+        return standIn(for: device.name, modern: device.supportsFamily(.apple7))
+    }()
+
+    /** Runs `body` with this device's stand-in shown to the Metal delegate (just `body` when it needs none). */
+    static func whileSettingUp<T>(_ body: () throws -> T) rethrows -> T {
+        guard let current else { return try body() }
+        return try showing(current, body)
+    }
+
+    private static let key = "TFLiteGpuName.standIn"
+
+    /** Runs `body` with `name` as the Metal device's name on this thread only. */
+    static func showing<T>(_ name: String, _ body: () throws -> T) rethrows -> T {
+        guard installed else { return try body() }
+        Thread.current.threadDictionary[key] = name as NSString
+        defer { Thread.current.threadDictionary.removeObject(forKey: key) }
+        return try body()
+    }
+
+    /// `-[MTLDevice name]` on the device's own class answers the stand-in on a thread that has one, the real name otherwise.
+    private static let installed: Bool = {
+        guard let device = MTLCreateSystemDefaultDevice(), let cls = object_getClass(device) else { return false }
+        let sel = NSSelectorFromString("name")
+        guard let method = class_getInstanceMethod(cls, sel) else { return false }
+        typealias Name = @convention(c) (AnyObject, Selector) -> NSString
+        let real = unsafeBitCast(method_getImplementation(method), to: Name.self)
+        let block: @convention(block) (AnyObject) -> NSString = { device in
+            Thread.current.threadDictionary[key] as? NSString ?? real(device, sel)
+        }
+        let imp = imp_implementationWithBlock(block)
+        // the device's own class only: added there when it inherits `name`, so no other class changes
+        if !class_addMethod(cls, sel, imp, method_getTypeEncoding(method)) { method_setImplementation(method, imp) }
+        return true
+    }()
+}
+
 private protocol Runner {
     func set(_ input: [UInt8]) throws
     func invoke() throws
@@ -100,7 +177,24 @@ private final class TFLiteRunner: Runner {
               let model = TfLiteModelCreateFromFile(url.path) else { throw AiError(message: "\(test.asset).tflite missing") }
         self.model = model
         self.gpu = gpu
-        options = TfLiteInterpreterOptionsCreate()
+        let options: OpaquePointer = TfLiteInterpreterOptionsCreate()
+        self.options = options
+        do {
+            // the Metal delegate reads the GPU's name while it's made and while it compiles the model: its stand-in then
+            let made = gpu ? try TFLiteGpuName.whileSettingUp { try Self.make(model, options, gpu: true) }
+                           : try Self.make(model, options, gpu: false)
+            delegate = made.delegate
+            interpreter = made.interpreter
+        } catch {
+            TfLiteInterpreterOptionsDelete(options); TfLiteModelDelete(model)
+            throw error
+        }
+    }
+
+    /** The delegate, and the interpreter with its tensors allocated; on a failure, what was made here is freed. */
+    private static func make(_ model: OpaquePointer, _ options: OpaquePointer, gpu: Bool) throws
+        -> (delegate: UnsafeMutablePointer<TfLiteDelegate>, interpreter: OpaquePointer) {
+        let delegate: UnsafeMutablePointer<TfLiteDelegate>?
         if gpu {
             var o = TFLGpuDelegateOptionsDefault()
             o.allow_precision_loss = true                  // FP16, as LiteRT's GPU on Android
@@ -114,17 +208,17 @@ private final class TFLiteRunner: Runner {
             delegate = TfLiteXNNPackDelegateCreate(&o)
             TfLiteInterpreterOptionsSetNumThreads(options, AiBench.cpuThreads)
         }
-        guard let delegate else {
-            TfLiteInterpreterOptionsDelete(options); TfLiteModelDelete(model)
-            throw AiError(message: gpu ? "no Metal delegate" : "no XNNPACK")
-        }
+        guard let delegate else { throw AiError(message: gpu ? "no Metal delegate" : "no XNNPACK") }
         TfLiteInterpreterOptionsAddDelegate(options, delegate)
         guard let interpreter = TfLiteInterpreterCreate(model, options) else {
-            Self.free(delegate, gpu: gpu); TfLiteInterpreterOptionsDelete(options); TfLiteModelDelete(model)
+            free(delegate, gpu: gpu)
             throw AiError(message: gpu ? "the Metal delegate can't run this model" : "TensorFlow Lite can't run this model")
         }
-        self.interpreter = interpreter
-        guard TfLiteInterpreterAllocateTensors(interpreter) == kTfLiteOk else { throw AiError(message: "can't allocate the tensors") }
+        guard TfLiteInterpreterAllocateTensors(interpreter) == kTfLiteOk else {
+            TfLiteInterpreterDelete(interpreter); free(delegate, gpu: gpu)
+            throw AiError(message: "can't allocate the tensors")
+        }
+        return (delegate, interpreter)
     }
 
     deinit {

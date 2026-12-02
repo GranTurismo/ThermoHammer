@@ -1,3 +1,4 @@
+import Metal
 import XCTest
 @testable import CpuThrottlingTest
 
@@ -47,5 +48,54 @@ final class AiAgreementTests: XCTestCase {
     func testAWrongAnswersExplanation() {
         XCTAssertEqual(AiAgreement.wrongAnswer(ips: 25.97, agreement: 0.02),
                        "wrong answer: its result doesn't match the CPU's (agreement 0.02, a match is 1.00), so it scores 0 · it ran at 25.97/s")
+    }
+}
+
+/** The GPU name TensorFlow Lite's Metal delegate is shown: known GPUs keep theirs, newer ones get the nearest known one. */
+final class TFLiteGpuNameTests: XCTestCase {
+    func testGpusTensorFlowLiteKnowsKeepTheirName() {
+        for name in ["Apple A12 GPU", "Apple A15 GPU", "Apple A17 Pro GPU", "Apple M1", "Apple M1 GPU", "Apple M1 Max", "Apple M2"] {
+            XCTAssertNil(TFLiteGpuName.standIn(for: name, modern: true), name)
+        }
+    }
+
+    func testNewerMacChipsGetTheKnownChipOfTheirSize() {
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M5", modern: true), "Apple M2")
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M4", modern: true), "Apple M2")
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M3", modern: true), "Apple M2")
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M4 GPU", modern: true), "Apple M2")         // an iPad's M4
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M2 Pro", modern: true), "Apple M1 Pro")
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M4 Pro", modern: true), "Apple M1 Pro")
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M4 Max", modern: true), "Apple M1 Max")
+        XCTAssertEqual(TFLiteGpuName.standIn(for: "Apple M3 Ultra", modern: true), "Apple M1 Ultra")
+    }
+
+    func testNewerIPhoneChipsGetTheA17Pro() {
+        for name in ["Apple A18 GPU", "Apple A18 Pro GPU", "Apple A19 GPU", "Apple A19 Pro GPU", "Apple A20 GPU"] {
+            XCTAssertEqual(TFLiteGpuName.standIn(for: name, modern: true), "Apple A17 Pro GPU", name)
+        }
+    }
+
+    func testOlderAndOtherGpusAreLeftAlone() {
+        XCTAssertNil(TFLiteGpuName.standIn(for: "Apple M5", modern: false))     // not a modern GPU family: no stand-in
+        XCTAssertNil(TFLiteGpuName.standIn(for: "AMD Radeon Pro 5500M", modern: true))
+        XCTAssertNil(TFLiteGpuName.standIn(for: "", modern: true))
+    }
+
+    /** The stand-in is seen only on the thread that set up the model, and only while it does. */
+    func testTheStandInIsSeenOnlyOnTheSettingUpThread() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let real = device.name
+        let other = DispatchGroup()
+        var seenElsewhere = ""
+        let inside = TFLiteGpuName.showing("Apple M2 (test)") { () -> String in
+            other.enter()
+            DispatchQueue.global(qos: .userInteractive).async { seenElsewhere = MTLCreateSystemDefaultDevice()?.name ?? ""; other.leave() }
+            other.wait()
+            return MTLCreateSystemDefaultDevice()?.name ?? ""
+        }
+        XCTAssertEqual(inside, "Apple M2 (test)")
+        XCTAssertEqual(seenElsewhere, real)
+        XCTAssertEqual(device.name, real)
     }
 }
