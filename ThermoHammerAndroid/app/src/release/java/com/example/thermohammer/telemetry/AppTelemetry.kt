@@ -110,4 +110,15 @@ object AppTelemetry {
             putLong("success", if (success) 1L else 0L)
         }
     }
+
+    /**
+     * The share sheet opened for a run: [kind] benchmark, stress or certificate; [onBoard] the run is on the leaderboard,
+     * so the text links to its own page (otherwise to the site's front page).
+     */
+    fun logResultShared(kind: String, onBoard: Boolean) {
+        logEvent("result_shared") {
+            putString("kind", clipParam(kind))
+            putLong("on_board", if (onBoard) 1L else 0L)
+        }
+    }
 }

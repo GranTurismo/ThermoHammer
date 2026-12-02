@@ -41,7 +41,10 @@ public sealed class ShowcaseRun
     public int? OnsetSec { get; init; }
 
     public string Url => Stress ? ShareLinks.Stress(ServerId) : ShareLinks.Run(ServerId);
-    public string Text => Stress ? ShareLinks.StressText(Device, Capacity, Minutes, Url, Mine) : ShareLinks.BenchmarkText(Device, Total, Url, Mine);
+    /// <summary>Its place on the leaderboard, when it was just submitted (only with its leaderboard id).</summary>
+    public int? Rank { get; init; }
+    public string Text => Stress ? ShareLinks.StressText(Device, Capacity, Minutes, Url, Mine)
+        : ShareLinks.BenchmarkText(Device, Total, Url, Mine, ServerId != null ? Rank : null);
     public string DateText => Date?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "";
     /// <summary>"Windows 11 24H2 · 12 Nov 2026 · Snapdragon X Elite X1E78100".</summary>
     public string SubLine => string.Join(" · ", new[] { Os, DateText, Chip }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -57,7 +60,7 @@ public sealed class ShowcaseRun
     }
 
     /// <summary>This PC's benchmark result, just finished.</summary>
-    public static ShowcaseRun ForResult(BenchmarkResult r, BenchmarkRecord? rec)
+    public static ShowcaseRun ForResult(BenchmarkResult r, BenchmarkRecord? rec, int? rank = null)
     {
         var sections = new List<(string, int)>();
         if (r.Cpu != null) sections.Add(("cpu", r.CpuScore));
@@ -69,7 +72,7 @@ public sealed class ShowcaseRun
         {
             Mine = true, Device = PcHealth.Name(), Os = DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion),
             Date = rec?.Timestamp ?? DateTime.Now, Chip = DeviceInfo.ShortCpu(DeviceInfo.CpuName), Verified = r.IsVerified && r.IsComplete,
-            ServerId = rec?.ServerId, Total = r.Total, Sections = sections,
+            ServerId = rec?.ServerId, Total = r.Total, Sections = sections, Rank = rank,
         };
     }
 

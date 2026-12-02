@@ -13,9 +13,11 @@ public sealed class BenchmarkResultView : Grid
     private readonly BenchmarkResult result;
     private readonly BenchmarkRecord? record;
     private readonly HealthCard health;
-    private readonly TextBlock submitMessage = Ui.Text("", 9, Forge.Ink1, wrap: true, align: TextAlignment.Center);
-    private Button? submit;
+    private readonly TextBlock submitMessage = Ui.Text("", 9, Ramp.At(0.85), wrap: true, align: TextAlignment.Center);
+    private readonly Border rankBlock = new();
     private bool submitted;
+    private bool submittingNow;
+    private int? rank;                          // its place on the leaderboard, once submitted from here
 
     public BenchmarkResultView(BenchmarkResult result, BenchmarkRecord? record, Action onDismiss)
     {
@@ -41,6 +43,15 @@ public sealed class BenchmarkResultView : Grid
                 : "Not every section ran — this run can't go to the leaderboard.", 9, Ramp.At(0.5), wrap: true, align: TextAlignment.Center));
         if (!result.IsVerified)
             col.Children.Add(Ui.Text(ValidityNote(result.ValidityFlags), 9, Ramp.At(0.5), wrap: true, align: TextAlignment.Center));
+        // first thing under the score, not after twenty cards: where it ranks, then sharing that
+        submitted = record?.Submitted == true;
+        if (record is { Complete: true })
+        {
+            col.Children.Add(rankBlock);
+            NetworkMonitor.Shared.Changed += ShowRank;
+            Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= ShowRank;
+            ShowRank();
+        }
         col.Children.Add(health);
         if (result.Cpu is { } cpu) foreach (var t in CpuTests.All) col.Children.Add(CpuCard(t, cpu));
         if (result.Mem is { } mem) foreach (var c in MemCards(mem)) col.Children.Add(c);
@@ -250,7 +261,7 @@ public sealed class BenchmarkResultView : Grid
 
     private FrameworkElement Buttons(Action onDismiss)
     {
-        var col = Ui.VStack(10, submitMessage);
+        var col = Ui.VStack(10);
         Button? copy = null;
         copy = Ui.Button("COPY REPORT", () =>
         {
@@ -259,37 +270,17 @@ public sealed class BenchmarkResultView : Grid
         }, Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12);
         // the run as a card to share, full screen to film, or as numbers for a spreadsheet; the link follows the submit
         col.Children.Add(Ui.HStack(10,
-            Ui.Button("SHARE", () => ShareSheet.Run(ShowcaseRun.ForResult(result, record)), Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow(),
+            Ui.Button("SHARE", Share, Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow(),
             Ui.Button("PRESENT", () => PresentWindow.Open(ShowcaseRun.ForResult(result, record)), Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow(),
             Ui.Button("EXPORT CSV", () => ShareSheet.SaveCsv(ShareLinks.CsvFileName(false, PcHealth.Name(), record?.Timestamp ?? DateTime.Now),
                 RunCsv.Benchmark(result)), Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow()));
         col.Children.Add(Ui.HStack(10, copy.Grow(), Ui.Button("DONE", onDismiss, Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow()));
         if (record is { Complete: true } rec)
         {
-            if (!result.IsVerified)
-            {
-                col.Children.Insert(0, Ui.Text("Only verified runs can be submitted. This one is kept on this PC for your own comparisons.", 9, Forge.Ink1,
-                    wrap: true, align: TextAlignment.Center));
-                return col.Pad(0, 6, 0, 0);
-            }
+            if (!result.IsVerified) return col.Pad(0, 6, 0, 0);
             // a verified, complete run: its certificate for a buyer (a page on the website, so it needs the run on the leaderboard)
             col.Children.Add(Ui.Button("HEALTH CERTIFICATE", () => CertificateView.Open(result, rec, () => health.MedianLine, () => Submit(rec)),
                 Forge.PhaseMeasured.WithAlpha(0.1), Forge.PhaseMeasured, 11, Forge.W.Black, 10, 12, stroke: Forge.PhaseMeasured.WithAlpha(0.5)));
-            submit = Ui.Button("SUBMIT TO LEADERBOARD", () => _ = Submit(rec), Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14);
-            var offline = Ui.VStack(4, Ui.Text("NO INTERNET CONNECTION", 10, Ramp.At(0.5), Forge.W.Bold, align: TextAlignment.Center),
-                Ui.Text("Turn on Wi-Fi or Ethernet to submit this result. Until then it's saved on this PC — you can submit it later from the leaderboard.",
-                    9, Forge.Ink1, wrap: true, align: TextAlignment.Center));
-            void Online()
-            {
-                bool on = NetworkMonitor.Shared.IsConnected;
-                submit.Visibility = on && !submitted ? Visibility.Visible : Visibility.Collapsed;
-                offline.Visibility = on || submitted ? Visibility.Collapsed : Visibility.Visible;
-            }
-            NetworkMonitor.Shared.Changed += Online;
-            Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= Online;
-            Online();
-            col.Children.Add(offline);
-            col.Children.Add(submit);
         }
         return col.Pad(0, 6, 0, 0);
     }
@@ -303,32 +294,75 @@ public sealed class BenchmarkResultView : Grid
     private async Task<bool> SubmitNow(BenchmarkRecord rec)
     {
         if (submitted) return true;
-        if (submit != null)
-        {
-            submit.IsEnabled = false;
-            submit.Content = Ui.Text("SUBMITTING…", 12, Forge.Bg, Forge.W.Black).Align(HorizontalAlignment.Center);
-        }
+        submittingNow = true;
+        submitMessage.Text = "";
+        ShowRank();
         try
         {
             var r = await BenchmarkUpload.Submit(rec);
             rec.Submitted = true;
             if (r.Id > 0) rec.ServerId = r.Id;
             BenchmarkHistoryStore.Shared.MarkSubmitted(rec.Id, r.Id);
-            submitMessage.Text = $"Submitted · {r.Score:N0} points · rank #{r.Rank}";
+            rank = r.Rank;
             submitted = true;
-            if (submit != null) submit.Visibility = Visibility.Collapsed;
             return true;
         }
         catch (Exception e)
         {
-            submitMessage.Text = e.Message;
-            if (submit != null)
-            {
-                submit.IsEnabled = true;
-                submit.Content = Ui.Text("SUBMIT TO LEADERBOARD", 12, Forge.Bg, Forge.W.Black).Align(HorizontalAlignment.Center);
-            }
+            submitMessage.Text = "⚠ " + e.Message;
             return false;
         }
+        finally
+        {
+            submittingNow = false;
+            ShowRank();
+        }
+    }
+
+    /// <summary>The share card; right after the submit its text carries the rank.</summary>
+    private void Share() => ShareSheet.Run(ShowcaseRun.ForResult(result, record, rank));
+
+    /// <summary>
+    /// Where the run stands on the leaderboard, under the score: one click to see its rank (submitting it), then the rank and a
+    /// share of it (its own page as the link). Unverified runs say why they can't go there; offline, how to get them there.
+    /// </summary>
+    private void ShowRank()
+    {
+        if (record is not { Complete: true } rec) return;
+        var col = Ui.VStack(6);
+        if (submitted)
+        {
+            if (rank is > 0)
+            {
+                col.Children.Add(Ui.Text($"#{rank}", 34, Forge.PhaseMeasured, Forge.W.Black, align: TextAlignment.Center));
+                col.Children.Add(Ui.Text("ON THE LEADERBOARD", 10, Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center));
+            }
+            else col.Children.Add(Ui.Text("✓ ON THE LEADERBOARD", 10, Forge.PhaseMeasured, Forge.W.Bold, align: TextAlignment.Center));
+            col.Children.Add(Ui.Button(rank is > 0 ? "SHARE MY RANK" : "SHARE MY RESULT", Share, Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14)
+                .Pad(0, 4, 0, 0));
+        }
+        else if (!result.IsVerified)
+            col.Children.Add(Ui.Text("Only verified runs can go to the leaderboard. This one is kept on this PC for your own comparisons.", 9, Forge.Ink1,
+                wrap: true, align: TextAlignment.Center));
+        else if (!NetworkMonitor.Shared.IsConnected)
+        {
+            col.Children.Add(Ui.Text("SEE WHERE YOUR PC RANKS", 10, Forge.Ink0, Forge.W.Bold, align: TextAlignment.Center));
+            col.Children.Add(Ui.Text("Turn Wi-Fi or Ethernet back on and a button appears here. The run is saved on this PC — you can also send it later from the leaderboard.",
+                9, Forge.Ink1, wrap: true, align: TextAlignment.Center));
+        }
+        else
+        {
+            col.Children.Add(Ui.Button(submittingNow ? "FINDING YOUR RANK…" : "SEE WHERE YOUR PC RANKS", () => _ = Submit(rec),
+                Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14, enabled: !submittingNow));
+            col.Children.Add(Ui.Text("Adds this run to the public leaderboard: the PC's model and its scores, nothing about you.", 9, Forge.Ink2,
+                wrap: true, align: TextAlignment.Center));
+        }
+        if (!submitted && submitMessage.Text.Length > 0)
+        {
+            if (submitMessage.Parent is Panel old) old.Children.Remove(submitMessage);
+            col.Children.Add(submitMessage);
+        }
+        rankBlock.Child = col;
     }
 
     internal static string ValidityNote(int flags)

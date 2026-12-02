@@ -35,6 +35,14 @@ class ShareLinksTest {
             ShareLinks.benchmarkText("HONOR 600 Pro", 36512, ShareLinks.runUrl(7), mine = true, locale = Locale.US))
     }
 
+    @Test fun ownBenchmarkTextWithItsRank() {
+        assertEquals("My HONOR 600 Pro scored 36,512 on the ThermoHammer benchmark — #7 on the leaderboard. Can your phone beat it? " +
+            "https://thermohammer.gtgroup.dev/run/7/",
+            ShareLinks.benchmarkText("HONOR 600 Pro", 36512, ShareLinks.runUrl(7), mine = true, locale = Locale.US, rank = 7))
+        assertEquals(ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US),
+            ShareLinks.benchmarkText("X", 1, "u", mine = true, locale = Locale.US, rank = 0))       // no rank: the plain text
+    }
+
     @Test fun leaderboardBenchmarkText() {
         assertEquals("Samsung Galaxy S25 FE scored 21,004 on ThermoHammer. Can your phone beat it? https://thermohammer.gtgroup.dev/run/3/",
             ShareLinks.benchmarkText("Samsung Galaxy S25 FE", 21004, ShareLinks.runUrl(3), mine = false, locale = Locale.US))

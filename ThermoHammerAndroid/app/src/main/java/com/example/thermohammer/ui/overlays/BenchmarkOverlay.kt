@@ -46,7 +46,8 @@ fun BenchmarkResultOverlay(
     osVersion: String,
     isNetworkConnected: Boolean,
     isSubmitting: Boolean,
-    submitMessage: String?,
+    onBoard: Boolean,                         // on the leaderboard (submitted here, from its certificate or from MY RUNS)
+    rank: Int?,                               // its place there, when it was submitted from this screen
     submitError: String?,
     onSubmit: () -> Unit,
     onCopyReport: () -> Unit,
@@ -86,6 +87,9 @@ fun BenchmarkResultOverlay(
                 if (result.gpuName.isNotBlank()) {
                     Text(result.gpuName, style = ThermoType.annotation(9f, Forge.ink2), textAlign = TextAlign.Center)
                 }
+                Spacer(Modifier.height(14.dp))
+                // first thing under the score, not after twenty cards: where it ranks, then sharing that
+                RankBlock(result.isVerified, isNetworkConnected, isSubmitting, onBoard, rank, submitError, onSubmit, onShare)
                 Spacer(Modifier.height(16.dp))
                 HealthCard(result, deviceName, history, recordId, osVersion, isNetworkConnected, onFindLostSpeed)
                 Spacer(Modifier.height(10.dp))
@@ -143,33 +147,6 @@ fun BenchmarkResultOverlay(
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
-                when {
-                    submitMessage != null -> Text(submitMessage, style = ThermoType.data(11f, Forge.phaseMeasured, FontWeight.Bold),
-                        textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
-                    // only verified runs reach the leaderboard: no button for the others
-                    !result.isVerified -> Text("Only verified runs can be submitted. This one is kept on your phone for your own comparisons.",
-                        style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 6.dp))
-                    isSubmitting -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), color = Forge.phasePreFlight, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        MonoLabel("SUBMITTING…", size = 10f, alpha = 0.7f)
-                    }
-                    isNetworkConnected -> PrimaryButton("SUBMIT TO LEADERBOARD", onSubmit, accent = Forge.phaseMeasured)
-                    // the benchmark asks for mobile data off: say how to get it to the leaderboard (the button appears once online)
-                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 6.dp)) {
-                        MonoLabel("NO INTERNET CONNECTION", size = 10f, alpha = 1f)
-                        Spacer(Modifier.height(4.dp))
-                        Text("Turn on Wi-Fi or mobile data to submit this result. Until then it's saved on your phone — " +
-                            "you can submit it later from the home screen.",
-                            style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center)
-                    }
-                }
-                if (submitError != null) {
-                    Text("⚠ $submitError", style = ThermoType.annotation(9f, Ramp.at(0.85f)),
-                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-                }
-                Spacer(Modifier.height(8.dp))
                 SecondaryButton("COPY REPORT", onCopyReport)
                 Spacer(Modifier.height(8.dp))
                 RunActions(onShare = onShare, onPresent = onPresent, onExportCsv = onExportCsv)
@@ -180,6 +157,60 @@ fun BenchmarkResultOverlay(
                 }
                 SecondaryButton("CLOSE", onDismiss)
             }
+        }
+    }
+}
+
+/**
+ * Where the run stands on the leaderboard, under the score: one tap to see its rank (submitting it), then the rank and
+ * a share of it (its own page as the link). Unverified runs say why they can't go there; offline, how to get them there.
+ */
+@Composable
+private fun RankBlock(
+    verified: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, rank: Int?, error: String?,
+    onSubmit: () -> Unit, onShare: (() -> Unit)?
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        when {
+            onBoard -> {
+                if (rank != null && rank > 0) {
+                    Text("#$rank", style = TextStyle(color = Forge.phaseMeasured, fontSize = 34.sp, fontFamily = InstrumentMono,
+                        fontWeight = FontWeight.Black))
+                    MonoLabel("ON THE LEADERBOARD", size = 10f, alpha = 0.8f)
+                } else {
+                    MonoLabel("✓ ON THE LEADERBOARD", size = 10f, alpha = 0.8f)
+                }
+                if (onShare != null) {
+                    Spacer(Modifier.height(10.dp))
+                    PrimaryButton(if (rank != null && rank > 0) "SHARE MY RANK" else "SHARE MY RESULT", onShare, accent = Forge.phaseMeasured)
+                }
+            }
+            // only verified runs reach the leaderboard: no button for the others
+            !verified -> Text("Only verified runs can go to the leaderboard. This one is kept on your phone for your own comparisons.",
+                style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center)
+            submitting -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Forge.phasePreFlight, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                MonoLabel("FINDING YOUR RANK…", size = 10f, alpha = 0.7f)
+            }
+            online -> {
+                PrimaryButton("SEE WHERE YOUR PHONE RANKS", onSubmit, accent = Forge.phaseMeasured)
+                Spacer(Modifier.height(6.dp))
+                Text("Adds this run to the public leaderboard: the phone's model and its scores, nothing about you.",
+                    style = ThermoType.annotation(9f, Forge.ink2), textAlign = TextAlign.Center)
+            }
+            // the benchmark asks for mobile data off: say how to get it to the leaderboard (the button appears once online)
+            else -> {
+                MonoLabel("SEE WHERE YOUR PHONE RANKS", size = 10f, alpha = 1f)
+                Spacer(Modifier.height(4.dp))
+                Text("Turn Wi-Fi or mobile data back on and a button appears here. The run is saved on your phone — " +
+                    "you can also send it later from the home screen.",
+                    style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center)
+            }
+        }
+        if (error != null && !onBoard) {
+            Text("⚠ $error", style = ThermoType.annotation(9f, Ramp.at(0.85f)),
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

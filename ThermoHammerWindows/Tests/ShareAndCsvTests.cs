@@ -44,6 +44,16 @@ public class ShareLinksTests
     }
 
     [Fact]
+    public void A_just_submitted_run_shares_its_rank()
+    {
+        string url = ShareLinks.Run(9);
+        Assert.Equal("My Lenovo ThinkPad X1 scored 12,345 on the ThermoHammer benchmark — #7 on the leaderboard. Can your PC beat it? " + url,
+            ShareLinks.BenchmarkText("Lenovo ThinkPad X1", 12345, url, mine: true, rank: 7));
+        Assert.Equal(ShareLinks.BenchmarkText("X", 1, url, true), ShareLinks.BenchmarkText("X", 1, url, true, rank: 0));
+        Assert.Equal(ShareLinks.BenchmarkText("X", 1, url, true), ShareLinks.BenchmarkText("X", 1, url, true, rank: null));
+    }
+
+    [Fact]
     public void Numbers_use_the_apps_separators_whatever_the_region()
     {
         var keep = CultureInfo.CurrentCulture;

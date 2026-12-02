@@ -10,6 +10,7 @@ struct BenchmarkResultView: View {
     @State private var submitting = false
     @StateObject private var network = NetworkMonitor.shared
     @State private var submitMessage: String?
+    @State private var rank: Int?               // its place on the leaderboard, once submitted from here
     @State private var copied = false
     @ObservedObject private var history = BenchmarkHistoryStore.shared
 
@@ -24,7 +25,7 @@ struct BenchmarkResultView: View {
                       os: LeaderboardService.osLabel(LeaderboardService.osPlatform, record?.osVersion ?? UIDevice.current.systemVersion),
                       date: record?.timestamp ?? Date(), chip: BenchmarkUpload.chipName(), total: result.total,
                       sections: SectionScore.of(result), verified: result.isVerified && result.isComplete,
-                      serverId: serverId, mine: true)
+                      serverId: serverId, mine: true, rank: rank)
     }
 
     var body: some View {
@@ -51,6 +52,8 @@ struct BenchmarkResultView: View {
                     if !result.isVerified {
                         Text(Self.validityNote(result.validityFlags)).font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.5)).multilineTextAlignment(.center)
                     }
+                    // first thing under the score, not after twenty cards: where it ranks, then sharing that
+                    rankBlock
                     HealthCard(result: result, record: record, onFindLostSpeed: { AppOverlays.shared.lostSpeed = true })
                     if let cpu = result.cpu {
                         ForEach(CpuTest.allCases, id: \.self) { t in cpuCard(t, cpu) }
@@ -338,9 +341,6 @@ struct BenchmarkResultView: View {
 
     private var buttons: some View {
         VStack(spacing: 10) {
-            if let submitMessage {
-                Text(submitMessage).font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-            }
             HStack(spacing: 8) {
                 AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) { RunActionLabel(text: "SHARE") }
                 Button { AppOverlays.shared.present = .benchmark(card) } label: { RunActionLabel(text: "PRESENT") }
@@ -378,40 +378,70 @@ struct BenchmarkResultView: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 12).background(Forge.interact).cornerRadius(10)
                 }
             }
-            if let record, record.complete, !result.isVerified {
-                Text("Only verified runs can be submitted. This one is kept on your \(LeaderboardService.isMac ? "Mac" : "iPhone") for your own comparisons.")
-                    .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-            } else if let record, record.complete, submitted {
-                // submitted here, the answer is shown above; submitted from the certificate, say so here
-                if submitMessage == nil {
-                    Text("SUBMITTED · ON THE LEADERBOARD").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.phaseMeasured)
-                }
-            } else if let record, record.complete, !network.isConnected, submitMessage == nil {
-                VStack(spacing: 4) {
-                    Text("NO INTERNET CONNECTION").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Ramp.at(0.5))
-                    Text("Turn on Wi-Fi or mobile data to submit this result. Until then it's saved on your \(LeaderboardService.isMac ? "Mac" : "iPhone").")
-                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-                }
-            } else if let record, record.complete {
-                Button {
-                    submitting = true
-                    Task {
-                        do {
-                            let r = try await BenchmarkUpload.submitAndRemember(record)
-                            submitMessage = "Submitted · \(r.score.formatted()) points · rank #\(r.rank)"
-                        } catch {
-                            submitMessage = error.localizedDescription
-                        }
-                        submitting = false
-                    }
-                } label: {
-                    Text(submitting ? "SUBMITTING…" : "SUBMIT TO LEADERBOARD").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
-                        .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
-                }
-                .disabled(submitting)
-            }
         }
         .padding(.top, 6)
+    }
+
+    /// "PHONE", "IPAD" or "MAC" — what the button calls this device.
+    private var deviceWord: String {
+        LeaderboardService.isMac ? "MAC" : UIDevice.current.userInterfaceIdiom == .pad ? "IPAD" : "PHONE"
+    }
+
+    /**
+     * Where the run stands on the leaderboard, under the score: one tap to see its rank (submitting it), then the rank
+     * and a share of it (its own page as the link). Unverified runs say why they can't go there; offline, how to get there.
+     */
+    @ViewBuilder private var rankBlock: some View {
+        let here = LeaderboardService.isMac ? "Mac" : UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        VStack(spacing: 6) {
+            if let record, record.complete {
+                if submitted {
+                    if let rank, rank > 0 {
+                        Text("#\(rank)").font(ThermoFont.mono(34, weight: .black)).foregroundColor(Forge.phaseMeasured)
+                        Text("ON THE LEADERBOARD").font(ThermoFont.mono(10, weight: .bold)).tracking(1).foregroundColor(Forge.ink1)
+                    } else {
+                        Text("✓ ON THE LEADERBOARD").font(ThermoFont.mono(10, weight: .bold)).tracking(1).foregroundColor(Forge.phaseMeasured)
+                    }
+                    AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
+                        Text(rank ?? 0 > 0 ? "SHARE MY RANK" : "SHARE MY RESULT").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
+                    }
+                    .padding(.top, 4)
+                } else if !result.isVerified {
+                    Text("Only verified runs can go to the leaderboard. This one is kept on your \(here) for your own comparisons.")
+                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
+                } else if !network.isConnected {
+                    Text("SEE WHERE YOUR \(deviceWord) RANKS").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("Turn Wi-Fi or mobile data back on and a button appears here. The run is saved on your \(here).")
+                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
+                } else {
+                    Button {
+                        submitting = true
+                        submitMessage = nil
+                        Task {
+                            do {
+                                let r = try await BenchmarkUpload.submitAndRemember(record)
+                                rank = r.rank
+                            } catch {
+                                submitMessage = error.localizedDescription
+                            }
+                            submitting = false
+                        }
+                    } label: {
+                        Text(submitting ? "FINDING YOUR RANK…" : "SEE WHERE YOUR \(deviceWord) RANKS").font(ThermoFont.mono(12, weight: .black))
+                            .foregroundColor(Forge.bg)
+                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
+                    }
+                    .disabled(submitting)
+                    Text("Adds this run to the public leaderboard: the \(here)'s model and its scores, nothing about you.")
+                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink2).multilineTextAlignment(.center)
+                }
+                if let submitMessage, !submitted {
+                    Text("⚠ \(submitMessage)").font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.85)).multilineTextAlignment(.center)
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     /// Why a run isn't verified — the result and MY RUNS say it the same way.

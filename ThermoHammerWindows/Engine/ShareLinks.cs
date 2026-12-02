@@ -35,9 +35,13 @@ public static class ShareLinks
     /// <summary>A capacity as the texts give it: a whole percent.</summary>
     public static string Percent(double v) => Math.Round(v, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
 
-    public static string BenchmarkText(string device, int total, string url, bool mine) => mine
-        ? $"My {device} scored {Points(total)} on the ThermoHammer benchmark. Can your {Device} beat it? {url}"
+    /// <summary><paramref name="rank"/>: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS).</summary>
+    public static string BenchmarkText(string device, int total, string url, bool mine, int? rank = null) => mine
+        ? $"My {device} scored {Points(total)} on the ThermoHammer benchmark{RankText(rank)}. Can your {Device} beat it? {url}"
         : $"{device} scored {Points(total)} on ThermoHammer. Can your {Device} beat it? {url}";
+
+    /// <summary>" — #7 on the leaderboard", or nothing without a rank.</summary>
+    public static string RankText(int? rank) => rank is > 0 ? $" — #{Inv(rank.Value)} on the leaderboard" : "";
 
     public static string StressText(string device, double capacity, int minutes, string url, bool mine) => mine
         ? $"My {device} kept {Percent(capacity)}% of its speed through a {Inv(minutes)}-minute ThermoHammer stress test. Can your {Device} do better? {url}"

@@ -201,6 +201,11 @@ public static class AppTelemetry
     public static void LogResultUploaded(string kind, bool success) =>
         Enqueue("result_uploaded", new() { ["kind"] = Clip(kind), ["success"] = success ? 1 : 0 });
 
+    /// <summary>The share menu opened for one of this PC's runs: <paramref name="kind"/> benchmark, stress or certificate;
+    /// <paramref name="onBoard"/> the run is on the leaderboard, so the link is its own page (otherwise the site's front page).</summary>
+    public static void LogResultShared(string kind, bool onBoard) =>
+        Enqueue("result_shared", new() { ["kind"] = Clip(kind), ["on_board"] = onBoard ? 1 : 0 });
+
     public static void FlushOnExit()
     {
 #if !DEBUG

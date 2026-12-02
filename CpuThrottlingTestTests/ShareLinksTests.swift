@@ -25,6 +25,17 @@ final class ShareLinksTests: XCTestCase {
                        "HONOR 600 Pro scored 28,001 on ThermoHammer. Can your phone beat it? U")
     }
 
+    func testBenchmarkTextWithItsRank() {
+        XCTAssertEqual(ShareLinks.benchmarkText(device: "Mac (M5)", total: "98,795", url: "U", mine: true, noun: "Mac", rank: 3),
+                       "My Mac (M5) scored 98,795 on the ThermoHammer benchmark — #3 on the leaderboard. Can your Mac beat it? U")
+        XCTAssertEqual(ShareLinks.benchmarkText(device: "X", total: "1", url: "U", mine: true, noun: "phone", rank: 0),
+                       ShareLinks.benchmarkText(device: "X", total: "1", url: "U", mine: true, noun: "phone"))
+        // a card with a rank but no leaderboard id (not submitted after all) says nothing about a rank
+        let card = BenchmarkCard(device: "X", os: "iOS 26", date: nil, chip: nil, total: 1, sections: [], verified: true,
+                                 serverId: nil, mine: true, rank: 4)
+        XCTAssertFalse(ShareCard.benchmark(card).text.contains("#4"))
+    }
+
     func testStressTexts() {
         XCTAssertEqual(ShareLinks.stressText(device: "iPhone 17 Pro", capacity: 86.6, minutes: 15, url: "U", mine: true, noun: "phone"),
                        "My iPhone 17 Pro kept 87% of its speed through a 15-minute ThermoHammer stress test. Can your phone do better? U")

@@ -163,6 +163,18 @@ enum AppTelemetry {
         ])
         #endif
     }
+
+    /// The share sheet opened for one of this device's runs: `kind` benchmark, stress or certificate; `onBoard` the run is
+    /// on the leaderboard, so the text links to its own page (otherwise to the site's front page).
+    static func logResultShared(kind: String, onBoard: Bool) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("result_shared", parameters: [
+            "kind": clip(kind),
+            "on_board": onBoard ? 1 : 0,
+        ])
+        #endif
+    }
 }
 
 #if !DEBUG

@@ -29,10 +29,14 @@ enum ShareLinks {
 
     /// "My iPhone 17 Pro scored 31,245 on the ThermoHammer benchmark. Can your phone beat it? …" — `total` already
     /// formatted the way the app shows it; `mine` false for a leaderboard run that isn't this device's.
-    static func benchmarkText(device: String, total: String, url: String, mine: Bool, noun: String) -> String {
-        mine ? "My \(device) scored \(total) on the ThermoHammer benchmark. Can your \(noun) beat it? \(url)"
+    /// `rank`: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS).
+    static func benchmarkText(device: String, total: String, url: String, mine: Bool, noun: String, rank: Int? = nil) -> String {
+        mine ? "My \(device) scored \(total) on the ThermoHammer benchmark\(rankText(rank)). Can your \(noun) beat it? \(url)"
              : "\(device) scored \(total) on ThermoHammer. Can your \(noun) beat it? \(url)"
     }
+
+    /// " — #7 on the leaderboard", or nothing without a rank.
+    static func rankText(_ rank: Int?) -> String { rank.map { $0 > 0 ? " — #\($0) on the leaderboard" : "" } ?? "" }
 
     /// "My iPhone 17 Pro kept 87% of its speed through a 5-minute ThermoHammer stress test. …" — capacity rounded.
     static func stressText(device: String, capacity: Double, minutes: Int, url: String, mine: Bool, noun: String) -> String {

@@ -91,6 +91,7 @@ struct CertificateView: View {
             HStack(spacing: 10) {
                 AnchoredButton(action: { anchor in
                     let items: [Any] = [ShareLinks.certificateText(device: request.device, url: url)] + [URL(string: url)].compactMap { $0 }
+                    AppTelemetry.logResultShared(kind: "certificate", onBoard: true)
                     ShareSheet.present(items, from: anchor)
                 }) {
                     Text("SHARE LINK").font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.bg)

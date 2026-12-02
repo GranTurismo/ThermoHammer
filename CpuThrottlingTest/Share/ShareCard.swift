@@ -52,6 +52,7 @@ struct BenchmarkCard {
     let verified: Bool
     let serverId: Int?
     let mine: Bool              // this device's own run (the text says "My …")
+    var rank: Int? = nil        // its place on the leaderboard, when it was just submitted
 
     var url: String { ShareLinks.run(serverId) }
     var subline: String { [os, date.map(ShareLinks.cardDate), chip].compactMap { $0 }.joined(separator: " · ") }
@@ -94,12 +95,16 @@ enum ShareCard {
     var verified: Bool { switch self { case .benchmark(let b): return b.verified; case .stress(let s): return s.verified } }
     var subline: String { switch self { case .benchmark(let b): return b.subline; case .stress(let s): return s.subline } }
     var url: String { switch self { case .benchmark(let b): return b.url; case .stress(let s): return s.url } }
+    var mine: Bool { switch self { case .benchmark(let b): return b.mine; case .stress(let s): return s.mine } }
+    /// For the analytics: "benchmark" or "stress".
+    var kind: String { switch self { case .benchmark: return "benchmark"; case .stress: return "stress" } }
     var settings: String { switch self { case .benchmark(let b): return b.settings; case .stress(let s): return s.settings } }
 
     var text: String {
         switch self {
         case .benchmark(let b):
-            return ShareLinks.benchmarkText(device: b.device, total: b.total.formatted(), url: b.url, mine: b.mine, noun: ShareService.noun)
+            return ShareLinks.benchmarkText(device: b.device, total: b.total.formatted(), url: b.url, mine: b.mine, noun: ShareService.noun,
+                                            rank: b.serverId == nil ? nil : b.rank)
         case .stress(let s):
             return ShareLinks.stressText(device: s.device, capacity: s.capacity, minutes: s.minutes, url: s.url, mine: s.mine, noun: ShareService.noun)
         }
@@ -346,6 +351,7 @@ enum ShareService {
     /// The card image (also kept as Caches/share/thermohammer-….png) and its text, through the share sheet.
     @MainActor static func share(_ card: ShareCard, from anchor: UIView?) {
         guard let png = png(card), let image = UIImage(data: png) else { return }
+        if card.mine { AppTelemetry.logResultShared(kind: card.kind, onBoard: card.url != ShareLinks.run(nil)) }
         try? png.write(to: cacheFile("share", card.fileName()), options: .atomic)
         ShareSheet.present([image, card.text], from: anchor)
     }

@@ -36,6 +36,8 @@ object ShareSheet {
             Toast.makeText(context, "Couldn't make the image: ${e.message}", Toast.LENGTH_SHORT).show()
             return
         }
+        if (card.mine) com.example.thermohammer.telemetry.AppTelemetry.logResultShared(
+            if (card is RunCard.Stress) "stress" else "benchmark", onBoard = card.url != "${com.example.thermohammer.data.ShareLinks.SITE}/")
         send(context, Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)

@@ -30,11 +30,16 @@ public static class ShareSheet
         string path;
         try { (image, path) = ShareCard.Save(run); }
         catch (Exception e) { Sheets.Message("COULDN'T MAKE THE IMAGE", e.Message); return; }
+        if (run.Mine) AppTelemetry.LogResultShared(run.Stress ? "stress" : "benchmark", run.ServerId != null);
         Menu(run.Text, run.Url, image, path);
     }
 
     /// <summary>A link with its text (the health certificate): the menu with SHARE… and COPY LINK.</summary>
-    public static void Link(string text, string url) => Menu(text, url, null, null);
+    public static void Link(string text, string url)
+    {
+        AppTelemetry.LogResultShared("certificate", true);
+        Menu(text, url, null, null);
+    }
 
     /// <summary>Windows' share sheet for the main window; false when it can't be shown (the menu says so).</summary>
     private static async Task<bool> SystemShare(string text, string url, string? imagePath, bool linkOnly)

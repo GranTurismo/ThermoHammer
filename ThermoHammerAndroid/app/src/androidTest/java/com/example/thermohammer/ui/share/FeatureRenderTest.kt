@@ -98,6 +98,21 @@ class FeatureRenderTest {
         capture("lost_speed_comparison.png", 412, 900) { SpeedCheckOverlay(busy = false, health = null) {} }
     }
 
+    /** The benchmark result's top: the rank block before the submit, and with the rank after it (2.2.5). */
+    private fun result(name: String, onBoard: Boolean, rank: Int?, online: Boolean = true) {
+        val r = com.example.thermohammer.engine.BenchmarkResult(emptyList(), 21_004, "Adreno 830", 0)
+        capture(name, 412, 520) {
+            com.example.thermohammer.ui.overlays.BenchmarkResultOverlay(
+                result = r, deviceName = "Samsung Galaxy S25 FE", history = emptyList(), recordId = null, osVersion = "16",
+                isNetworkConnected = online, isSubmitting = false, onBoard = onBoard, rank = rank, submitError = null,
+                onSubmit = {}, onCopyReport = {}, onDismiss = {}, onShare = {})
+        }
+    }
+
+    @Test fun resultRankButton() = result("result_rank_button.png", onBoard = false, rank = null)
+    @Test fun resultRanked() = result("result_ranked.png", onBoard = true, rank = 7)
+    @Test fun resultOffline() = result("result_offline.png", onBoard = false, rank = null, online = false)
+
     private fun capture(name: String, w: Int, h: Int, content: @androidx.compose.runtime.Composable () -> Unit) {
         rule.setContent {
             ThermoHammerTheme { Box(Modifier.size(w.dp, h.dp).background(Forge.bg)) { content() } }

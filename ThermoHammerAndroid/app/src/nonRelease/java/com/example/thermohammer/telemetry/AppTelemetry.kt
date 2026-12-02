@@ -14,4 +14,5 @@ object AppTelemetry {
     fun logBenchmarkStarted(partial: Boolean) {}
     fun logBenchmarkFinished(status: String, totalScore: Int, verified: Boolean, durationSec: Int) {}
     fun logResultUploaded(kind: String, success: Boolean) {}
+    fun logResultShared(kind: String, onBoard: Boolean) {}
 }

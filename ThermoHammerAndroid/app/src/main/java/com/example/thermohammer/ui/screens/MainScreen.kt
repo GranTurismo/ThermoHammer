@@ -191,6 +191,7 @@ private fun DiagnosticsScreenWrapper(
     var benchSubmitting by remember { mutableStateOf(false) }
     var benchSubmitMsg by remember { mutableStateOf<String?>(null) }
     var benchSubmitErr by remember { mutableStateOf<String?>(null) }
+    var benchRank by remember { mutableStateOf<Pair<String, Int>?>(null) }      // record id → its rank, submitted this session
     var benchRecordId by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
@@ -220,6 +221,7 @@ private fun DiagnosticsScreenWrapper(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { benchStore.markSubmitted(record.id, res.id) }
                 benchRecords = benchStore.current()
                 benchSubmitMsg = "SUBMITTED · RANK #${res.rank}"
+                benchRank = record.id to res.rank
                 if (!showBenchResult) Toast.makeText(context, "Benchmark submitted — rank #${res.rank}", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 benchSubmitErr = e.message ?: "Submission failed"
@@ -241,7 +243,8 @@ private fun DiagnosticsScreenWrapper(
     fun benchCard(result: com.example.thermohammer.engine.BenchmarkResult): RunCard.Benchmark {
         val rec = benchRecordOnScreen()
         return RunCard.ownBenchmark(result, MyDeviceName.get(context), engine.getAndroidVersion(),
-            engine.getSocModel().ifBlank { null }, rec?.timestamp ?: System.currentTimeMillis(), rec?.serverId)
+            engine.getSocModel().ifBlank { null }, rec?.timestamp ?: System.currentTimeMillis(), rec?.serverId,
+            rank = benchRank?.takeIf { it.first == rec?.id }?.second)
     }
     fun stressCard(): RunCard.Stress? {
         val card = state.scorecard ?: return null
@@ -866,7 +869,9 @@ private fun DiagnosticsScreenWrapper(
                     osVersion = engine.getAndroidVersion(),
                     isNetworkConnected = isNetworkConnected,
                     isSubmitting = benchSubmitting,
-                    submitMessage = benchSubmitMsg,
+                    // submitted from here (this session), its certificate or MY RUNS
+                    onBoard = benchRecordOnScreen()?.submitted == true || benchSubmitMsg != null,
+                    rank = benchRank?.takeIf { it.first == benchRecordId }?.second,
                     submitError = benchSubmitErr,
                     onSubmit = {
                         // the run on screen is what gets sent, even if its saved copy can't be read back — never a silent no-op
@@ -974,7 +979,10 @@ private fun DiagnosticsScreenWrapper(
                         submitBenchmark(rec ?: BenchmarkRecord.of(result, benchRecordId ?: java.util.UUID.randomUUID().toString(),
                             System.currentTimeMillis()))
                     },
-                    onShareLink = { url -> ShareSheet.shareText(context, com.example.thermohammer.data.ShareLinks.certificateText(device, url)) },
+                    onShareLink = { url ->
+                        com.example.thermohammer.telemetry.AppTelemetry.logResultShared("certificate", onBoard = true)
+                        ShareSheet.shareText(context, com.example.thermohammer.data.ShareLinks.certificateText(device, url))
+                    },
                     onDismiss = { showCertificate = false }
                 )
             }

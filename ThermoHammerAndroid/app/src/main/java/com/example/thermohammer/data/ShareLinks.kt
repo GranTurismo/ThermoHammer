@@ -28,9 +28,14 @@ object ShareLinks {
     /** Thousands separators as the app shows them everywhere ("%,d"). */
     fun points(total: Int, locale: Locale = Locale.getDefault()): String = String.format(locale, "%,d", total)
 
-    fun benchmarkText(device: String, total: Int, url: String, mine: Boolean, locale: Locale = Locale.getDefault()): String =
-        if (mine) "My $device scored ${points(total, locale)} on the ThermoHammer benchmark. Can your phone beat it? $url"
+    /** [rank]: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS). */
+    fun benchmarkText(device: String, total: Int, url: String, mine: Boolean, locale: Locale = Locale.getDefault(),
+                      rank: Int? = null): String =
+        if (mine) "My $device scored ${points(total, locale)} on the ThermoHammer benchmark${rankText(rank)}. Can your phone beat it? $url"
         else "$device scored ${points(total, locale)} on ThermoHammer. Can your phone beat it? $url"
+
+    /** " — #7 on the leaderboard", or nothing without a rank. */
+    fun rankText(rank: Int?): String = if (rank != null && rank > 0) " — #$rank on the leaderboard" else ""
 
     fun stressText(device: String, capacity: Double, minutes: Int, url: String, mine: Boolean): String {
         val kept = "$device kept ${capacity.roundToInt()}% of its speed through a $minutes-minute ThermoHammer stress test."
