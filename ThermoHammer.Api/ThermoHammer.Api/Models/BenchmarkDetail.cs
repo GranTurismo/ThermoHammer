@@ -21,6 +21,12 @@ public class BenchmarkDetailDto
     public string? AppVersion { get; set; }
     public int TotalScore { get; set; }
     public List<DetailSection> Sections { get; set; } = new();
+    /// <summary>The best true lines about this run on today's board, best first (empty for a run that isn't on it).</summary>
+    public List<Highlight> Highlights { get; set; } = new();
+    /// <summary>The challenge this run answered: the duel against that run, told to this run's owner. Null if none.</summary>
+    public DuelDto? Challenge { get; set; }
+    /// <summary>Runs that took this run's challenge, newest first.</summary>
+    public List<ChallengeAnswer> Answers { get; set; } = new();
 }
 
 public class DetailSection

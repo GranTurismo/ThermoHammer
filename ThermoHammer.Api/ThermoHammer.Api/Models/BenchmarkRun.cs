@@ -141,6 +141,8 @@ public class BenchmarkRun
     public int LlmScore { get; set; }
     public int TotalScore { get; set; }
     public int ValidityFlags { get; set; }   // ValidityFlag bits from the app; 0 = clean run
+    /// <summary>The run whose challenge this one answered ("Can your phone beat it?" opened in the app), or null.</summary>
+    public int? ChallengeOf { get; set; }
 }
 
 public class BenchmarkRequest
@@ -239,6 +241,9 @@ public class BenchmarkRequest
     public string? LlmNpu { get; set; }
     public int ValidityFlags { get; set; }
     public string? AppVersion { get; set; }
+    /// <summary>The leaderboard run whose challenge this run answers, or null. Not signed (like AppVersion): it says
+    /// nothing about the measurements, and an unknown or unverified run is ignored.</summary>
+    public int? ChallengeOf { get; set; }
 }
 
 public class BenchmarkDto

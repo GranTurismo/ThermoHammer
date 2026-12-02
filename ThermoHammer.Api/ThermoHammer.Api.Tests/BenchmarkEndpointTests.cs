@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -84,5 +85,58 @@ public class BenchmarkEndpointTests : IClassFixture<WebApplicationFactory<Progra
         var response = await _factory.CreateClient().PostAsJsonAsync("/benchmark", old);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Update ThermoHammer", await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+    }
+
+    [Fact]
+    public async Task ARunAnswersAChallengeAndBothSidesSeeTheDuel()
+    {
+        var client = _factory.CreateClient();
+        var first = await Json(await Send(client, Mac()));
+        int challenge = first.GetProperty("id").GetInt32();
+        // the first run on the board: the fastest device there is, at least
+        Assert.True(first.GetProperty("highlights").GetArrayLength() > 0);
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("duel").ValueKind);
+
+        // an M4 opens the M5's challenge and answers it
+        var answer = await Json(await Send(client, Mac(r => { r.DeviceModel = "Mac (M4)"; r.Test1Fps *= 0.5; r.Test1LowFps *= 0.5; r.Test2Fps *= 0.5; r.Test2LowFps *= 0.5; r.ChallengeOf = challenge; })));
+        int answerId = answer.GetProperty("id").GetInt32();
+        var duel = answer.GetProperty("duel");
+        Assert.Equal(challenge, duel.GetProperty("opponent").GetProperty("id").GetInt32());
+        Assert.False(duel.GetProperty("won").GetBoolean());
+        Assert.Contains("Mac (M5)", duel.GetProperty("headline").GetString());
+        Assert.Equal(5, duel.GetProperty("sections").GetArrayLength());
+        var line = answer.GetProperty("highlights")[0];
+        Assert.False(string.IsNullOrEmpty(line.GetProperty("text").GetString()));
+        Assert.False(string.IsNullOrEmpty(line.GetProperty("inline").GetString()));
+
+        // the challenger's run lists the answer; the answer's page shows its duel
+        var page = await Json(await client.GetAsync($"/benchmark/{challenge}"));
+        Assert.Equal(answerId, page.GetProperty("answers")[0].GetProperty("answer").GetProperty("id").GetInt32());
+        Assert.True(page.GetProperty("answers")[0].GetProperty("challengerWon").GetBoolean());
+        var answerPage = await Json(await client.GetAsync($"/benchmark/{answerId}"));
+        Assert.Equal(challenge, answerPage.GetProperty("challenge").GetProperty("opponent").GetProperty("id").GetInt32());
+
+        // and the challenger's app finds it by its own run ids
+        var answers = await Json(await client.GetAsync($"/challenge/answers?ids={challenge},12345,x"));
+        Assert.Equal(1, answers.GetArrayLength());
+        Assert.StartsWith("The Mac (M4) took your challenge", answers[0].GetProperty("text").GetString());
+        Assert.Equal(0, (await Json(await client.GetAsync("/challenge/answers?ids="))).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task AChallengeOfAnUnknownRunIsIgnored()
+    {
+        var client = _factory.CreateClient();
+        var sent = await Json(await Send(client, Mac(r => r.ChallengeOf = 98765)));
+        Assert.Equal(JsonValueKind.Null, sent.GetProperty("duel").ValueKind);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ThermoDbContext>();
+        Assert.Null((await db.BenchmarkRuns.SingleAsync()).ChallengeOf);
     }
 }

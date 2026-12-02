@@ -36,5 +36,6 @@ public class ThermoDbContext(DbContextOptions<ThermoDbContext> options) : DbCont
                      nameof(BenchmarkRun.GpuName), nameof(BenchmarkRun.AppVersion) })
             bench.Property(p).HasMaxLength(BenchmarkRun.MaxText);
         bench.HasIndex(o => new { o.BenchmarkVersion, o.TotalScore });
+        bench.HasIndex(o => o.ChallengeOf);
     }
 }

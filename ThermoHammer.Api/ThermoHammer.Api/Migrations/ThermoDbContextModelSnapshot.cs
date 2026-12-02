@@ -106,6 +106,9 @@ namespace ThermoHammer.Api.Migrations
                     b.Property<int>("BenchmarkVersion")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ChallengeOf")
+                        .HasColumnType("int");
+
                     b.Property<double>("CpuCrypto")
                         .HasColumnType("float");
 
@@ -387,6 +390,8 @@ namespace ThermoHammer.Api.Migrations
                         .HasColumnType("float");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ChallengeOf");
 
                     b.HasIndex("SessionId");
 

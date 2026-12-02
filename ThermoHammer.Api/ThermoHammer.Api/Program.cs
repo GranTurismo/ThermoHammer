@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddScoped<ThermoEncryptor>();
+builder.Services.AddSingleton<BoardRuns>();
 builder.Services.AddHttpClient<DeviceModelResolver>();
 // The database login is never stored in the repo or the (public) image.
 // Production: the deploy workflow writes the ConnectionStrings__DefaultConnection environment

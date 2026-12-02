@@ -75,7 +75,7 @@ public static class ThermoEndpointsMapper
 
         // ── GPU benchmark ───────────────────────────────────────────────────
 
-        app.MapPost("/benchmark", async (BenchmarkRequest request, ThermoDbContext db, ThermoEncryptor encryptor, DeviceModelResolver modelResolver) =>
+        app.MapPost("/benchmark", async (BenchmarkRequest request, ThermoDbContext db, ThermoEncryptor encryptor, DeviceModelResolver modelResolver, BoardRuns board) =>
         {
             // an older app signs its own version's field list, which never matches this version's hash: tell it to update
             // before the hash check, or it would only see "Invalid data"
@@ -100,16 +100,27 @@ public static class ThermoEndpointsMapper
             if (sameModel.Any(r => BenchmarkScoring.SameRun(r, run)))
                 return Results.Conflict("This run is already on the leaderboard");
 
+            // the challenge it answers: a verified run on today's board, or none
+            if (request.ChallengeOf is > 0 and var challenged)
+                run.ChallengeOf = await db.BenchmarkRuns.AsNoTracking()
+                    .Where(r => r.Id == challenged && r.ValidityFlags == 0 && r.BenchmarkVersion == BenchmarkScoring.CurrentVersion)
+                    .Select(r => (int?)r.Id).FirstOrDefaultAsync();
+
             session.State = SessionState.Closed;
             await db.BenchmarkRuns.AddAsync(run);
             await db.SaveChangesAsync();
+            board.Invalidate();
 
             // rank among phones: devices whose best verified run beats this one, plus one
             int better = await db.BenchmarkRuns
                 .Where(r => r.BenchmarkVersion == run.BenchmarkVersion && r.ValidityFlags == 0
                          && r.TotalScore > run.TotalScore && r.DeviceModel != run.DeviceModel)
                 .Select(r => r.DeviceModel).Distinct().CountAsync();
-            return Results.Ok(new { id = run.Id, score = run.TotalScore, rank = better + 1 });
+            // what's worth telling about it, and the duel when it answered a challenge (apps from before 2.3 ignore both)
+            var runs = await board.CurrentAsync(db);
+            var highlights = Highlights.For(run, runs, DateTime.UtcNow);
+            var duel = run.ChallengeOf is int c && runs.FirstOrDefault(r => r.Id == c) is { } theirs ? Duel.Of(run, theirs) : null;
+            return Results.Ok(new { id = run.Id, score = run.TotalScore, rank = better + 1, highlights, duel });
         });
 
         // verified runs only (BenchmarkScoring.IsVerified): no charger, battery saver, warm start or busy phone
@@ -122,10 +133,37 @@ public static class ThermoEndpointsMapper
         });
 
         // one run opened from the leaderboard: every section's numbers as text (verified runs only, like the board)
-        app.MapGet("/benchmark/{id:int}", async (int id, ThermoDbContext db) =>
+        app.MapGet("/benchmark/{id:int}", async (int id, ThermoDbContext db, BoardRuns board) =>
         {
             var run = await db.BenchmarkRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.ValidityFlags == 0);
-            return run is null ? Results.NotFound() : Results.Ok(BenchmarkDetail.From(run));
+            if (run is null) return Results.NotFound();
+            var dto = BenchmarkDetail.From(run);
+            if (run.BenchmarkVersion == BenchmarkScoring.CurrentVersion)
+            {
+                // today's highlights, the challenge it answered, and who took its own challenge
+                var runs = await board.CurrentAsync(db);
+                dto.Highlights = Highlights.For(run, runs, DateTime.UtcNow);
+                if (run.ChallengeOf is int c && runs.FirstOrDefault(r => r.Id == c) is { } theirs)
+                    dto.Challenge = Duel.Of(run, theirs);
+                dto.Answers = runs.Where(r => r.ChallengeOf == run.Id).OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+                    .Take(Duel.MaxAnswers).Select(a => Duel.Answer(a, run)).ToList();
+            }
+            return Results.Ok(dto);
+        });
+
+        // the challenges set by these runs (the app's own run ids) that someone took, newest first
+        app.MapGet("/challenge/answers", async (string? ids, ThermoDbContext db, BoardRuns board) =>
+        {
+            var wanted = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(t => int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0)
+                .Where(v => v > 0).Distinct().Take(200).ToHashSet();
+            if (wanted.Count == 0) return Results.Ok(new List<ChallengeAnswer>());
+            var runs = await board.CurrentAsync(db);
+            var byId = runs.ToDictionary(r => r.Id);
+            var answers = runs.Where(r => r.ChallengeOf is int c && wanted.Contains(c) && byId.ContainsKey(c))
+                .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).Take(Duel.MaxAnswers)
+                .Select(a => Duel.Answer(a, byId[a.ChallengeOf!.Value])).ToList();
+            return Results.Ok(answers);
         });
 
         // Phone Health: how a model does — its verified runs, matched by the name submissions are stored under
