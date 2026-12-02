@@ -54,6 +54,32 @@ public class ShareLinksTests
     }
 
     [Fact]
+    public void A_highlight_is_said_instead_of_the_rank()
+    {
+        Assert.Equal("My Xiaomi 17T Pro scored 32,366 on the ThermoHammer benchmark — the 3rd fastest Android phone tested. Can your PC beat it? U",
+            ShareLinks.BenchmarkText("Xiaomi 17T Pro", 32366, "U", mine: true, rank: 6, highlight: "the 3rd fastest Android phone tested"));
+        // no highlight: today's text, with the rank or without
+        Assert.Equal(ShareLinks.BenchmarkText("X", 1, "U", true, rank: 6), ShareLinks.BenchmarkText("X", 1, "U", true, rank: 6, highlight: null));
+        Assert.Equal("My X scored 1 on the ThermoHammer benchmark — #6 on the leaderboard. Can your PC beat it? U",
+            ShareLinks.BenchmarkText("X", 1, "U", true, rank: 6, highlight: " "));
+        Assert.Equal(ShareLinks.BenchmarkText("X", 1, "U", true), ShareLinks.BenchmarkText("X", 1, "U", true, highlight: null));
+        // a board run's text is the same whatever its highlights
+        Assert.Equal(ShareLinks.BenchmarkText("X", 1, "U", false), ShareLinks.BenchmarkText("X", 1, "U", false, rank: 3, highlight: "the fastest PC tested"));
+    }
+
+    [Fact]
+    public void Sending_a_duel_back()
+    {
+        string url = ShareLinks.Run(2040);
+        Assert.Equal("My Surface Laptop 7 beat the Mac (M5) on ThermoHammer: 82,500 to 82,380. Can your PC beat it? " + url,
+            ShareLinks.DuelText("Surface Laptop 7", "Mac (M5)", 82500, 82380, won: true, url));
+        Assert.Equal("My Surface Laptop 7 took on the Mac (M5) on ThermoHammer: 64,732 to 82,380. Can your PC beat us both? " + url,
+            ShareLinks.DuelText("Surface Laptop 7", "Mac (M5)", 64732, 82380, won: false, url));
+        Assert.Equal("My Surface Laptop 7 tied with the Mac (M5) on ThermoHammer: 31,245 to 31,000. Can your PC beat us both? " + url,
+            ShareLinks.DuelText("Surface Laptop 7", "Mac (M5)", 31245, 31000, won: null, url));
+    }
+
+    [Fact]
     public void Numbers_use_the_apps_separators_whatever_the_region()
     {
         var keep = CultureInfo.CurrentCulture;

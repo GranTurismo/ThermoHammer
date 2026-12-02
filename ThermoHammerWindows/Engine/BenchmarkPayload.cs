@@ -3,11 +3,15 @@ using System.Globalization;
 namespace ThermoHammer.Engine;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BENCHMARK PAYLOAD — what POST /benchmark takes and the canonical string its
-// hash signs: field for field Android's BenchmarkPayload and the server's
-// BenchmarkScoring.Canonical. No Windows calls here, so the unit tests compile
-// it as it is and pin the string (BenchmarkScoreTests).
+// BENCHMARK PAYLOAD — what POST /benchmark takes (and answers) and the canonical
+// string its hash signs: field for field Android's BenchmarkPayload and the
+// server's BenchmarkScoring.Canonical. No Windows calls here, so the unit tests
+// compile it as it is and pin the string (BenchmarkScoreTests).
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// <summary>POST /benchmark's answer: the run's id on the board, its score and rank. [Highlights] (0–3, best first) and [Duel] (when the
+/// run answered a challenge) came with the server of 2.3; an older server leaves them out.</summary>
+public sealed record BenchmarkSubmitResponse(int Id, int Score, int Rank, List<Highlight>? Highlights = null, ChallengeDuel? Duel = null);
 
 /// <summary>The request body of POST /benchmark — the field names the server (and the phone apps) use.</summary>
 public sealed class BenchmarkPayload
@@ -54,6 +58,9 @@ public sealed class BenchmarkPayload
     public string? LlmNpu;
     public int ValidityFlags;
     public string? AppVersion;
+    /// <summary>The board run whose challenge this run answers; null (left out of the body) when none is waiting. Like
+    /// <see cref="AppVersion"/> it isn't signed: the server ignores an id it can't match to a verified run.</summary>
+    public int? ChallengeOf;
 
     /// <summary>Exactly what the server re-derives and verifies (BenchmarkScoring.Canonical).</summary>
     public string Canonical()

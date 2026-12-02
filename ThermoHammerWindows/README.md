@@ -60,3 +60,5 @@ codecs: those parts need a real PC.
 
 With a window: `--autoBenchmark [--only gpu,ux,...] [--stay]`, `--autoStress`, `--screenshot <png> --after 8,40,75 [--tab leaderboard]`
 (`--screenshot` renders the WPF tree, so WebView2 and other native surfaces come out black: for those, capture the desktop).
+`ThermoHammer.exe thermohammer://challenge/<run id>` is what Windows runs for a challenge link (the packaged app registers the scheme):
+with the app already open, the link goes to that window (`SingleInstance.cs`) and the second process quits.

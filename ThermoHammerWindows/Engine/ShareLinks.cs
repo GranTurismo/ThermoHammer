@@ -35,13 +35,23 @@ public static class ShareLinks
     /// <summary>A capacity as the texts give it: a whole percent.</summary>
     public static string Percent(double v) => Math.Round(v, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
 
-    /// <summary><paramref name="rank"/>: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS).</summary>
-    public static string BenchmarkText(string device, int total, string url, bool mine, int? rank = null) => mine
-        ? $"My {device} scored {Points(total)} on the ThermoHammer benchmark{RankText(rank)}. Can your {Device} beat it? {url}"
+    /// <summary><paramref name="rank"/>: the run's place on the leaderboard when it was just submitted (the share right after SEE WHERE IT RANKS);
+    /// <paramref name="highlight"/>: the submit's first highlight as the server words it inside a sentence — said instead of the rank.</summary>
+    public static string BenchmarkText(string device, int total, string url, bool mine, int? rank = null, string? highlight = null) => mine
+        ? $"My {device} scored {Points(total)} on the ThermoHammer benchmark{(string.IsNullOrWhiteSpace(highlight) ? RankText(rank) : " — " + highlight)}. Can your {Device} beat it? {url}"
         : $"{device} scored {Points(total)} on ThermoHammer. Can your {Device} beat it? {url}";
 
     /// <summary>" — #7 on the leaderboard", or nothing without a rank.</summary>
     public static string RankText(int? rank) => rank is > 0 ? $" — #{Inv(rank.Value)} on the leaderboard" : "";
+
+    /// <summary>SEND IT BACK after a duel: this PC's run against the run it answered. [won]: true this PC won, false it lost, null a tie;
+    /// [url] is this run's page (the challenge's landing page for whoever opens it next).</summary>
+    public static string DuelText(string device, string opponent, int mine, int theirs, bool? won, string url) => won switch
+    {
+        true => $"My {device} beat the {opponent} on ThermoHammer: {Points(mine)} to {Points(theirs)}. Can your {Device} beat it? {url}",
+        false => $"My {device} took on the {opponent} on ThermoHammer: {Points(mine)} to {Points(theirs)}. Can your {Device} beat us both? {url}",
+        null => $"My {device} tied with the {opponent} on ThermoHammer: {Points(mine)} to {Points(theirs)}. Can your {Device} beat us both? {url}",
+    };
 
     public static string StressText(string device, double capacity, int minutes, string url, bool mine) => mine
         ? $"My {device} kept {Percent(capacity)}% of its speed through a {Inv(minutes)}-minute ThermoHammer stress test. Can your {Device} do better? {url}"

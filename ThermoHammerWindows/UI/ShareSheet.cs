@@ -23,15 +23,16 @@ public static class ShareSheet
     private static DataTransferManager? manager;
     private static Pending? pending;
 
-    /// <summary>The run's share card and text (the link in it): the menu with SHARE…, SAVE IMAGE…, COPY IMAGE, COPY LINK.</summary>
-    public static void Run(ShowcaseRun run)
+    /// <summary>The run's share card and text (the link in it): the menu with SHARE…, SAVE IMAGE…, COPY IMAGE, COPY LINK. [text]: other words
+    /// for the same card and link (SEND IT BACK after a duel).</summary>
+    public static void Run(ShowcaseRun run, string? text = null)
     {
         BitmapSource image;
         string path;
         try { (image, path) = ShareCard.Save(run); }
         catch (Exception e) { Sheets.Message("COULDN'T MAKE THE IMAGE", e.Message); return; }
         if (run.Mine) AppTelemetry.LogResultShared(run.Stress ? "stress" : "benchmark", run.ServerId != null);
-        Menu(run.Text, run.Url, image, path);
+        Menu(text ?? run.Text, run.Url, image, path);
     }
 
     /// <summary>A link with its text (the health certificate): the menu with SHARE… and COPY LINK.</summary>

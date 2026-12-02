@@ -45,6 +45,16 @@ public static class Settings
     public static List<string> Strings(string key) =>
         values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(e => e.GetString() ?? "").ToList() : [];
 
+    /// <summary>A value saved with <see cref="Set"/> as an object or a list; null when there's none or it no longer reads.</summary>
+    public static T? Get<T>(string key) where T : class
+    {
+        lock (values)
+        {
+            if (!values.TryGetValue(key, out var v) || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+            try { return v.Deserialize<T>(Api.Json); } catch (Exception) { return null; }
+        }
+    }
+
     public static void Set(string key, object? value)
     {
         lock (values)

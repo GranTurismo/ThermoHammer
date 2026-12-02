@@ -3,8 +3,9 @@
      and architecture from the build). A classic desktop app packaged for the Store: it runs full trust, like the installer's. -->
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap rescap">
+         IgnorableNamespaces="uap uap3 rescap">
 
   <Identity Name="@IDENTITY_NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="@ARCH@" />
 
@@ -34,6 +35,13 @@
                           Square44x44Logo="Images\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Images\Wide310x150Logo.png" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- challenge links (thermohammer://challenge/123, from the website's run pages): Windows starts the app with the link as
+             its argument (uap3's Parameters, for full-trust apps; uap:Protocol has none), and the app hands it to a window already open -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="thermohammer" Parameters="&quot;%1&quot;" />
+        </uap3:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

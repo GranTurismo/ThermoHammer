@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly ThermalXRay xray = new();
     private readonly Flex liveChips = Ui.VStack(6);
     private readonly ContentControl updateCard = new(), benchUpdateCard = new(), benchInfo = new();
+    private readonly ContentControl challengeCard = new() { Visibility = Visibility.Collapsed }, answerCard = new() { Visibility = Visibility.Collapsed };
 
     // chrome
     private readonly TextBlock onlineText = Ui.Text("", 8, Forge.Ink1, Forge.W.Bold);
@@ -76,9 +77,12 @@ public partial class MainWindow : Window
         engine.RunEnded += HandleRunEnd;
         bench.Changed += RefreshBench;
         NetworkMonitor.Shared.Changed += Refresh;
+        // challenges: the card follows the waiting challenge; back online, look up its run and ask who took this PC's challenges
+        ChallengeStore.Shared.Changed += RefreshChallengeCards;
+        NetworkMonitor.Shared.Changed += RefreshChallenges;
         // Windows is signing out or shutting down: the close question must not hold that up
         Application.Current.SessionEnding += (_, _) => sessionEnding = true;
-        Activated += (_, _) => { bench.WindowActive(true); engine.WindowActive(true); };
+        Activated += (_, _) => { bench.WindowActive(true); engine.WindowActive(true); if (tab == 0) RefreshChallenges(); };
         Deactivated += (_, _) => { bench.WindowActive(false); engine.WindowActive(false); };
         SourceInitialized += (_, _) => { DarkTitleBar(); Forge.PixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip; };
         DpiChanged += (_, e) => { Forge.PixelsPerDip = e.NewDpi.PixelsPerDip; InvalidateVisualTree(Root); };
@@ -95,6 +99,8 @@ public partial class MainWindow : Window
         if (!Settings.Bool("welcome.seen") && !App.AutoBenchmark && !App.AutoStress || App.Arg("--welcome") != null) ShowWelcome();
         Loaded += (_, _) =>
         {
+            RefreshChallengeCards();
+            RefreshChallenges();
             if (App.AutoBenchmark)
             {
                 runBenchmark = true;
@@ -270,10 +276,12 @@ public partial class MainWindow : Window
         {
             diagnostics ??= Diagnostics();
             content.Content = diagnostics;
+            RefreshChallenges();
         }
         else
         {
-            leaderboard ??= new LeaderboardTab();
+            // TAKE THE CHALLENGE on a run's details comes back here, where the challenge card is
+            leaderboard ??= new LeaderboardTab(() => ShowTab(0));
             content.Content = leaderboard;
             leaderboard.Appeared();
         }
@@ -290,9 +298,10 @@ public partial class MainWindow : Window
         var columns = Ui.HStack(16, left, right);
         columns.Stretch = false;
         foreach (FrameworkElement c in columns.Children) c.VerticalAlignment = VerticalAlignment.Top;
-        // the phones' home screen: runs waiting to be submitted, the update comparison, and (benchmark picked) what the benchmark is
-        // made of with your best and last score; a banner that has nothing to say hides itself
-        var page = Ui.VStack(16, new PendingRunsBanner(() => ShowTab(1)), updateCard, benchUpdateCard, SpeedCheckCard(), benchInfo, rail, columns).Pad(20);
+        // the phones' home screen: runs waiting to be submitted, a challenge to take and answers to this PC's, the update comparison,
+        // and (benchmark picked) what the benchmark is made of with your best and last score; a banner that has nothing to say hides itself
+        var page = Ui.VStack(16, new PendingRunsBanner(() => ShowTab(1)), challengeCard, answerCard, updateCard, benchUpdateCard, SpeedCheckCard(),
+            benchInfo, rail, columns).Pad(20);
         page.MaxWidth = 1080;
         return Ui.Scroll(page);
     }
@@ -433,6 +442,51 @@ public partial class MainWindow : Window
                 OpenPreflight();
             },
             () => { RunHistoryStore.Shared.Dismiss(insight); RefreshUpdateCard(); });
+    }
+
+    // ── challenges ──
+
+    /// <summary>A challenge link (or one handed over by a second start): the challenge card on the home screen, the window in front.</summary>
+    public void ReceiveChallenge(int runId, bool toFront)
+    {
+        ChallengeStore.Shared.Receive(runId, "link");
+        if (!engine.IsRunning && !bench.IsRunning) ShowTab(0);
+        if (toFront) BringToFront();
+    }
+
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    /// <summary>Restores the window (maximized again if it was) and brings it to the front; the second start allowed that before it quit.</summary>
+    private void BringToFront()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (WindowState == WindowState.Minimized) ShowWindow(hwnd, 9 /* SW_RESTORE */);
+        Activate();
+        SetForegroundWindow(hwnd);
+    }
+
+    /// <summary>The home screen is back (or the PC online again): looks up a waiting challenge's run if it isn't known yet, and asks who took
+    /// this PC's challenges (ChallengeStore keeps that to once every 10 minutes) — never while a test runs.</summary>
+    private void RefreshChallenges()
+    {
+        if (engine.IsRunning || bench.IsRunning) return;
+        _ = ChallengeStore.Shared.FetchOpponent();
+        _ = ChallengeStore.Shared.PollAnswers();
+    }
+
+    private void RefreshChallengeCards()
+    {
+        var store = ChallengeStore.Shared;
+        challengeCard.Content = store.Pending is { } p ? new ChallengeCard(p,
+            onTake: () => { runBenchmark = true; BuildRunControls(); OpenPreflight(); },
+            onNotNow: store.Dismiss) : null;
+        var unseen = store.Unseen;
+        answerCard.Content = unseen.Count > 0 ? new ChallengeAnswerCard(unseen[0], unseen.Count, () => store.MarkSeen(unseen[0])) : null;
+        // an empty slot takes no room in the page's column (no gap above the next card)
+        challengeCard.Visibility = challengeCard.Content == null ? Visibility.Collapsed : Visibility.Visible;
+        answerCard.Visibility = answerCard.Content == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // ── run controls ──

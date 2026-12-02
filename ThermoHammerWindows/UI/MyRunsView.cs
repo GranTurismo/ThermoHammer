@@ -249,7 +249,7 @@ public sealed class MyRunsView : Grid, IDisposable
         {
             var res = await BenchmarkUpload.Submit(r);
             BenchmarkHistoryStore.Shared.MarkSubmitted(r.Id, res.Id);
-            note = (r.Id, $"Submitted · rank #{res.Rank}");
+            note = (r.Id, Challenges.WithDuel($"Submitted · rank #{res.Rank}", res.Duel));   // the duel, when it answered a challenge
             changed?.Invoke();
         }
         catch (Exception e) { note = (r.Id, $"Submit failed: {e.Message}"); }

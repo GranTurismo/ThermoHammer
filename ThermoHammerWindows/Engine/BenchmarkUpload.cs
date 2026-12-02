@@ -19,8 +19,6 @@ public sealed partial record BenchmarkRecord
     public static BenchmarkRecord From(BenchmarkResult r) => From(r, DeviceInfo.OsVersion, DeviceInfo.OsBuild, DeviceInfo.Model);
 }
 
-public sealed record BenchmarkSubmitResponse(int Id, int Score, int Rank);
-
 /// <summary>One machine's best benchmark run, as GET /benchmark/leaderboard returns it.</summary>
 public sealed record BenchmarkDto(int Id, string DeviceManufacturer, string DeviceModel, string? SocModel, string? GpuName, int Os,
     string OsVersion, int Score, int UxScore, int CpuScore, int AiScore, int MemScore, int TotalScore, double Test3Fps,
@@ -30,10 +28,20 @@ public sealed record BenchmarkDto(int Id, string DeviceManufacturer, string Devi
     public string Name => DeviceInfo.DisplayName(DeviceManufacturer, DeviceModel);
 }
 
-/// <summary>GET /benchmark/{id}: one run's numbers section by section, already written as text by the server — a new measurement needs no app update.</summary>
+/// <summary>GET /benchmark/{id}: one run's numbers section by section, already written as text by the server — a new measurement needs no app update.
+/// Since the server of 2.3 also what's worth telling about it ([Highlights]), the challenge it answered ([Challenge]) and who took its own
+/// ([Answers]); an older server leaves them out.</summary>
 public sealed record BenchmarkDetail(int Id, DateTime CreatedAt, int BenchmarkVersion, string DeviceManufacturer, string DeviceModel,
-    string? SocModel, string? GpuName, int Os, string OsVersion, string? OsBuild, string? AppVersion, int TotalScore, List<BenchmarkDetail.Section> Sections)
+    string? SocModel, string? GpuName, int Os, string OsVersion, string? OsBuild, string? AppVersion, int TotalScore, List<BenchmarkDetail.Section> Sections,
+    List<Highlight>? Highlights = null, ChallengeDuel? Challenge = null, List<ChallengeAnswer>? Answers = null)
 {
+    /// <summary>The run as a challenge card shows it: device, platform, total and the five section scores.</summary>
+    public ChallengeOpponent AsOpponent()
+    {
+        int Score(string key) => Sections?.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase))?.Score ?? 0;
+        return new ChallengeOpponent(DeviceModel, Os, TotalScore, new SectionScores(Score("cpu"), Score("mem"), Score("gpu"), Score("ux"), Score("ai")));
+    }
+
     /// <summary>The run's date in UTC, "27 Oct 2026": the server's day, not this PC's time zone (Android shows the same date).</summary>
     public string Date => (CreatedAt.Kind == DateTimeKind.Local ? CreatedAt.ToUniversalTime() : CreatedAt).ToString("d MMM yyyy", CultureInfo.InvariantCulture);
 
@@ -58,8 +66,11 @@ public static class BenchmarkUpload
     public static string AppVersion =>
         typeof(BenchmarkUpload).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{Math.Max(v.Build, 0)}" : "?";
 
+    /// <summary>Submits the run. A challenge waiting on this PC goes with it (challengeOf) when the run finished after the challenge arrived;
+    /// when the server answers with the duel, the challenge is done. A failed submit, or an older run, leaves it waiting.</summary>
     public static async Task<BenchmarkSubmitResponse> Submit(BenchmarkRecord r)
     {
+        int? challengeOf = Challenges.ChallengeOf(ChallengeStore.Shared.Pending, r.Timestamp);
         var session = await Api.CreateSession();
         var a = r.Ai;
         var m = r.Media ?? new MediaRecord();
@@ -99,6 +110,7 @@ public static class BenchmarkUpload
             LlmPrefillNpu = 0, LlmDecodeNpu = 0, LlmNpu = null,
             ValidityFlags = r.ValidityFlags,
             AppVersion = DeviceInfo.ClipOrNull(AppVersion),
+            ChallengeOf = challengeOf,
         };
         p.Hash = ThermoHasher.Hmac(session.EncryptionKey, p.Canonical());
         try
@@ -108,6 +120,7 @@ public static class BenchmarkUpload
                 throw new BenchException($"Server rejected the run {await resp.Content.ReadAsStringAsync()}");
             var res = (await resp.Content.ReadFromJsonAsync<BenchmarkSubmitResponse>(Api.Json))!;
             AppTelemetry.LogResultUploaded("benchmark", true);
+            if (challengeOf is { } answered && res.Duel is { } duel) ChallengeStore.Shared.Answered(answered, duel);
             return res;
         }
         catch
@@ -131,6 +144,15 @@ public static class BenchmarkUpload
         if (r.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         if (!r.IsSuccessStatusCode) throw new BenchException($"Run unavailable (HTTP {(int)r.StatusCode})");
         return await r.Content.ReadFromJsonAsync<BenchmarkDetail>(Api.Json);
+    }
+
+    /// <summary>GET /challenge/answers: who took the challenges set by these runs (this PC's own), newest first; empty for none.</summary>
+    public static async Task<List<ChallengeAnswer>> FetchChallengeAnswers(IReadOnlyCollection<int> ids)
+    {
+        if (ids.Count == 0) return [];
+        using var r = await Api.Http.GetAsync("challenge/answers?ids=" + string.Join(",", ids.Select(i => i.ToString(CultureInfo.InvariantCulture))));
+        if (!r.IsSuccessStatusCode) throw new BenchException($"Challenge answers unavailable (HTTP {(int)r.StatusCode})");
+        return (await r.Content.ReadFromJsonAsync<List<ChallengeAnswer>>(Api.Json)) ?? [];
     }
 
     public static async Task<ModelStats?> FetchModelStats(string model)

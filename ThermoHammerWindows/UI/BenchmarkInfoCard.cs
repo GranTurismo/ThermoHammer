@@ -203,7 +203,7 @@ public sealed class BenchmarkInfoPanel : ContentControl
         {
             var r = await BenchmarkUpload.Submit(rec);
             BenchmarkHistoryStore.Shared.MarkSubmitted(rec.Id, r.Id);
-            message = $"Submitted · {r.Score:N0} points · rank #{r.Rank}";
+            message = Challenges.WithDuel($"Submitted · {r.Score:N0} points · rank #{r.Rank}", r.Duel);   // the duel, when it answered a challenge
         }
         catch (Exception e) { message = e.Message; }
         submitting = false;

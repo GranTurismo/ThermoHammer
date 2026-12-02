@@ -12,11 +12,13 @@ public sealed class LeaderboardTab : Grid
     private int board;
     private int? platform;                       // null: every platform
     private readonly ContentControl tabs = new(), platformTabs = new(), body = new();
-    private readonly BenchmarkBoard benchmark = new();
+    private readonly BenchmarkBoard benchmark;
     private readonly StressBoard stress = new();
 
-    public LeaderboardTab()
+    /// <summary>[onChallenge]: a run's TAKE THE CHALLENGE set it as the challenge — back to the home screen, where its card is.</summary>
+    public LeaderboardTab(Action? onChallenge = null)
     {
+        benchmark = new BenchmarkBoard(onChallenge);
         Background = Brushes.Black;
         MaxWidth = 860;
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -115,12 +117,14 @@ public sealed class BenchmarkBoard : Grid
     private bool picking;
     private readonly List<(BenchmarkDto e, int rank)> picked = [];
     private readonly ContentControl compareSlot = new();
+    private readonly Action? onChallenge;
 
     /// <summary>The platform tab chosen on the page (null: all); the list is filtered here, so changing it fetches nothing.</summary>
     public int? Platform { set { platform = value; if (loaded) Render(); } }
 
-    public BenchmarkBoard()
+    public BenchmarkBoard(Action? onChallenge = null)
     {
+        this.onChallenge = onChallenge;
         refresh = Ui.Button(Ui.Text("↻", 18, Forge.Ink0, Forge.W.Bold), () => _ = Load(), Colors.Transparent, 8, 6, 2);
         var head = Ui.HStack(0, Ui.VStack(2, Ui.Text("DEVICE BENCHMARK", 18, Forge.Ink0, Forge.W.Black),
             Ui.Text("All five sections · best verified run per device", 9, Forge.Ink0.WithAlpha(0.4))), Ui.Spacer(), compareSlot, refresh);
@@ -198,7 +202,7 @@ public sealed class BenchmarkBoard : Grid
         {
             var res = await BenchmarkUpload.Submit(r);
             BenchmarkHistoryStore.Shared.MarkSubmitted(r.Id, res.Id);
-            submitNote = $"Submitted · {res.Score:N0} points · rank #{res.Rank}";
+            submitNote = Challenges.WithDuel($"Submitted · {res.Score:N0} points · rank #{res.Rank}", res.Duel);   // the duel, when it answered a challenge
         }
         catch (Exception e) { submitNote = e.Message; }
         submittingId = null;
@@ -383,9 +387,18 @@ public sealed class BenchmarkBoard : Grid
             picked.Add((e, rank));
             Render(true);
         }, Forge.PhaseMeasured.WithAlpha(0.1), 8, 10, 7, stroke: Forge.PhaseMeasured.WithAlpha(0.5)).Align(HorizontalAlignment.Right, VerticalAlignment.Top);
+        // beat this run with your next benchmark — not offered on this PC's own runs (their ids are in its history)
+        var accent = ChallengeCard.Accent;
+        var take = Challenges.OwnIds(BenchmarkHistoryStore.Shared.Records).Contains(e.Id) ? null : Ui.Button(Ui.Text("TAKE THE CHALLENGE", 9, accent, Forge.W.Black), () =>
+        {
+            Close();
+            ChallengeStore.Shared.Receive(e.Id, "board",
+                new ChallengeOpponent(e.DeviceModel, e.Os, e.TotalScore, new SectionScores(e.CpuScore, e.MemScore, e.Score, e.UxScore, e.AiScore)));
+            onChallenge?.Invoke();
+        }, accent.WithAlpha(0.1), 8, 10, 7, stroke: accent.WithAlpha(0.5)).Align(HorizontalAlignment.Right, VerticalAlignment.Top);
         var head = Ui.HStack(10, Ui.VStack(2, Ui.Text(e.Name, 16, Forge.Ink0, Forge.W.Black),
             Ui.Text(string.Join(" · ", new[] { e.SocModel, e.GpuName, DeviceInfo.OsLabel(e.Os, e.OsVersion) }.Where(s => !string.IsNullOrEmpty(s))), 10, Forge.Ink1, wrap: true)).Grow(),
-            compare, close);
+            take, compare, close);
         var card = Ui.Box(Ui.VStack(16, head, Ui.Line(Colors.White.WithAlpha(0.1)), content), Forge.Raised, 24, 24, Colors.White.WithAlpha(0.1));
         card.MaxWidth = 760;
         card.Margin = new Thickness(30);
@@ -422,7 +435,10 @@ public sealed class BenchmarkBoard : Grid
             Ui.Text(d.TotalScore.N0(), 26, Forge.Ink0, Forge.W.Black)).Grow(), rank > 0 ? Ui.Text($"#{rank}", 20, Ramp.At(1), Forge.W.Black) : null);
         totalRow.Stretch = false;
         foreach (FrameworkElement c in totalRow.Children) c.VerticalAlignment = VerticalAlignment.Center;
-        var col = Ui.VStack(8, Ui.Text(meta, 9, Forge.Ink2, wrap: true).Pad(0, 0, 0, 6), Ui.Box(totalRow, Colors.White.WithAlpha(0.03), 16, 14),
+        var col = Ui.VStack(8,
+            // what the server finds worth telling about the run, under the device (an older server sends none)
+            HighlightLines.View(d.Highlights, TextAlignment.Left)?.Pad(0, 0, 0, 4),
+            Ui.Text(meta, 9, Forge.Ink2, wrap: true).Pad(0, 0, 0, 6), Ui.Box(totalRow, Colors.White.WithAlpha(0.03), 16, 14),
             Ui.HStack(10, Tool("SHARE", () => ShareSheet.Run(ShowcaseRun.ForBoard(d, e))).Grow(),
                 Tool("PRESENT", () => PresentWindow.Open(ShowcaseRun.ForBoard(d, e))).Grow()),
             Ui.Text("CLICK A SECTION FOR ITS NUMBERS", 8, Forge.Ink0.WithAlpha(0.3)).Pad(4, 4, 0, 0));

@@ -43,8 +43,11 @@ public sealed class ShowcaseRun
     public string Url => Stress ? ShareLinks.Stress(ServerId) : ShareLinks.Run(ServerId);
     /// <summary>Its place on the leaderboard, when it was just submitted (only with its leaderboard id).</summary>
     public int? Rank { get; init; }
+    /// <summary>The submit's first highlight, worded to go inside a sentence ("the 3rd fastest Windows PC tested"): said instead of the
+    /// rank (only with its leaderboard id).</summary>
+    public string? Highlight { get; init; }
     public string Text => Stress ? ShareLinks.StressText(Device, Capacity, Minutes, Url, Mine)
-        : ShareLinks.BenchmarkText(Device, Total, Url, Mine, ServerId != null ? Rank : null);
+        : ShareLinks.BenchmarkText(Device, Total, Url, Mine, ServerId != null ? Rank : null, ServerId != null ? Highlight : null);
     public string DateText => Date?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "";
     /// <summary>"Windows 11 24H2 · 12 Nov 2026 · Snapdragon X Elite X1E78100".</summary>
     public string SubLine => string.Join(" · ", new[] { Os, DateText, Chip }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -59,8 +62,8 @@ public sealed class ShowcaseRun
         return SectionScores.Keys.Where(k => have.Any(s => s.Key == k)).Select(k => (k, have.First(s => s.Key == k).Score)).ToList();
     }
 
-    /// <summary>This PC's benchmark result, just finished.</summary>
-    public static ShowcaseRun ForResult(BenchmarkResult r, BenchmarkRecord? rec, int? rank = null)
+    /// <summary>This PC's benchmark result, just finished; [rank] and [highlight] come with its submit.</summary>
+    public static ShowcaseRun ForResult(BenchmarkResult r, BenchmarkRecord? rec, int? rank = null, string? highlight = null)
     {
         var sections = new List<(string, int)>();
         if (r.Cpu != null) sections.Add(("cpu", r.CpuScore));
@@ -72,7 +75,7 @@ public sealed class ShowcaseRun
         {
             Mine = true, Device = PcHealth.Name(), Os = DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion),
             Date = rec?.Timestamp ?? DateTime.Now, Chip = DeviceInfo.ShortCpu(DeviceInfo.CpuName), Verified = r.IsVerified && r.IsComplete,
-            ServerId = rec?.ServerId, Total = r.Total, Sections = sections, Rank = rank,
+            ServerId = rec?.ServerId, Total = r.Total, Sections = sections, Rank = rank, Highlight = highlight,
         };
     }
 

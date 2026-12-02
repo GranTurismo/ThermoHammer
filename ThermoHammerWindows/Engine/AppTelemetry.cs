@@ -206,6 +206,19 @@ public static class AppTelemetry
     public static void LogResultShared(string kind, bool onBoard) =>
         Enqueue("result_shared", new() { ["kind"] = Clip(kind), ["on_board"] = onBoard ? 1 : 0 });
 
+    /// <summary>A challenge arrived: <paramref name="source"/> link (a thermohammer:// link) or board (TAKE THE CHALLENGE on a leaderboard run).
+    /// Windows has no install referrer, so never "referrer" here.</summary>
+    public static void LogChallengeOpened(string source) =>
+        Enqueue("challenge_opened", new() { ["source"] = Clip(source) });
+
+    /// <summary>A submitted run answered the waiting challenge: won 1 or 0 (a tie is 0), the margin in whole percent.</summary>
+    public static void LogChallengeAnswered(bool? won, double margin) =>
+        Enqueue("challenge_answered", new() { ["won"] = won == true ? 1 : 0, ["margin_pct"] = Challenges.MarginPct(margin) });
+
+    /// <summary>CHALLENGE ANSWERED was acknowledged (OK): did this PC's run win (1, 0, −1 a tie).</summary>
+    public static void LogChallengeAnswerSeen(bool? challengerWon) =>
+        Enqueue("challenge_answer_seen", new() { ["challenger_won"] = Challenges.WonFlag(challengerWon) });
+
     public static void FlushOnExit()
     {
 #if !DEBUG

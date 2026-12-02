@@ -53,6 +53,11 @@ public partial class App : Application
             Task.Run(() => { Engine.Gpu.GpuCheck.Run(which, secs, png); Dispatcher.Invoke(Shutdown); });
             return;
         }
-        new MainWindow().Show();
+        var window = new MainWindow();
+        window.Show();
+        // challenge links: the one this start came with, then any opened while the window is up (handed over by SingleInstance)
+        if (ChallengeLink.FromArgs(Args) is { } challenge) window.ReceiveChallenge(challenge, toFront: false);
+        SingleInstance.Listen(id => window.ReceiveChallenge(id, toFront: true));
+        window.Closed += (_, _) => SingleInstance.Release();
     }
 }

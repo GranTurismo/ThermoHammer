@@ -15,9 +15,12 @@ public sealed class BenchmarkResultView : Grid
     private readonly HealthCard health;
     private readonly TextBlock submitMessage = Ui.Text("", 9, Ramp.At(0.85), wrap: true, align: TextAlignment.Center);
     private readonly Border rankBlock = new();
+    private readonly ContentControl duelBlock = new() { Visibility = Visibility.Collapsed };   // no gap in the column until there's a duel
     private bool submitted;
     private bool submittingNow;
     private int? rank;                          // its place on the leaderboard, once submitted from here
+    private List<Highlight> highlights = [];    // what the server found worth telling about it, with the rank (kept for this screen only)
+    private ChallengeDuel? duel;                // the challenge it answered, when the submit took one with it
 
     public BenchmarkResultView(BenchmarkResult result, BenchmarkRecord? record, Action onDismiss)
     {
@@ -48,6 +51,7 @@ public sealed class BenchmarkResultView : Grid
         if (record is { Complete: true })
         {
             col.Children.Add(rankBlock);
+            col.Children.Add(duelBlock);
             NetworkMonitor.Shared.Changed += ShowRank;
             Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= ShowRank;
             ShowRank();
@@ -304,7 +308,10 @@ public sealed class BenchmarkResultView : Grid
             if (r.Id > 0) rec.ServerId = r.Id;
             BenchmarkHistoryStore.Shared.MarkSubmitted(rec.Id, r.Id);
             rank = r.Rank;
+            highlights = r.Highlights ?? [];
+            duel = r.Duel;
             submitted = true;
+            ShowDuel();
             return true;
         }
         catch (Exception e)
@@ -319,8 +326,20 @@ public sealed class BenchmarkResultView : Grid
         }
     }
 
-    /// <summary>The share card; right after the submit its text carries the rank.</summary>
-    private void Share() => ShareSheet.Run(ShowcaseRun.ForResult(result, record, rank));
+    /// <summary>The share card; right after the submit its text carries the first highlight, or else the rank.</summary>
+    private void Share() => ShareSheet.Run(Showcase());
+
+    private ShowcaseRun Showcase() => ShowcaseRun.ForResult(result, record, rank, highlights.FirstOrDefault(h => !string.IsNullOrWhiteSpace(h.Inline))?.Inline);
+
+    /// <summary>The duel under the rank, when the submit answered a challenge; SEND IT BACK shares this run's card with the duel's words.</summary>
+    private void ShowDuel()
+    {
+        if (duel is not { } d) return;
+        var run = Showcase();
+        duelBlock.Visibility = Visibility.Visible;
+        duelBlock.Content = DuelBlock.View(d, run.Device, () => ShareSheet.Run(run,
+            ShareLinks.DuelText(run.Device, d.Opponent.DeviceModel, result.Total, d.Opponent.TotalScore, d.Won, run.Url)));
+    }
 
     /// <summary>
     /// Where the run stands on the leaderboard, under the score: one click to see its rank (submitting it), then the rank and a
@@ -338,8 +357,10 @@ public sealed class BenchmarkResultView : Grid
                 col.Children.Add(Ui.Text("ON THE LEADERBOARD", 10, Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center));
             }
             else col.Children.Add(Ui.Text("✓ ON THE LEADERBOARD", 10, Forge.PhaseMeasured, Forge.W.Bold, align: TextAlignment.Center));
-            col.Children.Add(Ui.Button(rank is > 0 ? "SHARE MY RANK" : "SHARE MY RESULT", Share, Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14)
-                .Pad(0, 4, 0, 0));
+            if (HighlightLines.View(highlights) is { } lines) col.Children.Add(lines.Pad(0, 4, 0, 0));
+            // with its own page on the board, the run's link is a challenge: whoever opens it can try to beat it
+            string label = rec.ServerId is > 0 ? "CHALLENGE A FRIEND" : rank is > 0 ? "SHARE MY RANK" : "SHARE MY RESULT";
+            col.Children.Add(Ui.Button(label, Share, Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14).Pad(0, 4, 0, 0));
         }
         else if (!result.IsVerified)
             col.Children.Add(Ui.Text("Only verified runs can go to the leaderboard. This one is kept on this PC for your own comparisons.", 9, Forge.Ink1,
