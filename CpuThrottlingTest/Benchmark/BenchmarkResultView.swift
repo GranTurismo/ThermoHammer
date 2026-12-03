@@ -1,10 +1,17 @@
 import SwiftUI
 import UIKit
 
-/** The finished benchmark: total, section scores, every test's raw numbers; copy the report or submit the run. */
+/**
+ The finished benchmark, verdict first (Result.dc.html / ResultBelow.dc.html): where it stands among other units of its
+ model (ResultVerdict), the typical-range bar, the score and the run's conditions, the server's highlights, the sections
+ against a typical unit, the duel if it answered a challenge, adding it to the rankings, and everything to share it.
+ Every test's raw numbers stay one tap away.
+ */
 struct BenchmarkResultView: View {
     let result: BenchmarkResult
     let record: BenchmarkRecord?
+    var onSeeRankings: () -> Void = {}
+    var onRetest: () -> Void = {}
     let onDismiss: () -> Void
 
     @State private var submitting = false
@@ -14,92 +21,420 @@ struct BenchmarkResultView: View {
     // challenge — for this screen only, like the rank always was
     @State private var submitAnswer: BenchmarkSubmitResponse?
     @State private var copied = false
+    @State private var showDetails = false
     @ObservedObject private var history = BenchmarkHistoryStore.shared
+    @ObservedObject private var statsStore = ModelStatsStore.shared
 
+    private var model: String { LeaderboardService.shared.getDeviceModelName() }
     /// The run's leaderboard id once submitted (here or from its certificate): its link, its certificate.
     private var serverId: Int? { record.flatMap { history.record($0.id)?.serverId } }
-    /// Already on the leaderboard (here, from its certificate or from MY RUNS): no second submit button.
+    /// Already on the leaderboard (here, from its certificate or from My phone): no second submit button.
     private var submitted: Bool { record.flatMap { history.record($0.id)?.submitted } ?? false }
     /// Its place on the leaderboard, once submitted from here.
     private var rank: Int? { submitAnswer?.rank }
 
     /// The run as the share card and the presentation show it.
     private var card: BenchmarkCard {
-        BenchmarkCard(device: LeaderboardService.shared.getDeviceModelName(),
+        BenchmarkCard(device: model,
                       os: LeaderboardService.osLabel(LeaderboardService.osPlatform, record?.osVersion ?? UIDevice.current.systemVersion),
                       date: record?.timestamp ?? Date(), chip: BenchmarkUpload.chipName(), total: result.total,
                       sections: SectionScore.of(result), verified: result.isVerified && result.isComplete,
                       serverId: serverId, mine: true, rank: rank, highlight: submitAnswer?.highlights.first?.inline)
     }
 
+    private var scoreLine: String { "\(DS.points(result.total)) points" }
+
+    private var verdict: ResultVerdict.Verdict {
+        ResultVerdict.make(total: result.total, model: model, stats: ResultVerdict.Stats(statsStore.stats),
+                           submittedAndVerified: submitted && result.isVerified,
+                           highlight: submitAnswer?.highlights.first?.text, scoreLine: scoreLine)
+    }
+
+    private var sectionPoints: [(String, Int, Bool)] {
+        [("cpu", result.cpuScore, result.cpu != nil), ("mem", result.memScore, result.mem != nil), ("gpu", result.gpuScore, !result.gpu.isEmpty),
+         ("ux", result.uxScore, result.ux != nil), ("ai", result.aiScore, result.ai != nil)]
+    }
+
     var body: some View {
-        ForgeOverlayScrim {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    Text("THERMOHAMMER BENCHMARK").font(ThermoFont.mono(9, weight: .bold)).tracking(2).foregroundColor(Forge.ink2)
-                    Text(result.total.formatted()).font(ThermoFont.mono(46, weight: .black)).foregroundColor(Forge.ink0)
-                    Text("TOTAL POINTS").font(ThermoFont.mono(9)).tracking(1.5).foregroundColor(Forge.ink2)
-                    verifiedPill
-                    HStack(spacing: 4) {
-                        section("CPU", result.cpuScore, BenchColor.cpu, ran: result.cpu != nil)
-                        section("MEM", result.memScore, BenchColor.mem, ran: result.mem != nil)
-                        section("GPU", result.gpuScore, Forge.phaseCalibration, ran: !result.gpu.isEmpty)
-                        section("UX", result.uxScore, Forge.phaseMeasured, ran: result.ux != nil)
-                        section("AI", result.aiScore, BenchColor.ai, ran: result.ai != nil)
+        let v = verdict
+        ZStack {
+            Forge.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ScreenHeader(title: model, leadingSymbol: "xmark", leadingLabel: "Close", onLeading: onDismiss) {
+                            AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
+                                Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).foregroundColor(Forge.ink0)
+                                    .frame(width: 44, height: 44).background(Circle().fill(Forge.surface))
+                                    .overlay(Circle().stroke(DS.hair, lineWidth: 1))
+                            }
+                            .accessibilityLabel("Share")
+                        }
+                        verdictBlock(v)
+                        scoreBlock(showNumber: v.headline != scoreLine)
+                        highlights(v)
+                        if v.state == .below { whySlower }
+                        versusTypical(v)
+                        rankBlock
+                        if let duel = submitAnswer?.duel { duelBlock(duel) }
+                        moreActions
+                        details
                     }
-                    Text("\(LeaderboardService.shared.getDeviceModelName()) · \(result.gpuName)")
-                        .font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.ink1)
-                    if !result.isComplete {
-                        Text("Not every section ran — this run can't go to the leaderboard.")
-                            .font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.5)).multilineTextAlignment(.center)
-                    }
-                    if !result.isVerified {
-                        Text(Self.validityNote(result.validityFlags)).font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.5)).multilineTextAlignment(.center)
-                    }
-                    // first thing under the score, not after twenty cards: where it ranks, then sharing that
-                    rankBlock
-                    if let duel = submitAnswer?.duel { duelBlock(duel) }
-                    HealthCard(result: result, record: record, onFindLostSpeed: { AppOverlays.shared.lostSpeed = true })
-                    if let cpu = result.cpu {
-                        ForEach(CpuTest.allCases, id: \.self) { t in cpuCard(t, cpu) }
-                    }
-                    if let mem = result.mem { memCards(mem) }
-                    ForEach(result.gpu, id: \.test) { gpuCard($0) }
-                    if let ux = result.ux { uxCards(ux) }
-                    if let ai = result.ai { aiCards(ai) }
-                    buttons
+                    .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
                 }
-                .padding(18)
-                .background(Forge.raised)
-                .cornerRadius(18)
-                .padding(.horizontal, 14).padding(.vertical, 30)
+                bottomBar(v)
+            }
+            .frame(maxWidth: Forge.columnWidth)
+        }
+        .task(id: network.isConnected) {
+            await statsStore.load(force: true)
+            remember()
+        }
+    }
+
+    // MARK: verdict
+
+    @ViewBuilder private func verdictBlock(_ v: ResultVerdict.Verdict) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let pill = v.pill { VerdictPill(text: pill, tone: v.tone) }
+            ScreenTitle(v.headline, size: 31)
+            if statsStore.loading && statsStore.stats == nil {
+                Text("Comparing with other \(model)s…").dsBody(14, color: Forge.ink2)
+            } else if let note = v.note {
+                Text(note).dsBody(14, color: Forge.ink2)
+            }
+            if v.showsBar, let s = ResultVerdict.Stats(statsStore.stats) {
+                TypicalRangeBar(total: result.total, median: s.median, p25: s.p25, p75: s.p75, best: s.best, others: v.others,
+                                youColor: v.state == .below ? DS.amber : Forge.ink0)
+                    .padding(.top, 4)
             }
         }
     }
 
-    /** Verified: none of the validity flags — scored on the server, eligible for the leaderboard. */
-    private var verifiedPill: some View {
-        let ok = result.isVerified && result.isComplete
-        let color = ok ? Forge.phaseMeasured : Ramp.at(0.5)
-        return HStack(spacing: 0) {
-            Text(ok ? "✓ VERIFIED RUN" : "UNVERIFIED RUN").font(ThermoFont.mono(9, weight: .bold))
-            Text(ok ? " · SCORED ON OUR SERVER" : " · NOT FOR THE LEADERBOARD").font(ThermoFont.mono(8)).opacity(0.75)
+    /// The score (unless the headline already is the score) and the run's conditions.
+    private func scoreBlock(showNumber: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if showNumber {
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text(DS.points(result.total)).font(ThermoFont.mono(verdict.state == .below ? 34 : 40, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("points").font(ThermoFont.display(15)).foregroundColor(Forge.ink1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            WrapLayout {
+                ForEach(Array(conditions.enumerated()), id: \.offset) { _, c in ConditionChip(text: c.0, kind: c.1) }
+            }
+            if !result.isVerified {
+                Text(Self.validityNote(result.validityFlags)).dsBody(13, color: DS.amber)
+            }
         }
-        .foregroundColor(color)
-        .padding(.horizontal, 12).padding(.vertical, 5)
-        .background(color.opacity(0.14))
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(color.opacity(0.5), lineWidth: 1))
     }
 
-    private func section(_ label: String, _ value: Int, _ color: Color, ran: Bool) -> some View {
-        VStack(spacing: 2) {
-            Text(ran ? value.formatted() : "—").font(ThermoFont.mono(13, weight: .black)).foregroundColor(ran ? color : Forge.ink2)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(ThermoFont.mono(8)).foregroundColor(Forge.ink2)
-        }
-        .frame(maxWidth: .infinity)
+    /// Only what the run recorded: verified or not, the flags that hurt it, the OS, the scoring version.
+    private var conditions: [(String, ConditionChip.Kind)] {
+        var c: [(String, ConditionChip.Kind)] = []
+        c.append(result.isVerified && result.isComplete ? ("Verified", .good) : ("Unverified", .attention))
+        let f = result.validityFlags
+        if !result.isComplete { c.append(("Not every section ran", .attention)) }
+        if f & BenchFlag.envCapped != 0 { c.append(("Low Power Mode", .attention)) }
+        if f & BenchFlag.powerEvent != 0 { c.append(("Charger connected", .attention)) }
+        if f & (BenchFlag.warmStarted | BenchFlag.cooldownTimeout) != 0 { c.append(("Started warm", .heat)) }
+        if f & BenchFlag.interference != 0 { c.append((LeaderboardService.isMac ? "Another app in front" : "Busy in the background", .attention)) }
+        c.append((LeaderboardService.osLabel(LeaderboardService.osPlatform, record?.osVersion ?? UIDevice.current.systemVersion), .plain))
+        c.append(("Scoring v\(BenchmarkScore.version)", .plain))
+        return c
     }
+
+    /// The server's other lines about the run (the first is the headline unless the run is below typical), at most two.
+    @ViewBuilder private func highlights(_ v: ResultVerdict.Verdict) -> some View {
+        let all = submitAnswer?.highlights ?? []
+        let rest = Array((v.state == .below ? all : Array(all.dropFirst())).prefix(2))
+        if !rest.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(rest.enumerated()), id: \.offset) { i, h in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: i == 0 ? "star.fill" : "arrow.up.right").font(.system(size: 13, weight: .bold))
+                            .foregroundColor(DS.teal).frame(width: 18).padding(.top, 2)
+                            .accessibilityHidden(true)
+                        Text(h.text).dsBody(15, color: Forge.ink0)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: below typical
+
+    private struct Cause: Identifiable {
+        let id: String
+        let title: String
+        let detail: String?
+    }
+
+    private var causes: [Cause] {
+        var out: [Cause] = []
+        let f = result.validityFlags
+        if f & BenchFlag.envCapped != 0 {
+            out.append(Cause(id: "lpm", title: "Low Power Mode was on", detail: "It caps the speed. Turn it off in Settings › Battery, then re-test."))
+        }
+        if f & BenchFlag.powerEvent != 0 {
+            out.append(Cause(id: "charger", title: "A charger was connected", detail: "Charging heats the \(DS.deviceNoun). Unplug it, then re-test."))
+        }
+        if f & (BenchFlag.warmStarted | BenchFlag.cooldownTimeout) != 0 {
+            out.append(Cause(id: "warm", title: "It started warm", detail: "Let it cool for a few minutes, out of its case, then re-test."))
+        }
+        if f & BenchFlag.interference != 0 {
+            out.append(Cause(id: "busy", title: LeaderboardService.isMac ? "Another app was in front" : "Other work was running",
+                             detail: "Close other apps, then re-test."))
+        }
+        // Phone Health's findings: which parts ran short of other units, and this device's own best
+        let report = PhoneHealth.assess(result, model: model, stats: statsStore.stats,
+                                        history: history.records.filter { $0.version == BenchmarkScore.version && ($0.deviceModel == nil || $0.deviceModel == model) },
+                                        current: record, osVersion: UIDevice.current.systemVersion)
+        for (i, finding) in report.findings.enumerated() where finding.severity >= 1 && !finding.text.hasPrefix("Not a verified run") {
+            out.append(Cause(id: "finding\(i)", title: finding.text, detail: nil))
+        }
+        return out
+    }
+
+    private var whySlower: some View {
+        let list = causes
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Why it's slower").font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0).padding(.bottom, 8)
+                .accessibilityAddTraits(.isHeader)
+            if list.isEmpty {
+                causeRow(Cause(id: "none", title: "We couldn't spot a cause.",
+                               detail: "Heat, a busy background app or wear can all slow a \(DS.deviceNoun)."), first: true)
+            } else {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, c in causeRow(c, first: i == 0) }
+            }
+            Rectangle().fill(DS.divider).frame(height: 1)
+            HStack(spacing: 10) {
+                Button("Re-test", action: onRetest)
+                    .buttonStyle(SecondaryButtonStyle(height: 44, color: DS.amber, radius: 12, fontSize: 14))
+                Button("Find my lost speed") { AppOverlays.shared.lostSpeed = true }
+                    .buttonStyle(SecondaryButtonStyle(height: 44, color: DS.amber, radius: 12, fontSize: 14))
+            }
+            .padding(.top, 12)
+            Text("Find my lost speed: a 30-second check for settings that hold the \(DS.deviceNoun) back.")
+                .dsBody(12, color: Forge.ink2).padding(.top, 8)
+        }
+        .dsCard(padding: 16, fill: DS.amber.opacity(0.05), border: DS.amber.opacity(0.35))
+    }
+
+    private func causeRow(_ c: Cause, first: Bool) -> some View {
+        VStack(spacing: 0) {
+            if !first { Rectangle().fill(DS.divider).frame(height: 1) }
+            HStack(alignment: .top, spacing: 12) {
+                IconCircle(systemName: "exclamationmark", color: DS.amber)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(c.title).font(ThermoFont.display(15, weight: c.detail == nil ? .medium : .bold)).foregroundColor(Forge.ink0)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let d = c.detail { Text(d).dsBody(13) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 12)
+            .frame(minHeight: 64)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    // MARK: sections
+
+    @ViewBuilder private func versusTypical(_ v: ResultVerdict.Verdict) -> some View {
+        let medians = statsStore.stats?.sections ?? [:]
+        let diverging = v.others >= 1 && v.state != .none && !medians.isEmpty
+        VStack(alignment: .leading, spacing: 6) {
+            Text(diverging ? "Vs a typical \(model)" : "Sections").font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
+                .accessibilityAddTraits(.isHeader)
+            Text(diverging ? "Each section against the median of other verified runs." : "Each section against 9,000, the reference phone's score.")
+                .dsBody(13, color: Forge.ink2).padding(.bottom, 4)
+            if diverging {
+                let diffs = sectionPoints.filter(\.2).map { SectionDiff(key: $0.0, label: DS.sectionName($0.0), points: $0.1, median: medians[$0.0]) }
+                let scale = diffs.compactMap { $0.percent.map(abs) }.max() ?? 10
+                ForEach(diffs, id: \.key) { d in
+                    DivergingRow(label: d.label, dot: DS.sectionColor(d.key), percent: d.percent, text: d.percentText, scale: scale)
+                }
+            } else {
+                ForEach(sectionPoints.filter(\.2), id: \.0) { key, points, _ in ReferenceRow(key: key, points: points) }
+            }
+            if sectionPoints.contains(where: { !$0.2 }) {
+                Text("Not run: " + sectionPoints.filter { !$0.2 }.map { DS.sectionName($0.0) }.joined(separator: ", ")).dsBody(12, color: DS.amber)
+            }
+        }
+        .dsCard()
+    }
+
+    // MARK: rankings
+
+    /// "PHONE", "IPAD" or "MAC" in sentence case — what the button calls this device.
+    private var deviceWord: String { DS.deviceNoun }
+
+    /**
+     * Where the run stands on the rankings: one tap to add it (submitting it), then its rank. Unverified runs say why
+     * they can't go there; offline, how to get there.
+     */
+    @ViewBuilder private var rankBlock: some View {
+        if let record, record.complete {
+            VStack(alignment: .leading, spacing: 8) {
+                if submitted {
+                    HStack(spacing: 10) {
+                        IconCircle(systemName: "checkmark", color: DS.teal)
+                        if let rank, rank > 0 {
+                            Text("#\(rank) on the rankings").font(ThermoFont.display(17, weight: .bold)).foregroundColor(DS.teal)
+                        } else {
+                            Text("On the rankings").font(ThermoFont.display(17, weight: .bold)).foregroundColor(DS.teal)
+                        }
+                    }
+                } else if !result.isVerified {
+                    Text("Only verified runs go to the rankings. This one is kept on your \(deviceWord) for your own comparisons.").dsBody(13)
+                } else if !network.isConnected {
+                    Text("See where your \(deviceWord) ranks: turn Wi-Fi or mobile data back on. The run is saved on your \(deviceWord).").dsBody(13)
+                } else {
+                    Button(submitting ? "Finding your rank…" : "See where your \(deviceWord) ranks") { submit(record) }
+                        .buttonStyle(SecondaryButtonStyle(height: 48, color: DS.teal, radius: 14, fontSize: 15))
+                        .disabled(submitting)
+                    Text("Adds this run to the public rankings: the \(deviceWord)'s model and its scores, nothing about you.").dsBody(12, color: Forge.ink2)
+                }
+                if let submitMessage, !submitted {
+                    Text(submitMessage).font(ThermoFont.display(13)).foregroundColor(DS.emberText)
+                }
+            }
+        }
+    }
+
+    private func submit(_ record: BenchmarkRecord) {
+        submitting = true
+        submitMessage = nil
+        Task {
+            do {
+                submitAnswer = try await BenchmarkUpload.submitAndRemember(record)
+                await statsStore.load(force: true)     // the model's numbers now include this run
+            } catch {
+                submitMessage = error.localizedDescription
+            }
+            submitting = false
+        }
+    }
+
+    /// The challenge this run just answered, and sending it back: this run's link, so whoever opens it can answer in turn.
+    private func duelBlock(_ duel: ChallengeDuel) -> some View {
+        DuelBlock(duel: duel, device: card.device) { anchor in
+            let mine = submitAnswer?.score ?? result.total
+            ShareService.share(.benchmark(card),
+                               text: ShareLinks.duelText(device: card.device, opponent: duel.opponent.deviceModel, mine: mine.formatted(),
+                                                         theirs: duel.opponent.totalScore.formatted(), won: duel.won,
+                                                         url: ShareLinks.run(submitAnswer?.id ?? serverId), noun: ShareService.noun),
+                               from: anchor)
+        }
+    }
+
+    // MARK: actions
+
+    private var moreActions: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button { AppOverlays.shared.present = .benchmark(card) } label: { smallAction("Present", "play.rectangle") }
+                    .buttonStyle(.plain)
+                AnchoredButton(action: {
+                    ShareService.shareCSV(CsvExport.benchmark(result),
+                                          name: ShareLinks.csvFileName(stress: false, device: card.device, date: card.date ?? Date()), from: $0)
+                }) { smallAction("Export CSV", "tablecells") }
+                Button {
+                    UIPasteboard.general.string = BenchmarkReport.text(result, device: model,
+                        os: UIDevice.current.systemVersion + (StressEngine.osBuild().map { " (\($0))" } ?? ""),
+                        soc: BenchmarkUpload.chipName() ?? "?",
+                        appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?",
+                        time: Date().formatted(date: .numeric, time: .shortened))
+                    copied = true
+                    ThermoHaptics.tap()
+                } label: { smallAction(copied ? "Copied" : "Copy report", copied ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(.plain)
+            }
+            // for selling the phone: the verified run as a page on the site, shown as a QR code by the phone itself
+            if let record, result.isVerified && result.isComplete {
+                MoreRow(symbol: "checkmark.shield.fill", color: DS.ice, title: "Phone check",
+                        sub: "A verified report for a buyer, with a QR code") {
+                    AppOverlays.shared.certificate = CertificateRequest(record: record, device: card.device, os: card.os, total: result.total)
+                }
+                .padding(.horizontal, 14)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Forge.surface))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(DS.hair, lineWidth: 1))
+            }
+        }
+    }
+
+    private func smallAction(_ title: String, _ symbol: String) -> some View {
+        // icon over the words: three to a row fit even a narrow phone
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(height: 18)
+            Text(title).font(ThermoFont.display(12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundColor(Forge.ink0)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(DS.hair2, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+
+    /// Every test's raw numbers, as before, folded away.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showDetails.toggle() }
+            } label: {
+                HStack {
+                    Text("Every test's numbers").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Spacer()
+                    Text(result.gpuName).font(ThermoFont.mono(11)).foregroundColor(Forge.ink2).lineLimit(1)
+                    Image(systemName: showDetails ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundColor(Forge.ink1)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(showDetails ? "Hides the raw numbers" : "Shows every test's raw numbers")
+            if showDetails {
+                if let cpu = result.cpu {
+                    ForEach(CpuTest.allCases, id: \.self) { t in cpuCard(t, cpu) }
+                }
+                if let mem = result.mem { memCards(mem) }
+                ForEach(result.gpu, id: \.test) { gpuCard($0) }
+                if let ux = result.ux { uxCards(ux) }
+                if let ai = result.ai { aiCards(ai) }
+            }
+        }
+    }
+
+    private func bottomBar(_ v: ResultVerdict.Verdict) -> some View {
+        HStack(spacing: 10) {
+            if v.state == .below {
+                Button("Keep result", action: onDismiss).buttonStyle(SecondaryButtonStyle(height: 56))
+                Button("Fix and re-test", action: onRetest).buttonStyle(PrimaryButtonStyle(height: 56, color: DS.amber))
+            } else {
+                Button("See rankings", action: onSeeRankings).buttonStyle(SecondaryButtonStyle(height: 56))
+                // its link is its page on the site, which is where a friend takes the challenge
+                AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
+                    Text(serverId != nil ? "Challenge a friend" : "Share result")
+                        .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.bg)
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(DS.teal))
+                }
+            }
+        }
+        .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
+    }
+
+    /// Keeps Phone Health's verdict for the speed check's note and the certificate's health line (as the old card did).
+    private func remember() {
+        let r = PhoneHealth.assess(result, model: model, stats: statsStore.stats, history: [], current: record, osVersion: UIDevice.current.systemVersion)
+        guard let p = r.percent else { return }
+        PhoneHealthMemo(recordId: record?.id, model: model, percent: p, runs: r.runs,
+                        slower: r.verdict == .slower || r.verdict == .muchSlower).save()
+    }
+
+    // MARK: every test's numbers
 
     private func card<Content: View>(_ label: String, _ title: String, _ points: Int, _ accent: Color, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -344,128 +679,8 @@ struct BenchmarkResultView: View {
         }
     }
 
-    private var buttons: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) { RunActionLabel(text: "SHARE") }
-                Button { AppOverlays.shared.present = .benchmark(card) } label: { RunActionLabel(text: "PRESENT") }
-                AnchoredButton(action: {
-                    ShareService.shareCSV(CsvExport.benchmark(result),
-                                          name: ShareLinks.csvFileName(stress: false, device: card.device, date: card.date ?? Date()), from: $0)
-                }) { RunActionLabel(text: "EXPORT CSV") }
-            }
-            // for selling the phone: the verified run as a page on the site, shown as a QR code by the phone itself
-            if let record, result.isVerified && result.isComplete {
-                Button {
-                    AppOverlays.shared.certificate = CertificateRequest(record: record, device: card.device, os: card.os, total: result.total)
-                } label: {
-                    Text("HEALTH CERTIFICATE").font(ThermoFont.mono(11, weight: .black)).tracking(1).foregroundColor(Forge.phaseMeasured)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(Forge.phaseMeasured.opacity(0.10)).cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Forge.phaseMeasured.opacity(0.45), lineWidth: 1))
-                }
-            }
-            HStack(spacing: 10) {
-                Button {
-                    UIPasteboard.general.string = BenchmarkReport.text(result, device: LeaderboardService.shared.getDeviceModelName(),
-                        os: UIDevice.current.systemVersion + (StressEngine.osBuild().map { " (\($0))" } ?? ""),
-                        soc: BenchmarkUpload.chipName() ?? "?",
-                        appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?",
-                        time: Date().formatted(date: .numeric, time: .shortened))
-                    copied = true
-                    ThermoHaptics.tap()
-                } label: {
-                    Text(copied ? "COPIED" : "COPY REPORT").font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.ink0)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12).background(Forge.interact).cornerRadius(10)
-                }
-                Button(action: onDismiss) {
-                    Text("DONE").font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.ink0)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12).background(Forge.interact).cornerRadius(10)
-                }
-            }
-        }
-        .padding(.top, 6)
-    }
 
-    /// "PHONE", "IPAD" or "MAC" — what the button calls this device.
-    private var deviceWord: String {
-        LeaderboardService.isMac ? "MAC" : UIDevice.current.userInterfaceIdiom == .pad ? "IPAD" : "PHONE"
-    }
-
-    /**
-     * Where the run stands on the leaderboard, under the score: one tap to see its rank (submitting it), then the rank
-     * and a share of it (its own page as the link). Unverified runs say why they can't go there; offline, how to get there.
-     */
-    @ViewBuilder private var rankBlock: some View {
-        let here = LeaderboardService.isMac ? "Mac" : UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        VStack(spacing: 6) {
-            if let record, record.complete {
-                if submitted {
-                    if let rank, rank > 0 {
-                        Text("#\(rank)").font(ThermoFont.mono(34, weight: .black)).foregroundColor(Forge.phaseMeasured)
-                        Text("ON THE LEADERBOARD").font(ThermoFont.mono(10, weight: .bold)).tracking(1).foregroundColor(Forge.ink1)
-                    } else {
-                        Text("✓ ON THE LEADERBOARD").font(ThermoFont.mono(10, weight: .bold)).tracking(1).foregroundColor(Forge.phaseMeasured)
-                    }
-                    // what's worth telling about it, as the server words it: the best line first, prominent
-                    if let lines = submitAnswer?.highlights, !lines.isEmpty {
-                        HighlightLines(lines: lines, firstSize: 15).padding(.top, 2)
-                    }
-                    // its link is its page on the site, which is where a friend takes the challenge
-                    AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
-                        Text(serverId != nil ? "CHALLENGE A FRIEND" : "SHARE MY RESULT").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
-                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
-                    }
-                    .padding(.top, 4)
-                } else if !result.isVerified {
-                    Text("Only verified runs can go to the leaderboard. This one is kept on your \(here) for your own comparisons.")
-                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-                } else if !network.isConnected {
-                    Text("SEE WHERE YOUR \(deviceWord) RANKS").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.ink0)
-                    Text("Turn Wi-Fi or mobile data back on and a button appears here. The run is saved on your \(here).")
-                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-                } else {
-                    Button {
-                        submitting = true
-                        submitMessage = nil
-                        Task {
-                            do {
-                                submitAnswer = try await BenchmarkUpload.submitAndRemember(record)
-                            } catch {
-                                submitMessage = error.localizedDescription
-                            }
-                            submitting = false
-                        }
-                    } label: {
-                        Text(submitting ? "FINDING YOUR RANK…" : "SEE WHERE YOUR \(deviceWord) RANKS").font(ThermoFont.mono(12, weight: .black))
-                            .foregroundColor(Forge.bg)
-                            .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
-                    }
-                    .disabled(submitting)
-                    Text("Adds this run to the public leaderboard: the \(here)'s model and its scores, nothing about you.")
-                        .font(ThermoFont.mono(9)).foregroundColor(Forge.ink2).multilineTextAlignment(.center)
-                }
-                if let submitMessage, !submitted {
-                    Text("⚠ \(submitMessage)").font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.85)).multilineTextAlignment(.center)
-                }
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    /// The challenge this run just answered, and sending it back: this run's link, so whoever opens it can answer in turn.
-    private func duelBlock(_ duel: ChallengeDuel) -> some View {
-        DuelBlock(duel: duel, device: card.device) { anchor in
-            let mine = submitAnswer?.score ?? result.total
-            ShareService.share(.benchmark(card),
-                               text: ShareLinks.duelText(device: card.device, opponent: duel.opponent.deviceModel, mine: mine.formatted(),
-                                                         theirs: duel.opponent.totalScore.formatted(), won: duel.won,
-                                                         url: ShareLinks.run(submitAnswer?.id ?? serverId), noun: ShareService.noun),
-                               from: anchor)
-        }
-    }
-
-    /// Why a run isn't verified — the result and MY RUNS say it the same way.
+    /// Why a run isn't verified — the result and My phone say it the same way.
     static func validityNote(_ flags: Int) -> String {
         var notes: [String] = []
         if flags & BenchFlag.powerEvent != 0 { notes.append("charger connected during the run") }

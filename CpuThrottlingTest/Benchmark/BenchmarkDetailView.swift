@@ -117,86 +117,91 @@ struct BenchmarkDetailOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.85).ignoresSafeArea().onTapGesture(perform: onClose)
-            VStack(spacing: 14) {
-                header
-                if let lines = detail?.highlights, !lines.isEmpty { HighlightLines(lines: lines, alignment: .leading) }
-                HStack(spacing: 8) {
-                    AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) { RunActionLabel(text: "SHARE", size: 9) }
-                    Button { AppOverlays.shared.present = .benchmark(card) } label: { RunActionLabel(text: "PRESENT", size: 9) }
-                }
-                Divider().background(Forge.hairline)
+            Forge.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 10) {
-                        if isLoading {
-                            ProgressView().tint(Forge.phasePreFlight).padding(40)
-                        } else if gone {
-                            Text("This run is no longer on the board.")
-                                .font(ThermoFont.mono(11)).foregroundColor(Forge.ink0.opacity(0.4)).padding(30)
-                        } else if let errorMessage {
-                            VStack(spacing: 8) {
-                                Text("⚠ \(errorMessage)").font(ThermoFont.mono(12, weight: .bold)).foregroundColor(Ramp.at(0.85))
-                                    .multilineTextAlignment(.center)
-                                Button { Task { await load() } } label: {
-                                    Text("RETRY").font(ThermoFont.mono(10)).foregroundColor(Forge.ink0)
-                                        .padding(.horizontal, 14).padding(.vertical, 6).background(Forge.ink0.opacity(0.1)).cornerRadius(8)
+                    VStack(alignment: .leading, spacing: 16) {
+                        ScreenHeader(title: "Run details", leadingSymbol: "xmark", leadingLabel: "Close", onLeading: onClose) {
+                            AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
+                                Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).foregroundColor(Forge.ink0)
+                                    .frame(width: 44, height: 44).background(Circle().fill(Forge.surface))
+                                    .overlay(Circle().stroke(DS.hair, lineWidth: 1))
+                            }
+                            .accessibilityLabel("Share")
+                        }
+                        header
+                        if let lines = detail?.highlights, !lines.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(Array(lines.prefix(3).enumerated()), id: \.offset) { i, h in
+                                    HStack(alignment: .top, spacing: 10) {
+                                        Image(systemName: i == 0 ? "star.fill" : "arrow.up.right").font(.system(size: 13, weight: .bold))
+                                            .foregroundColor(DS.teal).frame(width: 18).padding(.top, 2).accessibilityHidden(true)
+                                        Text(h.text).dsBody(15, color: Forge.ink0)
+                                    }
                                 }
                             }
-                            .padding(30)
+                        }
+                        if isLoading {
+                            ProgressView().tint(DS.teal).frame(maxWidth: .infinity).padding(40)
+                        } else if gone {
+                            Text("This run is no longer on the rankings.").dsBody(14).padding(.vertical, 20)
+                        } else if let errorMessage {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(errorMessage).dsBody(14, color: DS.emberText)
+                                Button("Try again") { Task { await load() } }
+                                    .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 14)).frame(width: 160)
+                            }
                         } else if let detail {
                             ForEach(detail.sections) { sectionCard($0) }
                         }
+                        Button { AppOverlays.shared.present = .benchmark(card) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.rectangle").font(.system(size: 13, weight: .semibold))
+                                Text("Present").font(ThermoFont.display(13, weight: .bold))
+                            }
+                            .foregroundColor(Forge.ink0).frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(DS.hair2, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
+                }
+                if onCompare != nil || canChallenge {
+                    HStack(spacing: 10) {
+                        if let onCompare { Button("Compare", action: onCompare).buttonStyle(SecondaryButtonStyle(height: 56)) }
+                        // this run becomes the challenge the next benchmark answers; Home shows it
+                        if canChallenge {
+                            Button("Take the challenge") {
+                                ChallengeStore.shared.receive(entry.id, source: "board",
+                                                              opponent: detail.map(ChallengeOpponent.init) ?? ChallengeOpponent(entry))
+                                onClose()
+                            }
+                            .buttonStyle(PrimaryButtonStyle(height: 56, color: CompareColor.b))
+                        }
+                    }
+                    .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
                 }
             }
-            .padding(20)
-            .frame(maxWidth: Forge.columnWidth, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 24).fill(Forge.raised)
-                .overlay(RoundedRectangle(cornerRadius: 24).stroke(Forge.hairline, lineWidth: 1)))
-            .padding(16)
+            .frame(maxWidth: Forge.columnWidth)
         }
         .task { await load() }
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.name).font(ThermoFont.mono(16, weight: .black)).foregroundColor(Forge.ink0)
-                let d = detail
-                let os = LeaderboardService.osLabel(d?.os ?? entry.os, d?.osVersion ?? entry.osVersion)
-                Text([d?.socModel ?? entry.socModel, d?.gpuName ?? entry.gpuName, os, d?.appVersion.map { "app \($0)" }, d?.date]
-                        .compactMap { $0 }.joined(separator: " · "))
-                    .font(ThermoFont.mono(9)).foregroundColor(Forge.ink0.opacity(0.4))
-                Text((d?.totalScore ?? entry.totalScore).formatted()).font(ThermoFont.mono(30, weight: .black)).foregroundColor(Forge.ink0)
-                Text("TOTAL POINTS").font(ThermoFont.mono(7)).foregroundColor(Forge.ink2)
+        let d = detail
+        let os = LeaderboardService.osLabel(d?.os ?? entry.os, d?.osVersion ?? entry.osVersion)
+        return VStack(alignment: .leading, spacing: 8) {
+            ScreenTitle(entry.name, size: 28)
+            Text([d?.socModel ?? entry.socModel, d?.gpuName ?? entry.gpuName, os, d?.appVersion.map { "app \($0)" }, d?.date]
+                    .compactMap { $0 }.joined(separator: " · "))
+                .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                Text((d?.totalScore ?? entry.totalScore).formatted()).font(ThermoFont.mono(40, weight: .bold)).foregroundColor(Forge.ink0)
+                Text("points").font(ThermoFont.display(15)).foregroundColor(Forge.ink1)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
-                if let onCompare { headerButton("⇄ COMPARE", Forge.phaseMeasured, action: onCompare) }
-                // this run becomes the challenge the next benchmark answers; the start screen shows it
-                if canChallenge {
-                    headerButton("TAKE THE CHALLENGE", CompareColor.b) {
-                        ChallengeStore.shared.receive(entry.id, source: "board",
-                                                      opponent: detail.map(ChallengeOpponent.init) ?? ChallengeOpponent(entry))
-                        onClose()
-                    }
-                }
-            }
-            Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundColor(Forge.ink0)
-                    .frame(width: 32, height: 32).background(Forge.ink0.opacity(0.08)).clipShape(Circle())
-            }
+            .accessibilityElement(children: .combine)
+            ConditionChip(text: "Verified", kind: .good)
         }
-    }
-
-    private func headerButton(_ text: String, _ color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(ThermoFont.mono(9, weight: .black)).foregroundColor(color).lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(color.opacity(0.1)).cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.5), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 
     private func sectionCard(_ s: BenchmarkDetail.Section) -> some View {
@@ -207,12 +212,14 @@ struct BenchmarkDetailOverlay: View {
                 withAnimation(.easeOut(duration: 0.2)) { if open { expanded.remove(s.key) } else { expanded.insert(s.key) } }
             } label: {
                 HStack {
-                    Text(s.title).font(ThermoFont.mono(13, weight: .black)).foregroundColor(color)
+                    Circle().fill(color).frame(width: 8, height: 8)
+                    Text(s.title).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
                     Spacer()
-                    Text(s.score.formatted()).font(ThermoFont.mono(16, weight: .black)).foregroundColor(Forge.ink0)
+                    Text(s.score.formatted()).font(ThermoFont.mono(16, weight: .bold)).foregroundColor(Forge.ink0)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundColor(Forge.ink2)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -220,26 +227,25 @@ struct BenchmarkDetailOverlay: View {
                 ForEach(Array(s.groups.enumerated()), id: \.offset) { _, g in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(g.title.uppercased()).font(ThermoFont.mono(9, weight: .bold)).foregroundColor(Forge.ink1)
+                            Text(g.title).font(ThermoFont.display(13, weight: .bold)).foregroundColor(Forge.ink1)
                             Spacer()
-                            if let p = g.points { Text("\(p.formatted()) PTS").font(ThermoFont.mono(9, weight: .bold)).foregroundColor(color) }
+                            if let p = g.points { Text("\(p.formatted()) points").font(ThermoFont.mono(11, weight: .bold)).foregroundColor(color) }
                         }
                         ForEach(Array(g.rows.enumerated()), id: \.offset) { _, r in
                             HStack(alignment: .top) {
-                                Text(r.label).font(ThermoFont.mono(10)).foregroundColor(Forge.ink2)
+                                Text(r.label).font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
                                 Spacer(minLength: 12)
-                                Text(r.value).font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.ink0).multilineTextAlignment(.trailing)
+                                Text(r.value).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(Forge.ink0).multilineTextAlignment(.trailing)
                             }
                         }
                     }
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Forge.surface)
-        .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(color.opacity(0.3), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
     }
 
     private func load() async {

@@ -14,25 +14,24 @@ struct DuelBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Engraved(text: "CHALLENGE", color: CompareColor.b, size: 10)
-            Text(duel.headline).font(ThermoFont.mono(17, weight: .black)).foregroundColor(Forge.ink0)
+            Text(duel.headline).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(duel.detail).font(ThermoFont.mono(9)).foregroundColor(Forge.ink1)
+            Text(duel.detail).font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
                 .fixedSize(horizontal: false, vertical: true)
             legend
             VStack(spacing: 9) {
                 ForEach(duel.sections, id: \.key) { row($0) }
             }
             AnchoredButton(action: onSend) {
-                Text("SEND IT BACK").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
-                    .frame(maxWidth: .infinity).padding(.vertical, 14).background(CompareColor.b).cornerRadius(12)
+                Text("Send it back").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.bg)
+                    .frame(maxWidth: .infinity, minHeight: 48).background(RoundedRectangle(cornerRadius: 14).fill(CompareColor.b))
             }
             .padding(.top, 2)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Forge.surface)
-        .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(CompareColor.b.opacity(0.35), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(CompareColor.b.opacity(0.35), lineWidth: 1))
     }
 
     /// Which colour is which.
@@ -40,12 +39,12 @@ struct DuelBlock: View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Circle().fill(CompareColor.a).frame(width: 8, height: 8)
-                Text(device).font(ThermoFont.mono(9, weight: .bold)).foregroundColor(CompareColor.a).lineLimit(1)
+                Text(device).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(CompareColor.a).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text("VS").font(ThermoFont.mono(8, weight: .black)).foregroundColor(Forge.ink2)
+            Text("vs").font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink2)
             HStack(spacing: 6) {
-                Text(duel.opponent.deviceModel).font(ThermoFont.mono(9, weight: .bold)).foregroundColor(CompareColor.b).lineLimit(1)
+                Text(duel.opponent.deviceModel).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(CompareColor.b).lineLimit(1)
                 Circle().fill(CompareColor.b).frame(width: 8, height: 8)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -55,7 +54,7 @@ struct DuelBlock: View {
     private func row(_ s: DuelSection) -> some View {
         let top = max(s.mine, s.theirs)
         return HStack(alignment: .center, spacing: 8) {
-            Text(s.title).font(ThermoFont.mono(8, weight: .bold)).foregroundColor(Forge.ink1)
+            Text(s.title).font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink1)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(width: 74, alignment: .leading)
             VStack(spacing: 3) {
@@ -75,7 +74,7 @@ struct DuelBlock: View {
                 }
             }
             .frame(height: 5)
-            Text(value.formatted()).font(ThermoFont.mono(8, weight: .bold)).foregroundColor(color)
+            Text(value.formatted()).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(color)
                 .lineLimit(1).frame(width: 46, alignment: .trailing)
         }
     }

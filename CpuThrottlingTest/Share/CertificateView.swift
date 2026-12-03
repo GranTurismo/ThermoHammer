@@ -39,15 +39,24 @@ struct CertificateRequest {
     let total: Int
 }
 
+/**
+ The phone check (BuyCheck.dc.html) — the health certificate, redrawn: "Sold as" and the model, the verdict from the
+ same rules as the result (typical / below typical / not enough runs yet), what the run measured against other units
+ of the model, and the proof: the run's public page as a QR code shown by the device itself.
+ */
 struct CertificateView: View {
     let request: CertificateRequest
     let onClose: () -> Void
     @ObservedObject private var history = BenchmarkHistoryStore.shared
     @ObservedObject private var network = NetworkMonitor.shared
+    @ObservedObject private var statsStore = ModelStatsStore.shared
+    @ObservedObject private var stressHistory = RunHistoryStore.shared
     @State private var submitting = false
     @State private var submitError: String?
 
     private var serverId: Int? { history.record(request.record.id)?.serverId ?? request.record.serverId }
+    private var record: BenchmarkRecord { history.record(request.record.id) ?? request.record }
+    private var title: String { DS.deviceNoun == "phone" ? "Phone check" : "\(DS.deviceNoun) check" }
 
     /// "96% of the median iPhone 15 (41 runs)", from this run's Phone Health.
     private var healthLine: String? {
@@ -55,83 +64,178 @@ struct CertificateView: View {
         return "\(m.percent)% of the median \(m.model) (\(m.runs) runs)"
     }
 
+    private var state: ResultVerdict.State {
+        ResultVerdict.state(total: request.total, stats: ResultVerdict.Stats(statsStore.stats),
+                            submittedAndVerified: record.submitted && record.validityFlags == 0)
+    }
+
     var body: some View {
-        ForgeOverlayScrim {
-            ForgeCard {
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView(showsIndicators: false) { content }
+        ZStack {
+            Forge.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ScreenHeader(title: title, leadingSymbol: "xmark", leadingLabel: "Close", onLeading: onClose)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Eyebrow("Sold as")
+                            ScreenTitle(request.device, size: 24)
+                            Text("\(request.os) · Checked \(ShareLinks.cardDate(request.record.timestamp))")
+                                .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
+                        }
+                        verdictCard
+                        checks
+                        if let id = serverId { proof(id) } else { notOnTheBoard }
+                        Text("A below-typical result can also mean wear or heat, so this report says “below typical”, never “fake”.")
+                            .dsBody(12, color: Forge.ink2)
+                    }
+                    .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
+                }
+                if let id = serverId {
+                    let url = ShareLinks.certificate(id)
+                    HStack(spacing: 10) {
+                        Button("Done", action: onClose).buttonStyle(SecondaryButtonStyle(height: 56))
+                            .keyboardShortcut(.cancelAction)
+                        AnchoredButton(action: { anchor in
+                            let items: [Any] = [ShareLinks.certificateText(device: request.device, url: url)] + [URL(string: url)].compactMap { $0 }
+                            AppTelemetry.logResultShared(kind: "certificate", onBoard: true)
+                            ShareSheet.present(items, from: anchor)
+                        }) {
+                            Text("Share report").font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.bg)
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                                .background(RoundedRectangle(cornerRadius: 16).fill(DS.teal))
+                        }
+                    }
+                    .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
                 }
             }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 14).padding(.vertical, 24)
+            .frame(maxWidth: Forge.columnWidth)
         }
+        .task(id: network.isConnected) { await statsStore.load() }
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                StatusLED(color: Forge.phaseMeasured)
-                Engraved(text: "VERIFIED HEALTH CERTIFICATE", color: Forge.phaseMeasured, size: 10)
-                Spacer()
-                Button(action: onClose) { Text("✕").font(ThermoFont.mono(12)).foregroundColor(Forge.ink2).padding(.horizontal, 6) }
-                    .keyboardShortcut(.cancelAction)
-            }
-            if let id = serverId { certificate(id) } else { notOnTheBoard }
-        }
-    }
-
-    private func certificate(_ id: Int) -> some View {
-        let url = ShareLinks.certificate(id)
-        return VStack(alignment: .leading, spacing: 12) {
-            CertificateCard(device: request.device, line: "\(request.os) · \(ShareLinks.cardDate(request.record.timestamp))",
-                            total: request.total, healthLine: healthLine, url: url)
-            Text("Buyer: scan this code from the \(ShareService.noun) being sold. The page shows this exact run as the server verified it.")
-                .font(ThermoFont.mono(9)).foregroundColor(Forge.ink1)
+    private var verdictCard: some View {
+        let below = state == .below
+        let color = below ? DS.amber : state == .none || state == .few || state == .first ? Forge.ink1 : DS.teal
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                AnchoredButton(action: { anchor in
-                    let items: [Any] = [ShareLinks.certificateText(device: request.device, url: url)] + [URL(string: url)].compactMap { $0 }
-                    AppTelemetry.logResultShared(kind: "certificate", onBoard: true)
-                    ShareSheet.present(items, from: anchor)
-                }) {
-                    Text("SHARE LINK").font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.bg)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12).background(Forge.phaseMeasured).cornerRadius(10)
-                }
-                Button(action: onClose) {
-                    Text("DONE").font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.ink0)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12).background(Forge.interact).cornerRadius(10)
+                IconCircle(systemName: below ? "exclamationmark" : state == .fastest || state == .normal ? "checkmark" : "minus", color: color)
+                Text(ResultVerdict.phoneCheckLine(state, model: request.device))
+                    .font(ThermoFont.display(18, weight: .bold)).foregroundColor(Forge.ink0)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("\(DS.points(request.total)) points" + (healthLine.map { " · \($0)" } ?? ""))
+                .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
+        }
+        .dsCard(padding: 16, fill: color.opacity(0.07), border: color.opacity(0.4))
+    }
+
+    /// What the run measured: each section against the model's median, and the stress test's sustained speed if one ran.
+    private var checks: some View {
+        let medians = statsStore.stats?.sections ?? [:]
+        let scores = record.sectionScores
+        let stress = stressHistory.records.filter { $0.deviceModel == request.device && ValidityFlag.submittable($0.validityFlags) }
+            .max { $0.timestamp < $1.timestamp }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Checks").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0).padding(.bottom, 6)
+            checkRow(ok: record.validityFlags == 0, title: record.validityFlags == 0 ? "Verified run" : "Unverified run",
+                     value: record.validityFlags == 0 ? "cool, unplugged" : "flagged")
+            ForEach(DS.sectionKeys, id: \.self) { key in
+                if let p = scores[key] {
+                    let d = SectionDiff(key: key, label: DS.sectionName(key), points: p, median: medians[key])
+                    checkRow(ok: (d.percent ?? 0) > -10, title: DS.sectionName(key),
+                             value: d.percent == nil ? DS.points(p) : "\(d.percentText) vs typical")
                 }
             }
+            if let s = stress {
+                checkRow(ok: s.capacity >= 70, title: "Sustained speed",
+                         value: "keeps \(Int(s.capacity.rounded()))% · \([5, 15, 30][min(2, max(0, s.durationType))]) min")
+            }
+        }
+        .dsCard(padding: 16)
+    }
+
+    private func checkRow(ok: Bool, title: String, value: String) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(DS.divider).frame(height: 1)
+            HStack(spacing: 10) {
+                Image(systemName: ok ? "checkmark" : "exclamationmark").font(.system(size: 11, weight: .bold))
+                    .foregroundColor(ok ? DS.teal : DS.amber)
+                    .frame(width: 22, height: 22).background(Circle().fill((ok ? DS.teal : DS.amber).opacity(0.13)))
+                Text(title).font(ThermoFont.display(14, weight: .bold)).foregroundColor(Forge.ink0)
+                Spacer(minLength: 6)
+                Text(value).font(ThermoFont.mono(12)).foregroundColor(ok ? Forge.ink1 : DS.amber).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(minHeight: 46)
+            .accessibilityElement(children: .combine)
         }
     }
 
-    /// Not submitted yet: the certificate is the run's page on the site, so it has to be on the leaderboard first.
+    private func proof(_ id: Int) -> some View {
+        let url = ShareLinks.certificate(id)
+        return HStack(alignment: .center, spacing: 14) {
+            if let qr = QrCode.image(url) {
+                Image(decorative: qr, scale: 1).resizable().interpolation(.none)
+                    .frame(width: 96, height: 96)
+                    .accessibilityLabel("QR code of the report's link")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Verified run #\(id)").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                Text(ShareLinks.display(url)).font(ThermoFont.mono(11)).foregroundColor(DS.teal).lineLimit(2).minimumScaleFactor(0.7)
+                Text("Buyer: scan this code from the \(ShareService.noun) being sold. The page shows this exact run as our server verified it.")
+                    .dsBody(12, color: Forge.ink2)
+            }
+        }
+        .dsCard(padding: 16)
+    }
+
+    /// Not submitted yet: the report is the run's page on the site, so it has to be on the rankings first.
     private var notOnTheBoard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("The certificate is a page on thermohammer.gtgroup.dev, so the run has to be on the leaderboard first.")
-                .font(ThermoFont.mono(10)).foregroundColor(Forge.ink0)
-            if let submitError { Text(submitError).font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.85)) }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("The report is a page on thermohammer.gtgroup.dev, so the run has to be on the rankings first.").dsBody(14)
+            if let submitError { Text(submitError).font(ThermoFont.display(13)).foregroundColor(DS.emberText) }
             if !network.isConnected {
-                Text("No internet connection. Turn on Wi-Fi or mobile data to submit this run.")
-                    .font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.5))
+                Text("No internet connection. Turn on Wi-Fi or mobile data to add this run.").dsBody(13, color: DS.amber)
             } else {
-                Button {
+                Button(submitting ? "Adding…" : "Add to the rankings") {
                     submitting = true
                     submitError = nil
                     Task {
                         do { _ = try await BenchmarkUpload.submitAndRemember(request.record) } catch { submitError = error.localizedDescription }
                         submitting = false
                     }
-                } label: {
-                    Text(submitting ? "SUBMITTING…" : "SUBMIT TO LEADERBOARD").font(ThermoFont.mono(12, weight: .black)).foregroundColor(Forge.bg)
-                        .frame(maxWidth: .infinity).padding(.vertical, 14).background(Forge.phaseMeasured).cornerRadius(12)
                 }
+                .buttonStyle(PrimaryButtonStyle(height: 52))
                 .disabled(submitting)
             }
-            Button(action: onClose) {
-                Text("DONE").font(ThermoFont.mono(11, weight: .bold)).foregroundColor(Forge.ink1)
-                    .frame(maxWidth: .infinity).padding(.vertical, 11).background(Forge.interact).cornerRadius(10)
+        }
+        .dsCard(padding: 16)
+    }
+}
+
+/** The phone check with no verified run to show yet: what it is, and the benchmark that makes one. */
+struct PhoneCheckIntro: View {
+    let onRun: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack {
+            Forge.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ScreenHeader(title: DS.deviceNoun == "phone" ? "Phone check" : "\(DS.deviceNoun) check", onLeading: onClose)
+                        IconCircle(systemName: "checkmark.shield.fill", color: DS.ice, size: 48)
+                        ScreenTitle("Before you buy or sell", size: 28)
+                        Text("A verified benchmark run becomes a report a buyer can trust: how this \(DS.deviceNoun) compares with others of its model, on a public page shown as a QR code by the \(DS.deviceNoun) itself.")
+                            .dsBody()
+                        Text("There's no verified run yet. Run the benchmark, cool and unplugged, then come back here.").dsBody(14, color: Forge.ink2)
+                    }
+                    .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
+                }
+                Button("Run benchmark", action: onRun).buttonStyle(PrimaryButtonStyle(height: 60))
+                    .padding(.horizontal, DS.pad).padding(.bottom, 12)
             }
+            .frame(maxWidth: Forge.columnWidth)
         }
     }
 }

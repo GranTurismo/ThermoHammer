@@ -24,7 +24,7 @@ enum Forge {
     static let hairline = Color.white.opacity(0.08)
     static let ink0     = Color(hex: 0xEAF4F4)  // primary data text
     static let ink1     = Color(hex: 0x9FB4BC)  // secondary text
-    static let ink2     = Color(hex: 0x5A6B73)  // engraved labels / annotations
+    static let ink2     = Color(hex: 0x7D919A)  // eyebrows, captions (4.5:1 on bg and surface)
 
     static let phasePreFlight   = Color(hex: 0x4A9EFF)  // signal blue
     static let phaseCooldown    = Color(hex: 0x5BC8FF)  // ice blue — shedding heat

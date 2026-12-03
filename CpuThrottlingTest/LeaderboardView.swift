@@ -115,7 +115,7 @@ struct LeaderboardView: View {
     
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Forge.bg.ignoresSafeArea()
             
             VStack(spacing: 0) {
                 // Header Bar
@@ -197,32 +197,16 @@ struct LeaderboardView: View {
     
     // Header section view
     private var headerView: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("GLOBAL LEADERBOARD")
-                    .font(ThermoFont.mono(18, weight: .black))
-                    .tracking(1.5)
-                    .foregroundColor(.white)
-                Text("Select 2 Tests to Compare side-by-side")
-                    .font(ThermoFont.mono(10))
-                    .foregroundColor(.secondary)
-            }
+        HStack(spacing: 8) {
+            Text("Tap the scales on two runs to compare them.")
+                .font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            
-            Button(action: {
-                Task { await loadData() }
-            }) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(8)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(Circle())
-            }
+            IconButton(systemName: "arrow.clockwise", label: "Reload") { Task { await loadData() } }
         }
-        .padding(.horizontal)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        .padding(.horizontal, DS.pad)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
     }
     
     // Loading View
@@ -281,20 +265,16 @@ struct LeaderboardView: View {
                     .foregroundColor(.secondary)
                     .font(.system(size: 14))
                 
-                TextField("Search model, vendor, or OS...", text: $searchText)
-                    .font(ThermoFont.mono(12))
-                    .foregroundColor(.white)
+                TextField("", text: $searchText, prompt: Text("Search model, maker or OS").foregroundColor(Forge.ink2))
+                    .font(ThermoFont.display(15))
+                    .foregroundColor(Forge.ink0)
                     .disableAutocorrection(true)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Color.white.opacity(0.04))
-            .cornerRadius(12)
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .padding(.horizontal)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Forge.surface))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.hair, lineWidth: 1))
+            .padding(.horizontal, DS.pad)
             
             // Client-Side Filters Scroll Row
             ScrollView(.horizontal, showsIndicators: false) {
@@ -302,11 +282,11 @@ struct LeaderboardView: View {
                     let myDeviceModel = LeaderboardService.shared.getDeviceModelName()
                     let myOSVersion = UIDevice.current.systemVersion
                     
-                    customFilterChip(selected: showOnlyMyDevice, label: "Device: \(myDeviceModel)") {
+                    customFilterChip(selected: showOnlyMyDevice, label: "My model: \(myDeviceModel)") {
                         showOnlyMyDevice.toggle()
                     }
                     
-                    customFilterChip(selected: showOnlyMyOSVersion, label: "OS: v\(myOSVersion)") {
+                    customFilterChip(selected: showOnlyMyOSVersion, label: "My OS version: \(myOSVersion)") {
                         showOnlyMyOSVersion.toggle()
                     }
                     
@@ -314,10 +294,10 @@ struct LeaderboardView: View {
                         selected: selectedDurationFilter != nil,
                         label: {
                             switch selectedDurationFilter {
-                            case 0: return "Duration: 5 Min"
-                            case 1: return "Duration: 15 Min"
-                            case 2: return "Duration: 30 Min"
-                            default: return "Duration: All"
+                            case 0: return "5 min runs"
+                            case 1: return "15 min runs"
+                            case 2: return "30 min runs"
+                            default: return "Any duration"
                             }
                         }()
                     ) {
@@ -331,7 +311,7 @@ struct LeaderboardView: View {
                         }()
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, DS.pad)
             }
             .padding(.bottom, 4)
             
@@ -340,18 +320,16 @@ struct LeaderboardView: View {
                     pendingSection
                     
                     HStack {
-                        Text("ONLINE RANKINGS")
-                            .font(ThermoFont.mono(11, weight: .bold))
-                            .foregroundColor(.secondary)
+                        Eyebrow("Online rankings")
                         Spacer()
                     }
                     .padding(.vertical, 4)
                     
                     if filteredEntries.isEmpty {
                         VStack(spacing: 10) {
-                            Text(rankedEntries.isEmpty && platform != .all ? "No \(platform.name) runs yet." : "NO ENTRIES FOUND")
-                                .font(ThermoFont.mono(11, weight: .bold))
-                                .foregroundColor(.secondary)
+                            Text(rankedEntries.isEmpty && platform != .all ? "No \(platform.name) runs yet." : "No runs match.")
+                                .font(ThermoFont.display(14))
+                                .foregroundColor(Forge.ink1)
                                 .padding(.top, 40)
                         }
                     } else {
@@ -360,7 +338,7 @@ struct LeaderboardView: View {
                         }
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, DS.pad)
                 .padding(.bottom, 24)
             }
         }
@@ -371,24 +349,19 @@ struct LeaderboardView: View {
         let itemRun = item.entry.toPendingTestResult()
         let isSelected = selectedCompareRuns.contains(where: { ($0.sessionId > 0 && itemRun.sessionId > 0) ? $0.sessionId == itemRun.sessionId : $0.id == itemRun.id })
         let threadText = (item.entry.testThreadingType ?? 1) == 0 ? "1 THREAD" : "MULTI"
-        let threadColor = (item.entry.testThreadingType ?? 1) == 0 ? Color.orange : Color.green
         
         return HStack(spacing: 10) {
             // Compare button toggle (ICON ONLY, NO TEXT)
             Button(action: { toggleCompareRun(itemRun) }) {
-                Text(isSelected ? "✓" : "⚖️")
-                    .font(ThermoFont.mono(12, weight: .bold))
-                    .foregroundColor(isSelected ? .black : Forge.phaseMeasured)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(isSelected ? Forge.phaseMeasured : Color.white.opacity(0.05))
-                    .cornerRadius(8)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(isSelected ? Forge.phaseMeasured : Color.white.opacity(0.15), lineWidth: 1)
-                    )
+                Image(systemName: isSelected ? "checkmark" : "scalemass")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(isSelected ? Forge.bg : DS.teal)
+                    .frame(width: 40, height: 40)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? DS.teal : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? DS.teal : DS.hair2, lineWidth: 1))
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityLabel(isSelected ? "Selected for comparing" : "Compare this run")
 
             Button(action: {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -415,56 +388,33 @@ struct LeaderboardView: View {
                 }
             }) {
                 HStack(spacing: 10) {
-                    // Rank Number / Badge
-                    ZStack {
-                        if item.rank == 1 {
-                            Circle()
-                                .fill(LinearGradient(colors: [Color(red: 0.98, green: 0.8, blue: 0.2), Color(red: 0.9, green: 0.65, blue: 0.0)], startPoint: .top, endPoint: .bottom))
-                                .frame(width: 28, height: 28)
-                            Text("1")
-                                .font(ThermoFont.mono(11, weight: .black))
-                                .foregroundColor(.black)
-                        } else if item.rank == 2 {
-                            Circle()
-                                .fill(LinearGradient(colors: [Color(red: 0.85, green: 0.85, blue: 0.85), Color(red: 0.65, green: 0.65, blue: 0.65)], startPoint: .top, endPoint: .bottom))
-                                .frame(width: 28, height: 28)
-                            Text("2")
-                                .font(ThermoFont.mono(11, weight: .black))
-                                .foregroundColor(.black)
-                        } else if item.rank == 3 {
-                            Circle()
-                                .fill(LinearGradient(colors: [Color(red: 0.8, green: 0.5, blue: 0.3), Color(red: 0.6, green: 0.35, blue: 0.2)], startPoint: .top, endPoint: .bottom))
-                                .frame(width: 28, height: 28)
-                            Text("3")
-                                .font(ThermoFont.mono(11, weight: .black))
-                                .foregroundColor(.black)
-                        } else {
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.white.opacity(0.04))
-                                .frame(width: 28, height: 28)
-                            Text("#\(item.rank)")
-                                .font(ThermoFont.mono(9, weight: .bold))
-                                .foregroundColor(.secondary)
-                        }
-                    }
+                    Text("\(item.rank)")
+                        .font(ThermoFont.mono(13, weight: .bold))
+                        .foregroundColor(item.rank <= 3 ? Forge.ink0 : Forge.ink2)
+                        .frame(width: 28, alignment: .leading)
                     
                     // Device info & Thread Badge
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(item.entry.deviceManufacturer) \(item.entry.deviceModel)")
-                            .font(ThermoFont.mono(12, weight: .bold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text("\(item.entry.deviceManufacturer) \(item.entry.deviceModel)")
+                                .font(ThermoFont.display(15, weight: .bold))
+                                .foregroundColor(Forge.ink0)
+                                .lineLimit(1)
+                            if item.entry.deviceModel.caseInsensitiveCompare(LeaderboardService.shared.getDeviceModelName()) == .orderedSame {
+                                Text("YOU").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(DS.teal)
+                            }
+                        }
                         
                         HStack(spacing: 4) {
                             Text(LeaderboardService.osLabel(item.entry.os, item.entry.osVersion))
-                                .font(ThermoFont.mono(8))
-                                .foregroundColor(.secondary)
-                            Text("•")
-                                .font(.system(size: 8))
-                                .foregroundColor(.secondary)
-                            Text(threadText)
-                                .font(ThermoFont.mono(8, weight: .bold))
-                                .foregroundColor(threadColor)
+                                .font(ThermoFont.mono(11))
+                                .foregroundColor(Forge.ink2)
+                            Text("·")
+                                .font(ThermoFont.mono(11))
+                                .foregroundColor(Forge.ink2)
+                            Text(threadText == "MULTI" ? "all cores" : "1 thread")
+                                .font(ThermoFont.mono(11))
+                                .foregroundColor(Forge.ink2)
                         }
                     }
                     
@@ -473,23 +423,27 @@ struct LeaderboardView: View {
                     // Stability score
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(String(format: "%.1f%%", item.stability))
-                            .font(ThermoFont.mono(13, weight: .black))
-                            .foregroundColor(stabilityColor(for: item.stability))
-                        Text("STABILITY")
-                            .font(ThermoFont.mono(7, weight: .bold))
-                            .foregroundColor(.secondary)
+                            .font(ThermoFont.mono(15, weight: .bold))
+                            .foregroundColor(Forge.ink0)
+                        Text("kept")
+                            .font(ThermoFont.mono(11))
+                            .foregroundColor(Forge.ink2)
                     }
                 }
             }
             .buttonStyle(PlainButtonStyle())
         }
-        .padding(12)
-        .background(Color(white: 0.08).opacity(0.6))
-        .cornerRadius(16)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(minHeight: 52)
+        .background(RoundedRectangle(cornerRadius: 14).fill(isMine(item) ? DS.teal.opacity(0.08) : Forge.surface))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(isSelected ? Forge.phaseMeasured : Color.white.opacity(0.06), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(isSelected ? Forge.phaseMeasured : isMine(item) ? DS.teal.opacity(0.45) : DS.hair, lineWidth: 1)
         )
+    }
+
+    private func isMine(_ item: EntryWithStability) -> Bool {
+        item.entry.deviceModel.caseInsensitiveCompare(LeaderboardService.shared.getDeviceModelName()) == .orderedSame
     }
 
     private func loadData() async {
@@ -941,20 +895,6 @@ struct LeaderboardView: View {
     }
     
     private func customFilterChip(selected: Bool, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(ThermoFont.mono(9, weight: .bold))
-                .foregroundColor(selected ? Color(red: 0.95, green: 0.7, blue: 0.1) : .white.opacity(0.6))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(selected ? Color(red: 0.95, green: 0.7, blue: 0.1).opacity(0.2) : Color.white.opacity(0.04))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(selected ? Color(red: 0.95, green: 0.7, blue: 0.1) : Color.white.opacity(0.08), lineWidth: 1)
-                )
-        }
+        FilterChip(text: label, on: selected, action: action)
     }
 }
