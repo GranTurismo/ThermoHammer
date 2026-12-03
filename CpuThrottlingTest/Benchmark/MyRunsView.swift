@@ -87,7 +87,7 @@ struct MyPhoneScreen<StressUpdate: View>: View {
                     .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text("Your last benchmark: \(p.last.score.formatted()) points · \(p.last.timestamp.formatted(.dateTime.day().month(.abbreviated))), on \(osName) \(p.last.osVersion ?? "?")"
+                Text("Your last benchmark: \(DS.points(p.last.score)) points · \(p.last.timestamp.formatted(.dateTime.day().month(.abbreviated))), on \(osName) \(p.last.osVersion ?? "?")"
                      + (p.last.osVersion == p.nowOsVersion ? p.last.osBuild.map { " (\($0))" } ?? "" : "")
                      + ". Run it again to see what the update changed.")
                     .dsBody(13)
@@ -131,7 +131,7 @@ struct MyPhoneScreen<StressUpdate: View>: View {
                         if let c = row.changePct {
                             Text(MyRuns.changeText(c)).font(ThermoFont.mono(11)).foregroundColor(c < -3 ? DS.amber : Forge.ink2)
                         }
-                        Text(r.score.formatted()).font(ThermoFont.mono(17, weight: .bold)).foregroundColor(Forge.ink0)
+                        ThermoNumber.mono(r.score, size: 17).foregroundColor(Forge.ink0)
                         Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundColor(Forge.ink2)
                     }
                     WrapLayout(spacing: 5, lineSpacing: 5) {

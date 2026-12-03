@@ -2,7 +2,7 @@ import SwiftUI
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WELCOME — what ThermoHammer is and why its numbers can be trusted, on six
-// pages: the instrument, its five sections, the same work on every platform,
+// pages: what it is, its five sections, the same work on every platform,
 // scoring that can't be gamed, Phone Health and the heat test. The pictures
 // are drawn live (a TimelineView per picture, only for the pages in view);
 // each page plays its entrance as it slides in, and the pictures lag the
@@ -25,24 +25,24 @@ struct WelcomeView: View {
     @State private var moves = 0                  // page changes so far: only the latest one tidies up
 
     private let pages: [WelcomePage] = [
-        WelcomePage(kicker: "THERMOHAMMER", title: "The benchmark that tells the truth",
+        WelcomePage(kicker: "ThermoHammer", title: "The benchmark that tells the truth",
                     body: "Five sections, scored on our server, the same test on every phone — and the only one that also tells you when your phone gets too hot to keep up.",
                     accent: Forge.phaseMeasured, art: 0),
-        WelcomePage(kicker: "01 · FIVE SECTIONS", title: "One honest score",
+        WelcomePage(kicker: "1 · Five sections", title: "One honest score",
                     body: "Processor, memory and storage, 3D graphics with ray tracing, everyday apps and AI image models. Each test is 9,000 points on a Snapdragon 8 Elite.",
-                    accent: Ramp.at(0.25), art: 1),
-        WelcomePage(kicker: "02 · SAME WORK EVERYWHERE", title: "Byte-identical on every platform",
+                    accent: DS.teal, art: 1),
+        WelcomePage(kicker: "2 · Same work everywhere", title: "Byte-identical on every platform",
                     body: "Every device runs the very same C\u{2060}+\u{2060}+, the same 3D scenes and the same AI models, so a score means the same thing wherever it was made.",
                     accent: Forge.phaseCooldown, art: 2),
-        WelcomePage(kicker: "03 · CAN'T BE GAMED", title: "Scored where no one can tune for it",
+        WelcomePage(kicker: "3 · Can't be gamed", title: "Scored where no one can tune for it",
                     body: "Phone makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, unplugged, nothing else running — reach the leaderboard.",
                     accent: Forge.phaseCalibration, art: 3),
-        WelcomePage(kicker: "04 · PHONE HEALTH", title: "Is your phone as fast as it should be?",
+        WelcomePage(kicker: "4 · Phone health", title: "Is your phone as fast as it should be?",
                     body: "Every run is compared with other units of your model and with your own past runs. If it's slower, you find out why: heat, background apps, full storage or an update.",
-                    accent: Ramp.at(0.5), art: 4),
-        WelcomePage(kicker: "05 · THE HEAT TEST", title: "See when it starts to throttle",
+                    accent: DS.amber, art: 4),
+        WelcomePage(kicker: "5 · The heat test", title: "See when it starts to throttle",
                     body: "The stress test hammers the chip for 5 to 30 minutes and charts every second: when it slows down, how far, and what caused it.",
-                    accent: Ramp.at(0.68), art: 5),
+                    accent: DS.emberText, art: 5),
     ]
 
     private var last: Bool { page == pages.count - 1 }
@@ -71,11 +71,15 @@ struct WelcomeView: View {
                     .animation(.easeInOut(duration: 0.5), value: page)
                 VStack(spacing: 0) {
                     HStack {
-                        Text("⌖ THERMOHAMMER").font(ThermoFont.mono(10, weight: .bold)).tracking(1.2).foregroundColor(Forge.ink1)
+                        Image("HammerMark").resizable().interpolation(.high).frame(width: 26, height: 26)
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .accessibilityHidden(true)
+                        Text("ThermoHammer").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
                         Spacer()
                         if !last {
                             Button(action: onDone) {
-                                Text("SKIP").font(ThermoFont.mono(10, weight: .bold)).tracking(1.2).foregroundColor(Forge.ink1).padding(8)
+                                Text("Skip").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink1)
+                                    .padding(.horizontal, 12).frame(minHeight: 44)
                             }
                         }
                     }
@@ -114,12 +118,10 @@ struct WelcomeView: View {
                         dots(pos: pos)
                         Spacer()
                         Button { if last { onDone() } else { go(page + 1) } } label: {
-                            Text(last ? "GET STARTED" : "NEXT  →").font(ThermoFont.mono(12, weight: .black)).tracking(1)
+                            Text(last ? "Get started" : "Next").font(ThermoFont.display(17, weight: .bold))
                                 .foregroundColor(Forge.bg)
-                                .frame(width: last ? 168 : 116, height: 48)
-                                .background(LinearGradient(colors: [pages[page].accent, pages[page].accent.opacity(0.75)],
-                                                           startPoint: .leading, endPoint: .trailing))
-                                .cornerRadius(14)
+                                .frame(width: last ? 168 : 116, height: 52)
+                                .background(RoundedRectangle(cornerRadius: 16).fill(DS.teal))
                         }
                         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: last)
                     }
@@ -159,11 +161,11 @@ struct WelcomeView: View {
             .scaleEffect(1 - min(1, abs(rel)) * 0.1)
             .opacity(1 - min(1, abs(rel)))
             VStack(alignment: .leading, spacing: 10) {
-                Text(p.kicker).font(ThermoFont.mono(10, weight: .bold)).tracking(1.2).foregroundColor(p.accent)
-                Text(p.title).font(ThermoFont.display(27, weight: .medium)).foregroundColor(Forge.ink0)
+                Text(p.kicker).font(ThermoFont.display(13, weight: .bold)).foregroundColor(p.accent)
+                Text(p.title).font(ThermoFont.display(28, weight: .bold)).tracking(-0.6).foregroundColor(Forge.ink0)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(p.body).font(ThermoFont.mono(13)).lineSpacing(5).foregroundColor(Forge.ink1)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(p.body).dsBody(16).lineSpacing(3)
             }
             .padding(.bottom, 12)
             .offset(x: -rel * 24)
@@ -213,56 +215,44 @@ private struct WelcomeArt: View {
 
     private func label(_ ctx: inout GraphicsContext, _ s: String, _ at: CGPoint, _ color: Color, _ size: CGFloat,
                        bold: Bool = false, anchor: UnitPoint = .topLeading) {
-        ctx.draw(Text(s).font(ThermoFont.mono(size, weight: bold ? .black : .bold)).tracking(size * 0.06).foregroundColor(color),
+        ctx.draw(Text(s).font(ThermoFont.display(size + 1, weight: bold ? .bold : .medium)).foregroundColor(color),
                  at: at, anchor: anchor)
     }
 
-    /** The instrument: rings of the thermal ramp turning around a glowing core, a strike every few seconds. */
+    /** The app's mark over a soft glow, the five sections closing a ring around it, a calm pulse every few seconds. */
     private func reactor(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ a: Double) {
         let c = CGPoint(x: size.width / 2, y: size.height / 2)
         let r = min(size.width, size.height) * 0.36
-        let breath = 0.85 + 0.15 * sin(t * 1.6)
-        let gr = r * 0.95 * breath
+        let gr = r * 1.1 * (0.95 + 0.05 * sin(t * 1.4))
         ctx.fill(Path(ellipseIn: CGRect(x: c.x - gr, y: c.y - gr, width: gr * 2, height: gr * 2)),
-                 with: .radialGradient(Gradient(colors: [Ramp.at(0.55).opacity(0.55 * a), Ramp.at(0.7).opacity(0.18 * a), .clear]),
+                 with: .radialGradient(Gradient(colors: [DS.teal.opacity(0.22 * a), DS.teal.opacity(0.05 * a), .clear]),
                                        center: c, startRadius: 0, endRadius: gr))
-        let cr = r * 0.11 * breath
-        ctx.fill(Path(ellipseIn: CGRect(x: c.x - cr, y: c.y - cr, width: cr * 2, height: cr * 2)), with: .color(Ramp.at(0.9).opacity(0.9 * a)))
-        for k in 0..<3 {
-            let rr = r * (0.48 + 0.26 * CGFloat(k)) * (0.7 + 0.3 * a)
-            let dir: Double = k % 2 == 0 ? 1 : -1
-            let rot = dir * t * (24 + 14 * Double(k)) + Double(k) * 40
+        // five sections, one arc each, closing the ring one after another
+        let colors = [BenchColor.cpu, BenchColor.mem, Forge.phaseCalibration, Forge.phaseMeasured, BenchColor.ai]
+        let rr = r * 0.92
+        var back = Path(); back.addArc(center: c, radius: rr, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
+        ctx.stroke(back, with: .color(Forge.ink0.opacity(0.06 * a)), lineWidth: 8)
+        for i in 0..<colors.count {
+            let p = stage(a, 0.15 + Double(i) * 0.1, 0.35)
+            let from = -90 + Double(i) * 72 + 3
             var arc = Path()
-            arc.addArc(center: c, radius: rr, startAngle: .degrees(rot), endAngle: .degrees(rot + 300 * a), clockwise: false)
-            ctx.stroke(arc, with: .conicGradient(Gradient(colors: [Ramp.at(0), Ramp.at(0.25), Ramp.at(0.5), Ramp.at(0.85), Ramp.at(0)]),
-                                                 center: c, angle: .degrees(rot)),
-                       style: StrokeStyle(lineWidth: CGFloat(5 - k), lineCap: .round))
-            for j in 0..<12 {
-                let ang = (Double(j) * 30 + rot) * .pi / 180
-                var tick = Path()
-                tick.move(to: CGPoint(x: c.x + cos(ang) * (rr + 6), y: c.y + sin(ang) * (rr + 6)))
-                tick.addLine(to: CGPoint(x: c.x + cos(ang) * (rr + 11), y: c.y + sin(ang) * (rr + 11)))
-                ctx.stroke(tick, with: .color(Forge.ink2.opacity(0.5 * a)), lineWidth: 1)
-            }
+            arc.addArc(center: c, radius: rr, startAngle: .degrees(from), endAngle: .degrees(from + 66 * p), clockwise: false)
+            ctx.stroke(arc, with: .color(colors[i].opacity(p)), style: StrokeStyle(lineWidth: 8, lineCap: .round))
         }
-        let w = t.truncatingRemainder(dividingBy: 2.6) / 2.6
-        let sr = r * (0.2 + 1.1 * w)
+        let w = t.truncatingRemainder(dividingBy: 3.2) / 3.2
+        let sr = rr * (1 + 0.25 * w)
         ctx.stroke(Path(ellipseIn: CGRect(x: c.x - sr, y: c.y - sr, width: sr * 2, height: sr * 2)),
-                   with: .color(Ramp.at(0.6).opacity((1 - w) * 0.45 * a)), lineWidth: 3 * (1 - w) + 0.5)
-        for i in 0..<26 {
-            let seed = Double(i) * 37.17
-            let life = (t * (0.22 + Double(i % 5) * 0.05) + seed).truncatingRemainder(dividingBy: 1)
-            let x = c.x + sin(seed) * r * 1.1 + sin(t + seed) * 8
-            let y = c.y + r - life * r * 2.2
-            let pr = (1.4 + Double(i % 3)) * (1 - life)
-            ctx.fill(Path(ellipseIn: CGRect(x: x - pr, y: y - pr, width: pr * 2, height: pr * 2)),
-                     with: .color(Ramp.at(0.4 + 0.5 * life).opacity((1 - life) * 0.8 * a)))
-        }
+                   with: .color(DS.teal.opacity((1 - w) * 0.25 * a)), lineWidth: 1.5)
+        let m = r * 0.9 * (0.8 + 0.2 * stage(a, 0, 0.5))
+        var inner = ctx
+        inner.opacity = a
+        inner.clip(to: Path(roundedRect: CGRect(x: c.x - m / 2, y: c.y - m / 2, width: m, height: m), cornerRadius: m * 0.22))
+        inner.draw(Image("HammerMark"), in: CGRect(x: c.x - m / 2, y: c.y - m / 2, width: m, height: m))
     }
 
     /** Five tiles light up one after another, each running its own little workload, the total counting up. */
     private func sections(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ a: Double) {
-        let names = ["CPU", "MEM", "GPU", "UX", "AI"]
+        let names = ["Processor", "Memory", "Graphics", "Everyday", "AI"]
         let colors = [BenchColor.cpu, BenchColor.mem, Forge.phaseCalibration, Forge.phaseMeasured, BenchColor.ai]
         let gap: CGFloat = 10
         let tileW = (size.width - gap * 2) / 3, tileH = (size.height * 0.72 - gap) / 2
@@ -286,9 +276,10 @@ private struct WelcomeArt: View {
         }
         let total = Int(30026 * stage(a, 0.45, 0.55))
         let ty = size.height * 0.80
-        label(&ctx, "TOTAL", CGPoint(x: 0, y: ty), Forge.ink2, 10)
-        label(&ctx, total.formatted(), CGPoint(x: 0, y: ty + 14), Forge.ink0, 30, bold: true)
-        label(&ctx, "CPU + MEM + GPU + UX + AI", CGPoint(x: size.width * 0.42, y: ty + 26), Forge.ink2, 9)
+        label(&ctx, "Total", CGPoint(x: 0, y: ty), Forge.ink2, 10)
+        ctx.draw(ThermoNumber.mono(total, size: 30).foregroundColor(Forge.ink0),
+                 at: CGPoint(x: 0, y: ty + 14), anchor: .topLeading)
+        label(&ctx, "five sections, one score", CGPoint(x: size.width * 0.5, y: ty + 26), Forge.ink2, 9)
     }
 
     /** The same packets, in the same order, flowing from one seed into an iPhone, an iPad and a Mac
@@ -299,10 +290,10 @@ private struct WelcomeArt: View {
         let chip = CGRect(x: src.x - 62, y: src.y - 16, width: 124, height: 32)
         ctx.fill(Path(roundedRect: chip, cornerRadius: 10), with: .color(Forge.surface))
         ctx.stroke(Path(roundedRect: chip, cornerRadius: 10), with: .color(Forge.phaseCooldown.opacity(0.6)), lineWidth: 1)
-        label(&ctx, "ONE TEST · ONE SEED", src, Forge.phaseCooldown, 9, anchor: .center)
+        label(&ctx, "One test · one seed", src, Forge.phaseCooldown, 9, anchor: .center)
         let devY = size.height * 0.62
         let xs = [size.width * 0.17, size.width * 0.5, size.width * 0.83]
-        let names = ["iPHONE", "iPAD", "MAC"]
+        let names = ["iPhone", "iPad", "Mac"]
         for k in 0..<3 {
             let p = stage(a, 0.1 + Double(k) * 0.12, 0.45)
             let x = xs[k]
@@ -375,8 +366,8 @@ private struct WelcomeArt: View {
         shackle.addArc(center: CGPoint(x: lc.x, y: lc.y - 4), radius: 7, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
         ctx.stroke(shackle, with: .color(Forge.phaseCalibration.opacity(a)), lineWidth: 2)
         ctx.fill(Path(roundedRect: CGRect(x: lc.x - 10, y: lc.y - 4, width: 20, height: 15), cornerRadius: 3), with: .color(Forge.phaseCalibration.opacity(a)))
-        label(&ctx, "SIGNED · SCORED ON THE SERVER", CGPoint(x: size.width / 2, y: y + 22), Forge.ink2.opacity(a), 9, anchor: .center)
-        let checks = ["UNPLUGGED", "STARTED COOL", "NOTHING ELSE RUNNING", "NO POWER SAVING"]
+        label(&ctx, "Signed · scored on the server", CGPoint(x: size.width / 2, y: y + 22), Forge.ink2.opacity(a), 9, anchor: .center)
+        let checks = ["Unplugged", "Started cool", "Nothing else running", "No power saving"]
         for (i, text) in checks.enumerated() {
             let p = stage(a, 0.3 + Double(i) * 0.13, 0.3)
             let cy = size.height * 0.62 + CGFloat(i) * 26
@@ -409,26 +400,26 @@ private struct WelcomeArt: View {
         var area = Path(); area.move(to: CGPoint(x: 0, y: base))
         for k in 0...100 { let x = Double(k) / 100; area.addLine(to: CGPoint(x: x * size.width, y: base - curve(x) * h * grow)) }
         area.addLine(to: CGPoint(x: size.width, y: base)); area.closeSubpath()
-        ctx.fill(area, with: .linearGradient(Gradient(colors: [Ramp.at(0.25).opacity(0.28), .clear]),
+        ctx.fill(area, with: .linearGradient(Gradient(colors: [DS.teal.opacity(0.22), .clear]),
                                              startPoint: CGPoint(x: 0, y: base - h), endPoint: CGPoint(x: 0, y: base)))
-        ctx.fill(Path(CGRect(x: 0.47 * size.width, y: base - h, width: 0.16 * size.width, height: h)), with: .color(Ramp.at(0.25).opacity(0.12 * grow)))
+        ctx.fill(Path(CGRect(x: 0.47 * size.width, y: base - h, width: 0.16 * size.width, height: h)), with: .color(DS.teal.opacity(0.10 * grow)))
         var med = Path(); med.move(to: CGPoint(x: 0.55 * size.width, y: base - h * 1.05)); med.addLine(to: CGPoint(x: 0.55 * size.width, y: base))
         ctx.stroke(med, with: .color(Forge.ink0.opacity(0.6 * grow)), lineWidth: 1.5)
-        label(&ctx, "TYPICAL", CGPoint(x: 0.55 * size.width, y: base - h * 1.12), Forge.ink1.opacity(grow), 9, anchor: .center)
+        label(&ctx, "Typical", CGPoint(x: 0.55 * size.width, y: base - h * 1.12), Forge.ink1.opacity(grow), 9, anchor: .center)
         var axis = Path(); axis.move(to: CGPoint(x: 0, y: base)); axis.addLine(to: CGPoint(x: size.width, y: base))
         ctx.stroke(axis, with: .color(Forge.ink2), lineWidth: 1)
         let you = 0.08 + (0.36 - 0.08) * stage(a, 0.45, 0.4) + 0.004 * sin(t * 2)
         let ux = you * size.width
-        let accent = Ramp.at(0.5)
+        let accent = DS.amber
         var stem = Path(); stem.move(to: CGPoint(x: ux, y: base - h * 0.6)); stem.addLine(to: CGPoint(x: ux, y: base))
         ctx.stroke(stem, with: .color(accent), lineWidth: 2)
         ctx.fill(Path(ellipseIn: CGRect(x: ux - 6, y: base - h * 0.6 - 6, width: 12, height: 12)), with: .color(accent))
-        label(&ctx, "YOU · 86%", CGPoint(x: ux, y: base - h * 0.6 - 16), accent, 10, bold: true, anchor: .center)
+        label(&ctx, "You · 86%", CGPoint(x: ux, y: base - h * 0.6 - 16), accent, 10, bold: true, anchor: .center)
         let r = stage(a, 0.8, 0.25)
         let box = CGRect(x: 0, y: base + 18 + (1 - r) * 12, width: size.width, height: 54)
         ctx.fill(Path(roundedRect: box, cornerRadius: 10), with: .color(Forge.surface.opacity(r)))
         ctx.stroke(Path(roundedRect: box, cornerRadius: 10), with: .color(accent.opacity(0.5 * r)), lineWidth: 1)
-        label(&ctx, "▲ GPU 18% BELOW OTHER UNITS", CGPoint(x: 12, y: box.minY + 9), Ramp.at(0.85).opacity(r), 10, bold: true)
+        label(&ctx, "Graphics 18% below others of its model", CGPoint(x: 12, y: box.minY + 9), DS.amber.opacity(r), 10, bold: true)
         label(&ctx, "It throttled. Let it cool and take the case off.", CGPoint(x: 12, y: box.minY + 28), Forge.ink1.opacity(r), 10)
     }
 
@@ -453,17 +444,15 @@ private struct WelcomeArt: View {
             if k == 0 { tp.move(to: CGPoint(x: px, y: ty)); pp.move(to: CGPoint(x: px, y: py)) }
             else { tp.addLine(to: CGPoint(x: px, y: ty)); pp.addLine(to: CGPoint(x: px, y: py)) }
         }
-        ctx.stroke(tp, with: .linearGradient(Gradient(colors: [Ramp.at(0.2), Ramp.at(0.55), Ramp.at(0.85)]),
-                                             startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)),
-                   style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        ctx.stroke(tp, with: .color(DS.ember), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 4]))
         ctx.stroke(pp, with: .color(Forge.phaseMeasured), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         if sweep > onset {
             let ox = onset * size.width
             var m = Path(); m.move(to: CGPoint(x: ox, y: top)); m.addLine(to: CGPoint(x: ox, y: bottom))
-            ctx.stroke(m, with: .color(Ramp.at(0.85).opacity(0.8)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-            label(&ctx, "THROTTLING STARTS · 4:12", CGPoint(x: ox + 6, y: top + 2), Ramp.at(0.85), 9, bold: true)
+            ctx.stroke(m, with: .color(DS.amber.opacity(0.8)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            label(&ctx, "First slowdown · 4:12", CGPoint(x: ox + 6, y: top + 2), DS.amber, 9, bold: true)
         }
-        label(&ctx, "PERFORMANCE", CGPoint(x: 0, y: bottom + 12), Forge.phaseMeasured, 10, bold: true)
-        label(&ctx, "TEMPERATURE", CGPoint(x: size.width * 0.5, y: bottom + 12), Ramp.at(0.6), 10, bold: true)
+        label(&ctx, "Speed", CGPoint(x: 0, y: bottom + 12), Forge.phaseMeasured, 10, bold: true)
+        label(&ctx, "Heat level", CGPoint(x: size.width * 0.5, y: bottom + 12), DS.ember, 10, bold: true)
     }
 }

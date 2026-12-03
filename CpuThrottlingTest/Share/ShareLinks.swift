@@ -62,8 +62,11 @@ enum ShareLinks {
 
     static func certificateText(device: String, url: String) -> String { "Health certificate for my \(device): \(url)" }
 
-    /// The share card's footer: "CAN YOUR PHONE BEAT THIS?"
-    static func challenge(noun: String) -> String { "CAN YOUR \(noun.uppercased()) BEAT THIS?" }
+    /// The share image's footer: "Can your phone beat 82,380?" (`total` as the app shows it); a stress run's, without
+    /// a total: "Can your phone do better?"
+    static func challengeLine(noun: String, total: String?) -> String {
+        total.map { "Can your \(noun) beat \($0)?" } ?? "Can your \(noun) do better?"
+    }
 
     /// "iPhone 17 Pro" → "iphone-17-pro": lowercase letters and digits, everything else one dash.
     static func slug(_ device: String) -> String {

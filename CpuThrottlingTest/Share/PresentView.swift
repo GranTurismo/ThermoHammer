@@ -2,10 +2,11 @@ import SwiftUI
 import UIKit
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PRESENT — reviewer mode: one run full screen, for filming and screenshots.
-// Nothing on screen but the device, a line of what ran, the numbers at
-// presentation size and a small THERMOHAMMER mark. The ✕ fades after 3 s and
-// comes back on a tap; Esc closes. The screen stays awake while it's open.
+// PRESENT — reviewer mode: one run full screen, for filming and screenshots
+// (polish spec B3). The mark and "ThermoHammer" small, the device, its verdict,
+// the score at presentation size with the five sections, a line of facts, and
+// the run's QR code once it is on the board. The close button fades after 3 s
+// and comes back on a tap; Esc closes. The screen stays awake while it's open.
 // Lays itself out for the window it gets: portrait, landscape, a Mac window
 // being resized (the iPhone app itself stays portrait-only).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -31,16 +32,12 @@ struct PresentView: View {
                 .padding(.horizontal, max(20, unit * 0.06)).padding(.vertical, max(20, unit * 0.05))
                 .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
 
-                Text("THERMOHAMMER").font(ThermoFont.mono(max(9, unit * 0.018), weight: .black)).tracking(max(2, unit * 0.005))
-                    .foregroundColor(Forge.phaseMeasured.opacity(0.8))
-                    .padding(max(14, unit * 0.03))
-                    .frame(width: g.size.width, height: g.size.height, alignment: .bottomTrailing)
-                    .allowsHitTesting(false)
-
                 Button(action: onClose) {
-                    Text("✕").font(ThermoFont.mono(16, weight: .bold)).foregroundColor(Forge.ink1)
-                        .frame(width: 40, height: 40).background(Forge.ink0.opacity(0.08)).clipShape(Circle())
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundColor(Forge.ink1)
+                        .frame(width: 44, height: 44).background(Circle().fill(Forge.ink0.opacity(0.08)))
+                        .overlay(Circle().stroke(DS.hair2, lineWidth: 1))
                 }
+                .accessibilityLabel("Close")
                 .padding(14)
                 .opacity(closeShown ? 1 : 0)
                 .allowsHitTesting(closeShown)
@@ -73,82 +70,174 @@ struct PresentView: View {
         }
     }
 
-    private func title(_ device: String, _ line: String, unit: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: unit * 0.012) {
-            Text(device).font(ThermoFont.display(unit * 0.075, weight: .bold)).foregroundColor(Forge.ink0)
-                .lineLimit(2).minimumScaleFactor(0.6)
-            Text(line).font(ThermoFont.mono(max(10, unit * 0.026))).foregroundColor(Forge.ink2)
-                .lineLimit(2).minimumScaleFactor(0.7)
+    // MARK: - Pieces
+
+    private func brand(_ unit: CGFloat) -> some View {
+        HStack(spacing: unit * 0.018) {
+            Image("HammerMark").resizable().interpolation(.high).frame(width: unit * 0.05, height: unit * 0.05)
+                .clipShape(RoundedRectangle(cornerRadius: unit * 0.012))
+            Text("ThermoHammer").font(ThermoFont.display(max(13, unit * 0.03), weight: .bold)).foregroundColor(Forge.ink1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func model(_ device: String, unit: CGFloat) -> some View {
+        Text(device).font(ThermoFont.display(unit * 0.085, weight: .bold)).tracking(-unit * 0.002).foregroundColor(Forge.ink0)
+            .lineLimit(2).minimumScaleFactor(0.55).fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func pill(_ b: BenchmarkCard, unit: CGFloat) -> some View {
+        let c = b.pill == nil ? DS.teal : DS.tone(b.pillTone)
+        return HStack(spacing: unit * 0.014) {
+            Circle().fill(c).frame(width: unit * 0.016, height: unit * 0.016)
+            Text(b.pill ?? b.headline ?? "").font(ThermoFont.display(max(13, unit * 0.032), weight: .bold)).foregroundColor(c)
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, unit * 0.03).padding(.vertical, unit * 0.014)
+        .background(Capsule().fill(c.opacity(0.12)))
+        .overlay(Capsule().stroke(c.opacity(0.4), lineWidth: 1))
+    }
+
+    private func score(_ total: Int, unit: CGFloat) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: unit * 0.02) {
+            ThermoNumber.mono(total, size: unit * 0.2).foregroundColor(Forge.ink0).lineLimit(1).minimumScaleFactor(0.4)
+            Text("points").font(ThermoFont.display(max(14, unit * 0.045))).foregroundColor(Forge.ink1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(total) points")
+    }
+
+    private func facts(_ line: String, unit: CGFloat) -> some View {
+        Text(line).font(ThermoFont.mono(max(11, unit * 0.024))).foregroundColor(Forge.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The run's QR code and address, while it has a page on the board.
+    @ViewBuilder private func link(_ url: String, onBoard: Bool, unit: CGFloat) -> some View {
+        if onBoard, let qr = QrCode.image(url) {
+            HStack(spacing: unit * 0.03) {
+                Image(decorative: qr, scale: 1).resizable().interpolation(.none)
+                    .frame(width: unit * 0.17, height: unit * 0.17).clipShape(RoundedRectangle(cornerRadius: unit * 0.015))
+                VStack(alignment: .leading, spacing: unit * 0.008) {
+                    Text("See this run").font(ThermoFont.display(max(13, unit * 0.03), weight: .bold)).foregroundColor(Forge.ink0)
+                    Text(ShareLinks.display(url)).font(ThermoFont.mono(max(10, unit * 0.022))).foregroundColor(DS.teal)
+                        .lineLimit(2).minimumScaleFactor(0.7)
+                }
+            }
         }
     }
 
-    // MARK: stress — the capacity and the curve, filling most of the screen
+    // MARK: - Benchmark
 
-    @ViewBuilder private func stress(_ s: StressCard, size: CGSize, wide: Bool, unit: CGFloat) -> some View {
-        let big = Text("\(Int(s.capacity.rounded()))%").font(ThermoFont.mono(unit * (wide ? 0.2 : 0.22), weight: .black))
-            .foregroundColor(Ramp.forCapacity(s.capacity)).lineLimit(1).minimumScaleFactor(0.5)
-        let label = Text(s.loadLabel).font(ThermoFont.mono(max(10, unit * 0.026), weight: .bold)).tracking(unit * 0.004)
-            .foregroundColor(Forge.ink2).lineLimit(1).minimumScaleFactor(0.6)
-        let onset = Text(StressCurve.onsetText(s.onsetSec)).font(ThermoFont.mono(max(11, unit * 0.032), weight: .bold))
-            .foregroundColor(s.onsetSec == nil ? Forge.phaseMeasured : Ramp.at(0.68))
-        let chart = StressCurveChart(curve: s.curve, durationS: s.durationS, onsetFraction: s.onsetFraction,
-                                     labelSize: max(9, unit * 0.022), lineWidth: max(2, unit * 0.006))
-            .padding(unit * 0.03)
-            .background(Forge.surface.opacity(0.7)).cornerRadius(unit * 0.03)
+    @ViewBuilder
+    private func benchmark(_ b: BenchmarkCard, size: CGSize, wide: Bool, unit: CGFloat) -> some View {
+        let bars = SectionBars(sections: b.sections, nameSize: max(13, unit * 0.032), valueSize: max(14, unit * 0.034),
+                               barHeight: max(6, unit * 0.014), spacing: unit * 0.024, nameWidth: unit * 0.26, valueWidth: unit * 0.16)
         if wide {
-            HStack(alignment: .center, spacing: unit * 0.05) {
-                VStack(alignment: .leading, spacing: unit * 0.02) {
-                    title(s.device, s.settings, unit: unit)
+            HStack(alignment: .top, spacing: unit * 0.08) {
+                VStack(alignment: .leading, spacing: unit * 0.03) {
+                    brand(unit)
+                    model(b.device, unit: unit)
+                    if b.pill != nil || b.headline != nil { pill(b, unit: unit) }
+                    score(b.total, unit: unit)
                     Spacer(minLength: 0)
-                    big
-                    label
-                    onset.padding(.top, unit * 0.01)
-                    Spacer(minLength: unit * 0.04)
+                    facts(b.facts, unit: unit)
                 }
-                .frame(width: size.width * 0.32, alignment: .leading)
-                chart
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: unit * 0.05) {
+                    Spacer(minLength: unit * 0.1)
+                    bars
+                    Spacer(minLength: 0)
+                    link(b.url, onBoard: b.serverId != nil, unit: unit)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            VStack(alignment: .leading, spacing: unit * 0.02) {
-                title(s.device, s.settings, unit: unit)
-                big.padding(.top, unit * 0.02)
-                label
-                chart.frame(maxHeight: .infinity)
-                onset
-                Spacer(minLength: unit * 0.04)
+            VStack(alignment: .leading, spacing: unit * 0.045) {
+                brand(unit)
+                VStack(alignment: .leading, spacing: unit * 0.03) {
+                    model(b.device, unit: unit)
+                    if b.pill != nil || b.headline != nil { pill(b, unit: unit) }
+                }
+                .padding(.top, unit * 0.04)
+                score(b.total, unit: unit)
+                bars
+                Spacer(minLength: 0)
+                facts(b.facts, unit: unit)
+                link(b.url, onBoard: b.serverId != nil, unit: unit)
             }
         }
     }
 
-    // MARK: benchmark — the total and the five section bars, large
+    // MARK: - Stress
 
-    @ViewBuilder private func benchmark(_ b: BenchmarkCard, size: CGSize, wide: Bool, unit: CGFloat) -> some View {
-        let total = VStack(alignment: .leading, spacing: unit * 0.005) {
-            Text(b.total.formatted()).font(ThermoFont.mono(unit * (wide ? 0.19 : 0.2), weight: .black)).foregroundColor(Forge.ink0)
-                .lineLimit(1).minimumScaleFactor(0.4)
-            Text("BENCHMARK SCORE").font(ThermoFont.mono(max(10, unit * 0.026), weight: .bold)).tracking(unit * 0.005)
-                .foregroundColor(Forge.ink2)
+    private func tiles(_ s: StressCard, unit: CGFloat) -> some View {
+        HStack(spacing: unit * 0.025) {
+            tile("Stability", "\(Int(s.capacity.rounded()))%", Forge.ink0, unit: unit)
+            tile("First slowdown", s.slowdownText, s.onsetSec == nil ? DS.teal : DS.amber, unit: unit)
+            tile("Length", "\(s.minutes) min", Forge.ink0, unit: unit)
         }
-        let bars = SectionBars(sections: b.sections, nameSize: max(12, unit * 0.04), valueSize: max(13, unit * 0.045),
-                               barHeight: max(8, unit * 0.022), spacing: unit * 0.035, nameWidth: unit * 0.12, valueWidth: unit * 0.22)
+    }
+
+    private func tile(_ label: String, _ value: String, _ color: Color, unit: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: unit * 0.01) {
+            Text(label).font(ThermoFont.display(max(11, unit * 0.026), weight: .bold)).foregroundColor(Forge.ink1)
+                .lineLimit(1).minimumScaleFactor(0.6)
+            ThermoNumber.mono(value, size: max(16, unit * 0.055)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.5)
+        }
+        .padding(unit * 0.03)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: unit * 0.03).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: unit * 0.03).stroke(DS.hair, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func chart(_ s: StressCard, unit: CGFloat) -> some View {
+        SpeedChart(series: [s.series], durationS: s.span, markerSec: s.onsetSec, scale: max(1, unit * 0.0022))
+            .accessibilityElement()
+            .accessibilityLabel("Speed over the run: kept \(Int(s.capacity.rounded()))% of its start speed")
+    }
+
+    private func headline(_ s: StressCard, unit: CGFloat) -> some View {
+        Text(s.headline).font(ThermoFont.display(unit * 0.07, weight: .bold)).tracking(-unit * 0.0015).foregroundColor(Forge.ink0)
+            .lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func stress(_ s: StressCard, size: CGSize, wide: Bool, unit: CGFloat) -> some View {
         if wide {
-            HStack(alignment: .center, spacing: unit * 0.08) {
-                VStack(alignment: .leading, spacing: unit * 0.04) {
-                    title(b.device, b.settings, unit: unit)
+            HStack(alignment: .top, spacing: unit * 0.06) {
+                VStack(alignment: .leading, spacing: unit * 0.03) {
+                    brand(unit)
+                    Text(s.device).font(ThermoFont.display(max(15, unit * 0.04), weight: .bold)).foregroundColor(Forge.ink1)
+                        .lineLimit(2).minimumScaleFactor(0.7)
+                    headline(s, unit: unit)
                     Spacer(minLength: 0)
-                    total
-                    Spacer(minLength: unit * 0.05)
+                    tiles(s, unit: unit)
+                    facts(s.facts, unit: unit)
                 }
                 .frame(width: size.width * 0.4, alignment: .leading)
-                bars.frame(maxHeight: .infinity)
+                VStack(alignment: .leading, spacing: unit * 0.04) {
+                    chart(s, unit: unit).padding(.top, unit * 0.06)
+                    link(s.url, onBoard: s.serverId != nil, unit: unit)
+                }
+                .frame(maxWidth: .infinity)
             }
         } else {
-            VStack(alignment: .leading, spacing: unit * 0.05) {
-                title(b.device, b.settings, unit: unit)
-                total
+            VStack(alignment: .leading, spacing: unit * 0.045) {
+                brand(unit)
+                VStack(alignment: .leading, spacing: unit * 0.02) {
+                    Text(s.device).font(ThermoFont.display(max(15, unit * 0.045), weight: .bold)).foregroundColor(Forge.ink1)
+                        .lineLimit(2).minimumScaleFactor(0.7)
+                    headline(s, unit: unit)
+                }
+                .padding(.top, unit * 0.04)
+                chart(s, unit: unit).frame(height: size.height * 0.34)
+                tiles(s, unit: unit)
                 Spacer(minLength: 0)
-                bars
-                Spacer(minLength: unit * 0.08)
+                facts(s.facts, unit: unit)
+                link(s.url, onBoard: s.serverId != nil, unit: unit)
             }
         }
     }

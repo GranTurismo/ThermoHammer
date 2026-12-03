@@ -123,8 +123,7 @@ struct CertificateView: View {
                     .font(ThermoFont.display(18, weight: .bold)).foregroundColor(Forge.ink0)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("\(DS.points(request.total)) points" + (healthLine.map { " · \($0)" } ?? ""))
-                .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
+            ThermoNumber.mono("\(DS.points(request.total)) points" + (healthLine.map { " · \($0)" } ?? ""), size: 12, weight: .regular).foregroundColor(Forge.ink1)
         }
         .dsCard(padding: 16, fill: color.opacity(0.07), border: color.opacity(0.4))
     }
@@ -252,14 +251,14 @@ struct CertificateCard: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(device).font(ThermoFont.display(24, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(2).minimumScaleFactor(0.7)
-                Text(line).font(ThermoFont.mono(10)).foregroundColor(Forge.ink2)
+                Text(line).font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
             }
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                Text(total.formatted()).font(ThermoFont.mono(30, weight: .black)).foregroundColor(Forge.ink0)
-                Engraved(text: "BENCHMARK POINTS", size: 8)
+                ThermoNumber.mono(total, size: 30).foregroundColor(Forge.ink0)
+                Text("points").font(ThermoFont.display(15)).foregroundColor(Forge.ink1)
             }
             if let healthLine {
-                Text(healthLine).font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.phaseMeasured)
+                Text(healthLine).font(ThermoFont.display(14, weight: .bold)).foregroundColor(DS.teal)
             }
             if let qr = QrCode.image(url) {
                 GeometryReader { g in
@@ -276,7 +275,7 @@ struct CertificateCard: View {
                 .frame(maxWidth: 300)
                 .frame(maxWidth: .infinity)
             }
-            Text(ShareLinks.display(url)).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(Forge.phaseMeasured)
+            Text(ShareLinks.display(url)).font(ThermoFont.mono(12, weight: .bold)).foregroundColor(DS.teal)
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity)
         }

@@ -82,23 +82,23 @@ enum SpeedCheck {
     static func diagnose(_ m: Measurement, mac: Bool, noun: String, health: HealthNote? = nil) -> Diagnosis {
         var out: [Finding] = []
         if m.powerSaver {
-            out.append(Finding(cause: .powerSaving, title: "POWER SAVING IS ON",
+            out.append(Finding(cause: .powerSaving, title: "Power saving is on",
                                text: mac ? "System Settings › Battery › Low Power Mode — set it to Never."
                                          : "Low Power Mode caps the CPU. Settings › Battery › Low Power Mode — turn it off."))
         }
         if m.drop >= dropThreshold {
             if isCool(m.thermalEnd) {
-                out.append(Finding(cause: .heldBackWhileCool, title: "HELD BACK WHILE COOL",
+                out.append(Finding(cause: .heldBackWhileCool, title: "Held back while cool",
                                    text: "Your \(noun) slows down after a short burst even though it isn't hot — a power setting is holding it back, not heat.",
                                    steps: mac ? "System Settings › Battery › Low Power Mode — set it to Never. On Macs with Energy Mode, choose High Power."
                                               : "Settings › Battery › Low Power Mode — off. Then let the phone cool and check again."))
             } else {
-                out.append(Finding(cause: .heat, title: "HEAT",
+                out.append(Finding(cause: .heat, title: "Heat",
                                    text: "It slowed down because it got hot. Take it out of its case, unplug it, let it cool, and check again."))
             }
         }
         if out.isEmpty {
-            out.append(Finding(cause: .nothingFound, title: "NO LOST SPEED FOUND",
+            out.append(Finding(cause: .nothingFound, title: "No lost speed found",
                                text: "Your \(noun) kept \(m.keptPercent)% of its burst speed. Nothing is holding it back."))
         }
         let note = health.map { "Your last benchmark was \($0.percentBelow)% below the median \($0.model)." }
@@ -119,13 +119,13 @@ enum SpeedCheck {
     static func compare(before: Measurement, after: Measurement, noun: String) -> Comparison {
         let ratio = before.sustained > 0 ? after.sustained / before.sustained : 1
         if ratio >= 1.10 {
-            return Comparison(ratio: ratio, verdict: .faster, title: String(format: "%.2f× FASTER", ratio),
+            return Comparison(ratio: ratio, verdict: .faster, title: String(format: "%.2f× faster", ratio),
                               text: "You got back \(Int(((ratio - 1) * 100).rounded()))% speed.")
         }
         if ratio <= 0.90 {
-            return Comparison(ratio: ratio, verdict: .slower, title: "SLOWER", text: "It's slower now — change the setting back.")
+            return Comparison(ratio: ratio, verdict: .slower, title: "Slower", text: "It's slower now: change the setting back.")
         }
-        return Comparison(ratio: ratio, verdict: .noChange, title: "NO CHANGE", text: "That setting wasn't holding your \(noun) back.")
+        return Comparison(ratio: ratio, verdict: .noChange, title: "No change", text: "That setting wasn't holding your \(noun) back.")
     }
 
     // MARK: the stress verdict's hint

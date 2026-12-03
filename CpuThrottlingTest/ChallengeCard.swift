@@ -17,7 +17,7 @@ struct ChallengeCard: View {
         let accent = CompareColor.b     // the challenger's colour, as in the duel
         if !expanded {
             HomeBanner(symbol: "flag.2.crossed", color: accent,
-                       title: challenge.opponent.map { "\($0.deviceModel) scored \($0.totalScore.formatted())" } ?? "A friend challenged you",
+                       title: challenge.opponent.map { "\($0.deviceModel) scored \(DS.points($0.totalScore))" } ?? "A friend challenged you",
                        sub: challenge.opponent == nil ? "Run the benchmark to answer" : "Can your \(ShareService.noun) beat it?",
                        actionTitle: "Take it", onAction: onTake, onDismiss: onDismiss,
                        openHint: "Shows the whole challenge") {
@@ -33,7 +33,7 @@ struct ChallengeCard: View {
                     .frame(minHeight: 44)
             }
             .padding(.vertical, -10)
-            Text(challenge.opponent.map { Challenge.cardText(opponent: $0.deviceModel, total: $0.totalScore.formatted(), noun: ShareService.noun) }
+            Text(challenge.opponent.map { Challenge.cardText(opponent: $0.deviceModel, total: DS.points($0.totalScore), noun: ShareService.noun) }
                  ?? Challenge.friendText)
                 .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
                 .fixedSize(horizontal: false, vertical: true)

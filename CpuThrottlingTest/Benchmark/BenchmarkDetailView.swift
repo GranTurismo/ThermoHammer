@@ -196,7 +196,7 @@ struct BenchmarkDetailOverlay: View {
                     .compactMap { $0 }.joined(separator: " · "))
                 .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                Text((d?.totalScore ?? entry.totalScore).formatted()).font(ThermoFont.mono(40, weight: .bold)).foregroundColor(Forge.ink0)
+                ThermoNumber.mono(d?.totalScore ?? entry.totalScore, size: 40).foregroundColor(Forge.ink0)
                 Text("points").font(ThermoFont.display(15)).foregroundColor(Forge.ink1)
             }
             .accessibilityElement(children: .combine)
@@ -215,7 +215,7 @@ struct BenchmarkDetailOverlay: View {
                     Circle().fill(color).frame(width: 8, height: 8)
                     Text(s.title).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
                     Spacer()
-                    Text(s.score.formatted()).font(ThermoFont.mono(16, weight: .bold)).foregroundColor(Forge.ink0)
+                    ThermoNumber.mono(s.score, size: 16).foregroundColor(Forge.ink0)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundColor(Forge.ink2)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
@@ -229,7 +229,7 @@ struct BenchmarkDetailOverlay: View {
                         HStack {
                             Text(g.title).font(ThermoFont.display(13, weight: .bold)).foregroundColor(Forge.ink1)
                             Spacer()
-                            if let p = g.points { Text("\(p.formatted()) points").font(ThermoFont.mono(11, weight: .bold)).foregroundColor(color) }
+                            if let p = g.points { ThermoNumber.mono("\(DS.points(p)) points", size: 11).foregroundColor(color) }
                         }
                         ForEach(Array(g.rows.enumerated()), id: \.offset) { _, r in
                             HStack(alignment: .top) {

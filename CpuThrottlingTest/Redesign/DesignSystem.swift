@@ -54,7 +54,8 @@ enum DS {
         }
     }
 
-    static func points(_ v: Int) -> String { v.formatted(.number.grouping(.automatic)) }
+    /// A score as every screen shows it: the locale's grouping, a space-like gap made thin (ThermoNumber).
+    static func points(_ v: Int) -> String { ThermoNumber.grouped(v) }
 }
 
 // MARK: - Text
@@ -109,7 +110,8 @@ struct VerdictPill: View {
         let c = DS.tone(tone)
         HStack(spacing: 7) {
             Circle().fill(c).frame(width: 7, height: 7)
-            Text(text).font(ThermoFont.display(13, weight: .bold)).foregroundColor(c).fixedSize(horizontal: false, vertical: true)
+            // one line on a 390-pt phone (the words never name the model); a narrower screen shrinks it a little
+            Text(text).font(ThermoFont.display(13, weight: .bold)).foregroundColor(c).lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.vertical, 6).padding(.horizontal, 12)
         .background(Capsule().fill(c.opacity(tone == .neutral ? 0.06 : 0.12)))
@@ -367,8 +369,8 @@ struct TypicalRangeBar: View {
             HStack {
                 Text("\(others) verified \(others == 1 ? "run" : "runs")")
                 Spacer()
-                if showBand { Text("typical \(DS.points(p25))–\(DS.points(p75))") }
-                else { Text("median \(DS.points(median))") }
+                if showBand { ThermoNumber.mono("typical \(DS.points(p25))–\(DS.points(p75))", size: 11, weight: .regular) }
+                else { ThermoNumber.mono("median \(DS.points(median))", size: 11, weight: .regular) }
             }
             .font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
         }
@@ -445,7 +447,7 @@ struct ReferenceRow: View {
                 .frame(height: geo.size.height)
             }
             .frame(height: 22)
-            Text(DS.points(points)).font(ThermoFont.mono(13, weight: .medium)).foregroundColor(Forge.ink0)
+            ThermoNumber.mono(points, size: 13, weight: .medium).foregroundColor(Forge.ink0)
                 .frame(width: 70, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(minHeight: 34)

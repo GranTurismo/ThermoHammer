@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SHARE CARD — "Can your phone beat this?" A run drawn as a 1080 × 1350 image
+// SHARE CARD — "Can your phone beat 36,614?" A run drawn as a 1080 × 1350 image
 // (not a screenshot: a SwiftUI view rendered at scale 1) and handed to the
 // share sheet with a line of text and the run's link. The same data feeds the
 // full-screen presentation (PresentView).
@@ -54,11 +54,17 @@ struct BenchmarkCard {
     let mine: Bool              // this device's own run (the text says "My …")
     var rank: Int? = nil        // its place on the leaderboard, when it was just submitted
     var highlight: String? = nil // the submit's best line about it, inside a sentence (Highlight.inline) — over the rank
+    var pill: String? = nil     // the result's verdict pill ("Normal for this model"), when the model's stats were known
+    var pillTone: ResultVerdict.Tone = .good
+    var headline: String? = nil // the first highlight on its own ("The 3rd fastest iPhone tested")
 
     var url: String { ShareLinks.run(serverId) }
     var subline: String { [os, date.map(ShareLinks.cardDate), chip].compactMap { $0 }.joined(separator: " · ") }
-    /// The presentation's line: OS · date · what ran.
-    var settings: String { [os, date.map(ShareLinks.cardDate), chip, "BENCHMARK · \(sections.count) SECTIONS"].compactMap { $0 }.joined(separator: " · ") }
+    /// The facts under the presentation and the image: OS · date · verified · scoring version.
+    var facts: String {
+        [os, date.map(ShareLinks.cardDate), verified ? "Verified" : "Unverified", "Scoring v\(BenchmarkScore.version)"]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /** A stress run as the share card and the presentation show it. */
@@ -80,12 +86,23 @@ struct StressCard {
 
     var url: String { ShareLinks.stress(serverId) }
     var subline: String { [os, date.map(ShareLinks.cardDate), chip].compactMap { $0 }.joined(separator: " · ") }
-    var loadLabel: String { "SPEED KEPT · \(minutes)-MIN \(load) LOAD" }
-    /// The presentation's line: OS · date · the test's settings.
-    var settings: String {
-        [os, date.map(ShareLinks.cardDate), "\(minutes) MIN STRESS", threads, "\(load) LOAD"].compactMap { $0 }.joined(separator: " · ")
+    /// "Keeps 81% of its speed over 5 minutes" — the stress result's headline.
+    var headline: String { "Keeps \(Int(capacity.rounded()))% of its speed over \(minutes) minute\(minutes == 1 ? "" : "s")" }
+    /// The facts under the presentation and the image: OS · date · the test's settings · verified.
+    var facts: String {
+        let how = threads == "1 THREAD" ? "one thread" : threads == nil ? nil : "all cores"
+        return [os, date.map(ShareLinks.cardDate), "\(minutes) min \(load)", how, verified ? "Verified" : "Unverified"]
+            .compactMap { $0 }.joined(separator: " · ")
     }
-    var onsetFraction: Double? { onsetSec.map { durationS > 0 ? min(1, max(0, Double($0) / durationS)) : 0 } }
+    /// The curve as a chart series: its points evenly spread over the run.
+    var series: SpeedSeries {
+        let n = curve.count
+        return SpeedSeries(color: DS.teal, points: curve.enumerated().map { (t: n > 1 ? Double($0.offset) / Double(n - 1) * durationS : 0, pct: $0.element) })
+    }
+    /// What the chart's time axis spans: the test's length ("5 min", not the last sample's 4:59), or more if it ran longer.
+    var span: Double { max(durationS, Double(minutes * 60)) }
+    /// "2:10", "None" (never slowed).
+    var slowdownText: String { onsetSec.map(StressCurve.mmss) ?? "None" }
 }
 
 enum ShareCard {
@@ -99,12 +116,12 @@ enum ShareCard {
     var mine: Bool { switch self { case .benchmark(let b): return b.mine; case .stress(let s): return s.mine } }
     /// For the analytics: "benchmark" or "stress".
     var kind: String { switch self { case .benchmark: return "benchmark"; case .stress: return "stress" } }
-    var settings: String { switch self { case .benchmark(let b): return b.settings; case .stress(let s): return s.settings } }
+    var facts: String { switch self { case .benchmark(let b): return b.facts; case .stress(let s): return s.facts } }
 
     var text: String {
         switch self {
         case .benchmark(let b):
-            return ShareLinks.benchmarkText(device: b.device, total: b.total.formatted(), url: b.url, mine: b.mine, noun: ShareService.noun,
+            return ShareLinks.benchmarkText(device: b.device, total: ThermoNumber.grouped(b.total), url: b.url, mine: b.mine, noun: ShareService.noun,
                                             rank: b.serverId == nil ? nil : b.rank, highlight: b.serverId == nil ? nil : b.highlight)
         case .stress(let s):
             return ShareLinks.stressText(device: s.device, capacity: s.capacity, minutes: s.minutes, url: s.url, mine: s.mine, noun: ShareService.noun)
@@ -121,210 +138,169 @@ enum ShareCard {
 
 // MARK: - The card
 
+/**
+ The image a run is shared as (polish spec B4), 1080 × 1350 px as before: the mark and "ThermoHammer", the device and
+ its OS, the verdict pill or the first highlight, the score, the five sections as bars with plain names, and the site's
+ address (with a QR code while the run has a page on the board). A stress run: its headline, its curve, three tiles.
+ */
 struct ShareCardView: View {
     let card: ShareCard
     static let size = CGSize(width: 1080, height: 1350)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center) {
-                Text("THERMOHAMMER").font(ThermoFont.mono(28, weight: .black)).tracking(8).foregroundColor(Forge.phaseMeasured)
+            HStack(spacing: 18) {
+                Image("HammerMark").resizable().interpolation(.high).frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                Text("ThermoHammer").font(ThermoFont.display(40, weight: .bold)).foregroundColor(Forge.ink0)
                 Spacer()
                 if card.verified {
-                    Text("✓ VERIFIED").font(ThermoFont.mono(24, weight: .black)).tracking(2).foregroundColor(Forge.phaseMeasured)
-                        .padding(.horizontal, 22).padding(.vertical, 10)
-                        .background(Forge.phaseMeasured.opacity(0.14)).clipShape(Capsule())
-                        .overlay(Capsule().stroke(Forge.phaseMeasured.opacity(0.5), lineWidth: 2))
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill").font(.system(size: 26, weight: .bold))
+                        Text("Verified").font(ThermoFont.display(28, weight: .bold))
+                    }
+                    .foregroundColor(DS.teal)
+                    .padding(.horizontal, 22).padding(.vertical, 10)
+                    .background(Capsule().fill(DS.teal.opacity(0.12)))
+                    .overlay(Capsule().stroke(DS.teal.opacity(0.45), lineWidth: 2))
                 }
             }
-            .frame(height: 52)
-            Text(card.device).font(ThermoFont.display(64, weight: .bold)).foregroundColor(Forge.ink0)
-                .lineLimit(2).truncationMode(.tail).minimumScaleFactor(0.85)
-                .padding(.top, 40)
-            Text(card.subline).font(ThermoFont.mono(30)).foregroundColor(Forge.ink2).lineLimit(1).minimumScaleFactor(0.6)
-                .padding(.top, 10)
+            Text(card.device).font(ThermoFont.display(72, weight: .bold)).tracking(-2).foregroundColor(Forge.ink0)
+                .lineLimit(2).minimumScaleFactor(0.6)
+                .padding(.top, 56)
+            Text(card.subline).font(ThermoFont.mono(30)).foregroundColor(Forge.ink1).lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.top, 8)
             switch card {
             case .benchmark(let b): benchmark(b)
             case .stress(let s): stress(s)
             }
             Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 12) {
-                Rectangle().fill(Forge.ink0.opacity(0.10)).frame(height: 2).padding(.bottom, 16)
-                Text(ShareLinks.challenge(noun: ShareService.noun)).font(ThermoFont.display(46, weight: .bold)).foregroundColor(Forge.ink0)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Text(ShareLinks.display(card.url)).font(ThermoFont.mono(32, weight: .bold)).foregroundColor(Forge.phaseMeasured)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
+            footer
         }
-        .padding(64)
+        .padding(72)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(
-            ZStack {
-                Forge.bg
-                RadialGradient(colors: [glow.opacity(0.16), .clear], center: .topTrailing, startRadius: 0, endRadius: 900)
+        .background(Forge.bg)
+    }
+
+    @ViewBuilder private func benchmark(_ b: BenchmarkCard) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let line = b.pill ?? b.headline {
+                let c = b.pill == nil ? DS.teal : DS.tone(b.pillTone)
+                HStack(spacing: 14) {
+                    Circle().fill(c).frame(width: 16, height: 16)
+                    Text(line).font(ThermoFont.display(34, weight: .bold)).foregroundColor(c).lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .padding(.horizontal, 30).padding(.vertical, 14)
+                .background(Capsule().fill(c.opacity(0.12)))
+                .overlay(Capsule().stroke(c.opacity(0.4), lineWidth: 2))
+                .padding(.top, 44)
             }
-        )
-    }
-
-    private var glow: Color {
-        if case .stress(let s) = card { return Ramp.forCapacity(s.capacity) }
-        return Forge.phaseMeasured
-    }
-
-    private func benchmark(_ b: BenchmarkCard) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(b.total.formatted()).font(ThermoFont.mono(190, weight: .black)).foregroundColor(Forge.ink0)
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.top, 56)
-            Text("BENCHMARK SCORE").font(ThermoFont.mono(30, weight: .bold)).tracking(6).foregroundColor(Forge.ink2)
-            SectionBars(sections: b.sections, nameSize: 32, valueSize: 36, barHeight: 22, spacing: 30, nameWidth: 96, valueWidth: 190)
-                .padding(.top, 64)
+            HStack(alignment: .lastTextBaseline, spacing: 20) {
+                ThermoNumber.mono(b.total, size: 168).foregroundColor(Forge.ink0).lineLimit(1).minimumScaleFactor(0.5)
+                Text("points").font(ThermoFont.display(44)).foregroundColor(Forge.ink1)
+            }
+            .padding(.top, 36)
+            SectionBars(sections: b.sections, nameSize: 34, valueSize: 36, barHeight: 18, spacing: 26, nameWidth: 290, valueWidth: 170)
+                .padding(.top, 48)
         }
     }
 
-    private func stress(_ s: StressCard) -> some View {
+    @ViewBuilder private func stress(_ s: StressCard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(Int(s.capacity.rounded()))%").font(ThermoFont.mono(190, weight: .black)).foregroundColor(Ramp.forCapacity(s.capacity))
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.top, 30)
-            Text(s.loadLabel).font(ThermoFont.mono(30, weight: .bold)).tracking(4).foregroundColor(Forge.ink2)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            StressCurveChart(curve: s.curve, durationS: s.durationS, onsetFraction: s.onsetFraction, labelSize: 22, lineWidth: 6)
-                .padding(28)
-                .frame(height: 440)
-                .background(Forge.surface)
-                .cornerRadius(28)
-                .overlay(RoundedRectangle(cornerRadius: 28).stroke(Forge.ink0.opacity(0.06), lineWidth: 2))
+            Text(s.headline).font(ThermoFont.display(56, weight: .bold)).tracking(-1.5).foregroundColor(Forge.ink0)
+                .lineLimit(2).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 36)
-            Text(StressCurve.onsetText(s.onsetSec)).font(ThermoFont.mono(32, weight: .bold))
-                .foregroundColor(s.onsetSec == nil ? Forge.phaseMeasured : Ramp.at(0.68))
-                .padding(.top, 22)
+            SpeedChart(series: [s.series], durationS: s.span, markerSec: s.onsetSec, scale: 2.4)
+                .frame(height: 290)
+                .padding(32)
+                .background(RoundedRectangle(cornerRadius: 36).fill(Forge.surface))
+                .overlay(RoundedRectangle(cornerRadius: 36).stroke(DS.hair, lineWidth: 2))
+                .padding(.top, 32)
+            HStack(spacing: 24) {
+                tile("Stability", "\(Int(s.capacity.rounded()))%", Forge.ink0)
+                tile("First slowdown", s.slowdownText, s.onsetSec == nil ? DS.teal : DS.amber)
+                tile("Length", "\(s.minutes) min", Forge.ink0)
+            }
+            .padding(.top, 28)
         }
+    }
+
+    private func tile(_ label: String, _ value: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label).font(ThermoFont.display(28, weight: .bold)).foregroundColor(Forge.ink1).lineLimit(1).minimumScaleFactor(0.7)
+            ThermoNumber.mono(value, size: 56).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 32).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 32).stroke(DS.hair, lineWidth: 2))
+    }
+
+    private var challengeTotal: String? {
+        if case .benchmark(let b) = card { return ThermoNumber.grouped(b.total) }
+        return nil
+    }
+
+    private var footer: some View {
+        HStack(alignment: .bottom, spacing: 32) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(ShareLinks.challengeLine(noun: ShareService.noun, total: challengeTotal)).font(ThermoFont.display(42, weight: .bold))
+                    .foregroundColor(Forge.ink0).lineLimit(2).minimumScaleFactor(0.7)
+                Text(ShareLinks.display(card.url)).font(ThermoFont.mono(30, weight: .bold)).foregroundColor(DS.teal)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if card.url != ShareLinks.site + "/", let qr = QrCode.image(card.url) {
+                Image(decorative: qr, scale: 1).resizable().interpolation(.none)
+                    .frame(width: 180, height: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .padding(.top, 28)
+        .overlay(Rectangle().fill(DS.hair).frame(height: 2), alignment: .top)
     }
 }
 
 // MARK: - Pieces shared with the presentation
 
-/** The five section bars: each bar's length is its points against max(2 × the reference (18,000), the largest section). */
+/** The five section bars, plain names and points: each bar's length is its points against max(2 × the reference
+ *  (18,000), the largest section). */
 struct SectionBars: View {
     let sections: [SectionScore]
     var nameSize: CGFloat = 14
     var valueSize: CGFloat = 16
     var barHeight: CGFloat = 8
     var spacing: CGFloat = 10
-    var nameWidth: CGFloat = 44
+    var nameWidth: CGFloat = 110
     var valueWidth: CGFloat = 80
 
     var body: some View {
         let top = max(2 * BenchmarkScore.refPoints, Double(sections.map(\.points).max() ?? 0))
         VStack(spacing: spacing) {
             ForEach(sections) { s in
-                HStack(spacing: nameSize * 0.75) {
-                    Text(s.label).font(ThermoFont.mono(nameSize, weight: .bold)).foregroundColor(s.color)
-                        .frame(width: nameWidth, alignment: .leading)
+                HStack(spacing: nameSize * 0.6) {
+                    HStack(spacing: nameSize * 0.4) {
+                        Circle().fill(s.color).frame(width: nameSize * 0.45, height: nameSize * 0.45)
+                        Text(DS.sectionName(s.key)).font(ThermoFont.display(nameSize, weight: .medium)).foregroundColor(Forge.ink1)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(width: nameWidth, alignment: .leading)
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Forge.ink0.opacity(0.07))
+                            Capsule().fill(Forge.ink0.opacity(0.06))
                             Capsule().fill(s.color)
                                 .frame(width: max(barHeight, g.size.width * CGFloat(min(1, Double(s.points) / top))))
                         }
                     }
                     .frame(height: barHeight)
-                    Text(s.points.formatted()).font(ThermoFont.mono(valueSize, weight: .black)).foregroundColor(Forge.ink0)
+                    ThermoNumber.mono(s.points, size: valueSize).foregroundColor(Forge.ink0)
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(width: valueWidth, alignment: .trailing)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(DS.sectionName(s.key)): \(s.points) points")
             }
         }
-    }
-}
-
-/** % of baseline over the run: y from 0 to max(110, peak), a dashed 100 % line, the area under the curve tinted by the
- *  Ramp (cool teal where it held, molten where it fell), the throttle onset marked. Fills whatever size it is given. */
-struct StressCurveChart: View {
-    let curve: [Double]
-    let durationS: Double
-    var onsetFraction: Double? = nil
-    var labelSize: CGFloat = 9
-    var lineWidth: CGFloat = 2
-
-    private var yMax: Double { max(110, curve.max() ?? 0) }
-
-    /// The curve's colour at each point, left to right.
-    private func ramp(_ opacity: Double) -> LinearGradient {
-        let n = curve.count
-        let stops = curve.enumerated().map { Gradient.Stop(color: Ramp.forCapacity($0.element).opacity(opacity),
-                                                           location: n > 1 ? CGFloat($0.offset) / CGFloat(n - 1) : 0) }
-        return LinearGradient(stops: stops.isEmpty ? [.init(color: .clear, location: 0)] : stops, startPoint: .leading, endPoint: .trailing)
-    }
-
-    var body: some View {
-        VStack(spacing: labelSize * 0.5) {
-            GeometryReader { g in
-                let h = g.size.height, w = g.size.width
-                let y100 = h * CGFloat(1 - 100 / yMax)
-                ZStack(alignment: .topLeading) {
-                    // quarter lines
-                    ForEach([25.0, 50.0, 75.0], id: \.self) { v in
-                        Path { p in
-                            let y = h * CGFloat(1 - v / yMax)
-                            p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
-                        }
-                        .stroke(Forge.ink0.opacity(0.05), lineWidth: max(1, lineWidth * 0.25))
-                    }
-                    if curve.count >= 2 {
-                        CurveShape(curve: curve, yMax: yMax, closed: true)
-                            .fill(ramp(0.32))
-                            .mask(LinearGradient(colors: [.white, .white.opacity(0.12)], startPoint: .top, endPoint: .bottom))
-                        CurveShape(curve: curve, yMax: yMax, closed: false)
-                            .stroke(ramp(1), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
-                    }
-                    Path { p in p.move(to: CGPoint(x: 0, y: y100)); p.addLine(to: CGPoint(x: w, y: y100)) }
-                        .stroke(Forge.ink1.opacity(0.7), style: StrokeStyle(lineWidth: max(1, lineWidth * 0.4), dash: [lineWidth * 2.5, lineWidth * 2]))
-                    Text("100%").font(ThermoFont.mono(labelSize, weight: .bold)).foregroundColor(Forge.ink1)
-                        .frame(width: w, alignment: .trailing)
-                        .offset(y: max(0, y100 - labelSize * 1.6))
-                    if let f = onsetFraction {
-                        Path { p in p.move(to: CGPoint(x: w * CGFloat(f), y: 0)); p.addLine(to: CGPoint(x: w * CGFloat(f), y: h)) }
-                            .stroke(Ramp.at(0.68).opacity(0.75), style: StrokeStyle(lineWidth: max(1, lineWidth * 0.4), dash: [lineWidth * 1.5, lineWidth * 1.5]))
-                    }
-                    if curve.count < 2 {
-                        Text("NO CURVE").font(ThermoFont.mono(labelSize, weight: .bold)).foregroundColor(Forge.ink2)
-                            .frame(width: w, height: h)
-                    }
-                }
-            }
-            HStack {
-                Text("0:00")
-                Spacer()
-                Text(StressCurve.mmss(Int(durationS.rounded())))
-            }
-            .font(ThermoFont.mono(labelSize)).foregroundColor(Forge.ink2)
-        }
-    }
-}
-
-/** The curve as a line, or closed down to the baseline for the area under it. */
-struct CurveShape: Shape {
-    let curve: [Double]
-    let yMax: Double
-    let closed: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        guard curve.count >= 2, yMax > 0 else { return p }
-        let n = curve.count
-        for (i, v) in curve.enumerated() {
-            let pt = CGPoint(x: rect.minX + rect.width * CGFloat(i) / CGFloat(n - 1),
-                             y: rect.maxY - rect.height * CGFloat(max(0, min(v, yMax)) / yMax))
-            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-        }
-        if closed {
-            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            p.closeSubpath()
-        }
-        return p
     }
 }
 
@@ -414,19 +390,5 @@ struct AnchoredButton<Label: View>: View {
 
     var body: some View {
         Button { action(anchor.view) } label: { label().background(ShareAnchorView(anchor: anchor)) }
-    }
-}
-
-/** The small secondary buttons under a run (SHARE · PRESENT · EXPORT CSV): ink on the interactive fill. */
-struct RunActionLabel: View {
-    let text: String
-    var size: CGFloat = 10
-    var accent: Color = Forge.ink0
-
-    var body: some View {
-        Text(text).font(ThermoFont.mono(size, weight: .black)).tracking(0.5).foregroundColor(accent)
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity).padding(.vertical, 11)
-            .background(Forge.interact).cornerRadius(10)
     }
 }

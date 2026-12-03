@@ -13,17 +13,38 @@ final class ResultVerdictTests: XCTestCase {
                            highlight: highlight, scoreLine: "\(total) points")
     }
 
-    /// "First {model} on the board" only once this run is on it; before that (not submitted, or not verified), no other is.
+    /// "First of its model on the board" only once this run is on it; before that (not submitted, or not verified), none.
+    /// No pill names the model (polish spec A1): the title already does.
     func testFirstPillSaysOnTheBoardOnlyWhenSubmitted() {
         let none = ResultVerdict.Stats(runs: 0, median: 0, p25: 0, p75: 0, best: 0)
         let notOnBoard = verdict(14_000, none, submitted: false)
         XCTAssertEqual(notOnBoard.state, .first)
-        XCTAssertEqual(notOnBoard.pill, "No other iPhone 17e on the board yet")
+        XCTAssertEqual(notOnBoard.pill, "No others of this model yet")
         // after the submit the server's stats include this run: 1 run, 0 others
         let onlyThis = ResultVerdict.Stats(runs: 1, median: 14_000, p25: 14_000, p75: 14_000, best: 14_000)
         let onBoard = verdict(14_000, onlyThis, submitted: true)
         XCTAssertEqual(onBoard.state, .first)
-        XCTAssertEqual(onBoard.pill, "First iPhone 17e on the board")
+        XCTAssertEqual(onBoard.pill, "First of its model on the board")
+    }
+
+    /// The pill words of the polish spec (A1), identical on all platforms; none names the model, the headline still does.
+    func testPillWordsNeverNameTheModel() {
+        let name = "Galaxy S25 Ultra Enterprise Edition"
+        func v(_ total: Int, _ st: ResultVerdict.Stats?, _ submitted: Bool = false) -> ResultVerdict.Verdict {
+            ResultVerdict.make(total: total, model: name, stats: st, submittedAndVerified: submitted, highlight: nil, scoreLine: "x")
+        }
+        let none = ResultVerdict.Stats(runs: 0, median: 0, p25: 0, p75: 0, best: 0)
+        let one = ResultVerdict.Stats(runs: 1, median: 14_410, p25: 14_410, p75: 14_410, best: 14_410)
+        let three = ResultVerdict.Stats(runs: 3, median: 14_410, p25: 13_900, p75: 15_300, best: 16_800)
+        let pills = [v(14_000, none).pill, v(14_000, ResultVerdict.Stats(runs: 1, median: 14_000, p25: 14_000, p75: 14_000, best: 14_000), true).pill,
+                     v(14_000, one).pill, v(14_000, three).pill, v(15_400, stats).pill, v(14_000, stats).pill, v(11_240, stats).pill]
+        XCTAssertEqual(pills, ["No others of this model yet", "First of its model on the board", "1 other run of this model",
+                               "3 other runs of this model", "Among the fastest of this model", "Normal for this model",
+                               "Below typical for this model"])
+        XCTAssertTrue(pills.allSatisfy { !($0 ?? "").contains(name) })
+        XCTAssertNil(v(14_000, nil).pill)
+        XCTAssertEqual(v(15_400, stats).headline, "Faster than the median \(name)")
+        XCTAssertEqual(v(11_240, stats).headline, "Your \(name) can do about 28% better")
     }
 
     func testSpecCases() {
@@ -54,7 +75,7 @@ final class ResultVerdictTests: XCTestCase {
     }
 
     func testWords() {
-        XCTAssertEqual(verdict(15_400, stats).pill, "Among the fastest iPhone 17es")
+        XCTAssertEqual(verdict(15_400, stats).pill, "Among the fastest of this model")
         XCTAssertEqual(verdict(15_400, stats).headline, "Faster than the median iPhone 17e")
         XCTAssertEqual(verdict(14_000, stats).pill, "Normal for this model")
         XCTAssertEqual(verdict(14_000, stats).headline, "Close to a typical iPhone 17e")
@@ -63,9 +84,9 @@ final class ResultVerdictTests: XCTestCase {
         XCTAssertEqual(verdict(11_240, stats).tone, .attention)
         XCTAssertEqual(verdict(14_000, ResultVerdict.Stats(runs: 0, median: 0, p25: 0, p75: 0, best: 0)).state, .first)
         let one = ResultVerdict.Stats(runs: 1, median: 14_410, p25: 14_410, p75: 14_410, best: 14_410)
-        XCTAssertEqual(verdict(14_000, one).pill, "1 other iPhone 17e run so far")
+        XCTAssertEqual(verdict(14_000, one).pill, "1 other run of this model")
         XCTAssertEqual(verdict(14_000, ResultVerdict.Stats(runs: 4, median: 14_410, p25: 13_900, p75: 15_300, best: 16_800)).pill,
-                       "4 other iPhone 17e runs so far")
+                       "4 other runs of this model")
         let offline = verdict(14_000, nil)
         XCTAssertNil(offline.pill)
         XCTAssertEqual(offline.headline, "14000 points")

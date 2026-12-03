@@ -23,7 +23,7 @@ enum HeatLevel {
         case 0: return DS.teal
         case 1: return DS.amber
         case 2: return DS.emberText
-        default: return Ramp.at(0.85)
+        default: return DS.ember
         }
     }
 }
@@ -202,15 +202,15 @@ struct StressLiveScreen: View {
                             ConditionChip(text: attributionWords(engine.state.attribution),
                                           kind: engine.state.attribution == .thermal ? .heat : .attention)
                         }
-                        ThermalReactor(state: engine.state, topology: engine.topology, completed: engine.wasCompleted)
-                            .frame(maxWidth: .infinity)
-                        ThroughputRibbon(stamps: engine.state.stamps, preRun: engine.state.preRunIps,
-                                         baselineIps: engine.state.baselineIps, duration: engine.state.duration)
-                            .padding(.horizontal, 14)
-                            .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
-                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
-                        CoreConstellation(topology: engine.topology, workerRatios: engine.state.workerRatios,
-                                          activeWorkers: threading == .single ? 1 : engine.coreCount)
+                        liveChart
+                        HStack(spacing: 10) {
+                            let heat = engine.state.thermalState.rawValue
+                            StatTile(label: "Heat level", value: HeatLevel.word(heat), color: HeatLevel.color(heat), valueSize: 20)
+                            StatTile(label: "Other work", value: "\(Int((engine.state.systemLoad * 100).rounded()))%",
+                                     sub: "of the \(DS.deviceNoun)'s processor", valueSize: 20)
+                        }
+                        CoreBars(topology: engine.topology, workerRatios: engine.state.workerRatios,
+                                 activeWorkers: threading == .single ? 1 : engine.coreCount)
                     }
                     .padding(.horizontal, DS.pad).padding(.vertical, 14)
                     .frame(maxWidth: Forge.columnWidth)
@@ -219,6 +219,73 @@ struct StressLiveScreen: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: engine.state.phase)
+    }
+
+    /// The run so far against its start speed, over the whole test's length.
+    private var liveChart: some View {
+        let stamps = engine.state.stamps
+        let pct = StressCurve.percentOf(stamps.map(\.ipsTotal), baseline: engine.state.baselineIps)
+        let heat = stamps.map { (t: Double($0.elapsedMs) / 1000, level: $0.thermalState) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                LegendItem(color: DS.teal, label: "Speed")
+                if heat.contains(where: { $0.level > 0 }) { LegendItem(color: DS.ember, label: "Heat level", dashed: true) }
+                Spacer()
+            }
+            SpeedChart(series: [SpeedSeries.of(elapsedMs: stamps.map(\.elapsedMs), percent: pct, color: DS.teal)],
+                       durationS: max(60, engine.state.duration), heat: heat)
+                .frame(height: 150)
+                .accessibilityElement()
+                .accessibilityLabel("Speed so far, against its start speed")
+        }
+        .dsCard(padding: 16)
+    }
+}
+
+/**
+ Each core's share of the work right now, grouped as the chip groups them (performance, efficiency). iOS and macOS
+ don't report core speeds, so the bars are each worker's throughput against the busiest one.
+ */
+struct CoreBars: View {
+    let topology: ClusterTopology
+    let workerRatios: [Double]
+    let activeWorkers: Int
+
+    private func name(_ ci: Int) -> String {
+        let n = topology.names.indices.contains(ci) ? topology.names[ci].uppercased() : ""
+        return n.contains("PERF") ? "Performance cores" : n.contains("EFF") ? "Efficiency cores" : "Cores"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Cores at work").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
+            ForEach(0..<topology.clusters.count, id: \.self) { ci in
+                let cores = topology.clusters[ci]
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(name(ci)) · \(cores.count)").font(ThermoFont.display(12, weight: .bold)).foregroundColor(Forge.ink2)
+                    HStack(alignment: .bottom, spacing: 5) {
+                        ForEach(cores, id: \.self) { core in
+                            let active = core < activeWorkers
+                            let r = active && core < workerRatios.count ? min(1, max(0, workerRatios[core])) : 0
+                            GeometryReader { g in
+                                ZStack(alignment: .bottom) {
+                                    RoundedRectangle(cornerRadius: 4).fill(Forge.ink0.opacity(0.06))
+                                    RoundedRectangle(cornerRadius: 4).fill(active ? DS.teal : Forge.ink2.opacity(0.3))
+                                        .frame(height: g.size.height * CGFloat(r))
+                                }
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 34)
+                            .animation(.easeOut(duration: 0.35), value: r)
+                        }
+                    }
+                }
+            }
+            Text("Each bar is one core's share of the work against the busiest. \(LeaderboardService.isMac ? "macOS" : "iOS") doesn't report core speeds.")
+                .dsBody(12, color: Forge.ink2)
+        }
+        .dsCard(padding: 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Cores at work: \(topology.clusters.map(\.count).reduce(0, +)) cores, \(activeWorkers) busy")
     }
 }
 
@@ -316,72 +383,25 @@ struct StressResultScreen: View {
     }
 
     private var chart: some View {
-        let pts = StressCurve.downsample(percent, max: 160)
         let totalS = max(1, Double(stamps.last?.elapsedMs ?? 0) / 1000)
-        let heat = stamps.map(\.thermalState)
+        let span = max(totalS, Double(card.minutes * 60))       // the test's length: "5 min", not the last sample's 4:59
+        let heat = stamps.map { (t: Double($0.elapsedMs) / 1000, level: $0.thermalState) }
         let slowSec: Int? = { if case .at(let s)? = slowdown { return s } else { return nil } }()
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                legend(DS.teal, "Speed", dashed: false)
-                if hottest > 0 { legend(DS.ember, "Heat level", dashed: true) }
+                LegendItem(color: DS.teal, label: "Speed")
+                if hottest > 0 { LegendItem(color: DS.ember, label: "Heat level", dashed: true) }
                 Spacer()
             }
-            Canvas { ctx, size in
-                let top: Double = 110, bottom: Double = 40
-                func y(_ v: Double) -> CGFloat { CGFloat((top - max(bottom, min(top, v))) / (top - bottom)) * size.height }
-                for g in [100.0, 75, 50] {
-                    var p = Path(); p.move(to: CGPoint(x: 0, y: y(g))); p.addLine(to: CGPoint(x: size.width, y: y(g)))
-                    ctx.stroke(p, with: .color(DS.divider), lineWidth: 1)
-                    ctx.draw(Text("\(Int(g))%").font(ThermoFont.mono(9)).foregroundColor(Forge.ink2), at: CGPoint(x: 2, y: y(g) - 7), anchor: .leading)
-                }
-                if let s = slowSec {
-                    let x = CGFloat(Double(s) / totalS) * size.width
-                    var p = Path(); p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height))
-                    ctx.stroke(p, with: .color(DS.amber.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    ctx.draw(Text("first slowdown \(StressCurve.mmss(s))").font(ThermoFont.mono(9)).foregroundColor(DS.amber),
-                             at: CGPoint(x: min(x + 4, size.width - 4), y: size.height - 6), anchor: x > size.width * 0.6 ? .trailing : .leading)
-                }
-                if hottest > 0, heat.count > 1 {
-                    // the heat level as a step line: cool at the bottom, very hot at the top
-                    var p = Path()
-                    for (i, h) in heat.enumerated() {
-                        let px = CGFloat(i) / CGFloat(heat.count - 1) * size.width
-                        let py = size.height - CGFloat(h) / 3 * size.height * 0.9 - 2
-                        if i == 0 { p.move(to: CGPoint(x: px, y: py)) } else { p.addLine(to: CGPoint(x: px, y: py)) }
-                    }
-                    ctx.stroke(p, with: .color(DS.ember), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                }
-                if pts.count > 1 {
-                    var p = Path()
-                    for (i, v) in pts.enumerated() {
-                        let pt = CGPoint(x: CGFloat(i) / CGFloat(pts.count - 1) * size.width, y: y(v))
-                        if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-                    }
-                    ctx.stroke(p, with: .color(DS.teal), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
-                }
-            }
-            .frame(height: 156)
-            .accessibilityElement()
-            .accessibilityLabel("Speed over \(StressCurve.mmss(Int(totalS))): averages \(x)% of the start speed"
-                                + (slowSec.map { ", first slowdown at \(StressCurve.mmss($0))" } ?? "")
-                                + ", hottest heat level \(HeatLevel.word(hottest)).")
-            HStack {
-                Text("0:00")
-                Spacer()
-                Text(StressCurve.mmss(Int(totalS)))
-            }
-            .font(ThermoFont.mono(10)).foregroundColor(Forge.ink2)
+            SpeedChart(series: [SpeedSeries.of(elapsedMs: stamps.map(\.elapsedMs), percent: percent, color: DS.teal)],
+                       durationS: span, heat: hottest > 0 ? heat : [], markerSec: slowSec)
+                .frame(height: 176)
+                .accessibilityElement()
+                .accessibilityLabel("Speed over \(StressCurve.mmss(Int(totalS))): averages \(x)% of the start speed"
+                                    + (slowSec.map { ", first slowdown at \(StressCurve.mmss($0))" } ?? "")
+                                    + ", hottest heat level \(HeatLevel.word(hottest)).")
         }
         .dsCard(padding: 16)
-    }
-
-    private func legend(_ c: Color, _ label: String, dashed: Bool) -> some View {
-        HStack(spacing: 6) {
-            Path { p in p.move(to: CGPoint(x: 0, y: 4)); p.addLine(to: CGPoint(x: 16, y: 4)) }
-                .stroke(c, style: StrokeStyle(lineWidth: 2, dash: dashed ? [4, 3] : []))
-                .frame(width: 16, height: 8)
-            Text(label).font(ThermoFont.mono(11)).foregroundColor(Forge.ink1)
-        }
     }
 
     private var tiles: some View {
@@ -398,16 +418,7 @@ struct StressResultScreen: View {
         let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
         return LazyVGrid(columns: columns, spacing: 12) {
             ForEach(items, id: \.0) { label, value, sub, color in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(label).font(ThermoFont.display(12, weight: .bold)).foregroundColor(Forge.ink1)
-                    Text(value).font(ThermoFont.mono(24, weight: .bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(sub).font(ThermoFont.mono(11)).foregroundColor(Forge.ink2).fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 16).fill(Forge.surface))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(DS.hair, lineWidth: 1))
-                .accessibilityElement(children: .combine)
+                StatTile(label: label, value: value, sub: sub, color: color)
             }
         }
     }
@@ -418,7 +429,7 @@ struct StressResultScreen: View {
             ConditionChip(text: LeaderboardService.osLabel(LeaderboardService.osPlatform, UIDevice.current.systemVersion))
             ConditionChip(text: "Confidence \(scorecard.confidence)%")
             ForEach(validityFlagNames(scorecard.validityFlags), id: \.self) { name in
-                ConditionChip(text: name.capitalized, kind: name.contains("WARM") ? .heat : .attention)
+                ConditionChip(text: name, kind: name == "Started warm" ? .heat : .attention)
             }
         }
     }
@@ -459,7 +470,7 @@ struct StressResultScreen: View {
 
 // MARK: - Live diagnostics
 
-/** The instrument panels the old main screen showed: heat level, battery and power, cores, the chip's layout. */
+/** What the device reports right now: its heat level and how it has moved, battery and power, and each core's work. */
 struct DiagnosticsScreen: View {
     @ObservedObject var engine: StressEngine
     let threading: StressThreadingType
@@ -474,17 +485,83 @@ struct DiagnosticsScreen: View {
                     ScreenTitle("Right now", size: 28)
                     Text("Heat level \(HeatLevel.word(engine.state.thermalState.rawValue).lowercased()). These panels update live; the stress test draws on them while it runs.")
                         .dsBody()
-                    ThermalHorizon(thermalState: engine.state.thermalState, systemLoad: engine.state.systemLoad,
-                                   history: engine.state.stamps.map { $0.thermalState })
-                    CoreConstellation(topology: engine.topology, workerRatios: engine.state.workerRatios,
-                                      activeWorkers: threading == .single ? 1 : engine.coreCount)
-                    ThermalXRay(state: engine.state, topology: engine.topology,
-                                activeWorkers: threading == .single ? 1 : engine.coreCount)
+                    heatCard
+                    powerCard
+                    CoreBars(topology: engine.topology, workerRatios: engine.state.workerRatios,
+                             activeWorkers: threading == .single ? 1 : engine.coreCount)
                 }
                 .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 24)
                 .frame(maxWidth: Forge.columnWidth)
                 .frame(maxWidth: .infinity)
             }
+        }
+        .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true }
+    }
+
+    private var heatCard: some View {
+        let now = engine.state.thermalState.rawValue
+        let history = engine.state.stamps.map { (t: Double($0.elapsedMs) / 1000, level: $0.thermalState) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Heat level").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
+                Spacer()
+                Text(HeatLevel.word(now)).font(ThermoFont.display(20, weight: .bold)).foregroundColor(HeatLevel.color(now))
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<4, id: \.self) { l in
+                    Capsule().fill(l <= now ? HeatLevel.color(l) : Forge.ink0.opacity(0.06)).frame(height: 8)
+                }
+            }
+            HStack {
+                ForEach(0..<4, id: \.self) { l in
+                    Text(HeatLevel.word(l)).font(ThermoFont.mono(10)).foregroundColor(l == now ? Forge.ink0 : Forge.ink2)
+                    if l < 3 { Spacer() }
+                }
+            }
+            if history.count > 1 {
+                SpeedChartHeatOnly(history: history).frame(height: 44)
+            }
+            Text("\(LeaderboardService.isMac ? "macOS" : "iOS") reports four heat levels, not degrees.").dsBody(12, color: Forge.ink2)
+        }
+        .dsCard(padding: 16)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var powerCard: some View {
+        let mac = LeaderboardService.isMac
+        let level = UIDevice.current.batteryLevel
+        let charging = deviceCharging()
+        let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Power").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
+            HStack(spacing: 10) {
+                if !mac {
+                    StatTile(label: "Battery", value: level >= 0 ? "\(Int((level * 100).rounded()))%" : "—",
+                             sub: charging ? "charging" : "on battery", color: charging ? DS.amber : Forge.ink0, valueSize: 20)
+                }
+                StatTile(label: "Other work", value: "\(Int((engine.state.systemLoad * 100).rounded()))%", sub: "of the processor", valueSize: 20)
+            }
+            HStack(spacing: 8) {
+                ConditionChip(text: low ? "Low Power Mode on" : "Low Power Mode off", kind: low ? .attention : .plain)
+                if charging { ConditionChip(text: "Charging", kind: .attention) }
+            }
+        }
+        .dsCard(padding: 16)
+    }
+}
+
+/** The heat level over the run so far, as a step line: cool at the bottom, very hot at the top. */
+private struct SpeedChartHeatOnly: View {
+    let history: [(t: Double, level: Int)]
+    var body: some View {
+        Canvas { ctx, size in
+            let span = max(1, history.last?.t ?? 1)
+            var p = Path()
+            for (i, h) in history.enumerated() {
+                let pt = CGPoint(x: CGFloat(h.t / span) * size.width, y: size.height - CGFloat(h.level) / 3 * (size.height - 4) - 2)
+                if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+            }
+            ctx.stroke(p, with: .color(DS.ember), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
     }
 }

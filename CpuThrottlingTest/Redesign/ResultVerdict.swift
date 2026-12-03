@@ -102,17 +102,18 @@ enum ResultVerdict {
         }
         switch state {
         case .first:
-            // "first on the board" is only true once this run is on it (submitted and verified)
+            // "first on the board" is only true once this run is on it (submitted and verified). The pill never names
+            // the model (long names wrapped it): the title above it already does.
             return Verdict(state: .first, others: 0, better: nil,
-                           pill: submittedAndVerified ? "First \(model) on the board" : "No other \(model) on the board yet",
+                           pill: submittedAndVerified ? "First of its model on the board" : "No others of this model yet",
                            tone: .good, headline: highlight ?? scoreLine, note: nil)
         case .few:
             // with 1–4 other runs, only the median is a fair comparison (the same wording as fastest/normal)
             return Verdict(state: .few, others: others, better: nil,
-                           pill: "\(others) other \(model) \(others == 1 ? "run" : "runs") so far", tone: .neutral,
+                           pill: others == 1 ? "1 other run of this model" : "\(others) other runs of this model", tone: .neutral,
                            headline: highlight ?? versusMedian(), note: nil)
         case .fastest:
-            return Verdict(state: .fastest, others: others, better: nil, pill: "Among the fastest \(model)s", tone: .good,
+            return Verdict(state: .fastest, others: others, better: nil, pill: "Among the fastest of this model", tone: .good,
                            headline: highlight ?? versusMedian(), note: nil)
         case .normal:
             return Verdict(state: .normal, others: others, better: nil, pill: "Normal for this model", tone: .good,

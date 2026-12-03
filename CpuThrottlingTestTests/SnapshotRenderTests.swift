@@ -26,7 +26,7 @@ final class SnapshotRenderTests: XCTestCase {
         sections: [SectionScore(key: "cpu", label: "CPU", points: 7_412), SectionScore(key: "mem", label: "MEM", points: 6_120),
                    SectionScore(key: "gpu", label: "GPU", points: 8_904), SectionScore(key: "ux", label: "UX", points: 6_877),
                    SectionScore(key: "ai", label: "AI", points: 7_301)],
-        verified: true, serverId: 1234, mine: true)
+        verified: true, serverId: 1234, mine: true, pill: "Among the fastest of this model")
 
     /// Five minutes: holds, throttles at 2:10, settles near 72 %.
     static let stress: StressCard = {

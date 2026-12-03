@@ -33,7 +33,7 @@ final class SpeedCheckTests: XCTestCase {
     func testNothingFound() {
         let d = SpeedCheck.diagnose(m(seconds(100, 92)), mac: false, noun: "phone")
         XCTAssertEqual(d.findings.map(\.cause), [.nothingFound])
-        XCTAssertEqual(d.findings[0].title, "NO LOST SPEED FOUND")
+        XCTAssertEqual(d.findings[0].title, "No lost speed found")
         XCTAssertEqual(d.findings[0].text, "Your phone kept 92% of its burst speed. Nothing is holding it back.")
         XCTAssertNil(d.note)
         XCTAssertFalse(d.foundCause)                                // nothing to change: DONE, not "I changed it"
@@ -81,10 +81,10 @@ final class SpeedCheckTests: XCTestCase {
         let before = m(seconds(100, 50))
         let faster = SpeedCheck.compare(before: before, after: m(seconds(100, 96)), noun: "phone")
         XCTAssertEqual(faster.verdict, .faster)
-        XCTAssertEqual(faster.title, "1.92× FASTER")
+        XCTAssertEqual(faster.title, "1.92× faster")
         XCTAssertEqual(faster.text, "You got back 92% speed.")
         XCTAssertEqual(SpeedCheck.compare(before: before, after: m(seconds(100, 55)), noun: "phone").verdict, .faster)   // 1.10
-        XCTAssertEqual(SpeedCheck.compare(before: before, after: m(seconds(100, 45)), noun: "phone").title, "SLOWER")    // 0.90
+        XCTAssertEqual(SpeedCheck.compare(before: before, after: m(seconds(100, 45)), noun: "phone").title, "Slower")    // 0.90
         let same = SpeedCheck.compare(before: before, after: m(seconds(100, 52)), noun: "phone")
         XCTAssertEqual(same.verdict, .noChange)
         XCTAssertEqual(same.text, "That setting wasn't holding your phone back.")

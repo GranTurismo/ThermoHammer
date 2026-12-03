@@ -75,7 +75,8 @@ final class ShareLinksTests: XCTestCase {
                        "My iPhone 17 Pro kept 87% of its speed through a 15-minute ThermoHammer stress test. Can your phone do better? U")
         XCTAssertEqual(ShareLinks.stressText(device: "Pixel 9", capacity: 71.2, minutes: 5, url: "U", mine: false, noun: "phone"),
                        "Pixel 9 kept 71% of its speed through a 5-minute ThermoHammer stress test. U")
-        XCTAssertEqual(ShareLinks.challenge(noun: "phone"), "CAN YOUR PHONE BEAT THIS?")
+        XCTAssertEqual(ShareLinks.challengeLine(noun: "phone", total: "82,380"), "Can your phone beat 82,380?")
+        XCTAssertEqual(ShareLinks.challengeLine(noun: "Mac", total: nil), "Can your Mac do better?")
         XCTAssertEqual(ShareLinks.certificateText(device: "iPhone 15", url: "U"), "Health certificate for my iPhone 15: U")
     }
 

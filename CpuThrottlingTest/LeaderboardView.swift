@@ -99,9 +99,9 @@ struct LeaderboardView: View {
                 let firstTT = firstRun.testThreadingType ?? 1
                 let nextTT = run.testThreadingType ?? 1
                 if firstTT != nextTT {
-                    let modeA = firstTT == 0 ? "Single Thread" : "Multi Thread"
-                    let modeB = nextTT == 0 ? "Single Thread" : "Multi Thread"
-                    comparisonMismatchAlert = "Cannot compare \(modeA) with \(modeB) test! Please select matching test types."
+                    let modeA = firstTT == 0 ? "a one-thread run" : "an all-core run"
+                    let modeB = nextTT == 0 ? "a one-thread run" : "an all-core run"
+                    comparisonMismatchAlert = "This is \(modeB) and the first is \(modeA). Pick two runs of the same kind."
                     return
                 }
             }
@@ -131,36 +131,29 @@ struct LeaderboardView: View {
                 }
             }
 
-            // Floating Sticky Comparison Selection Bar at Bottom
+            // the runs chosen for comparing, at the bottom
             if !selectedCompareRuns.isEmpty {
-                let reqMode = (selectedCompareRuns.first?.testThreadingType ?? 1) == 0 ? "1 THREAD" : "MULTI THREAD"
+                let kind = (selectedCompareRuns.first?.testThreadingType ?? 1) == 0 ? "one-thread" : "all-core"
                 VStack {
                     Spacer()
-                    HStack {
+                    HStack(spacing: 12) {
+                        IconCircle(systemName: "scalemass", color: DS.teal, size: 34)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(selectedCompareRuns.count) / 2 TESTS SELECTED (\(reqMode))")
-                                .font(ThermoFont.mono(10, weight: .black))
-                                .foregroundColor(.black)
-                            Text(selectedCompareRuns.count == 1 ? "Tap 1 more \(reqMode) test to compare!" : "Tap to view detailed side-by-side analysis")
-                                .font(ThermoFont.mono(9))
-                                .foregroundColor(.black.opacity(0.7))
+                            Text("\(selectedCompareRuns.count) of 2 runs chosen")
+                                .font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                            Text(selectedCompareRuns.count == 1 ? "Pick one more \(kind) run" : "Tap to compare them")
+                                .font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
                         }
                         Spacer()
-                        Button(action: { selectedCompareRuns.removeAll() }) {
-                            Text("CLEAR")
-                                .font(ThermoFont.mono(9, weight: .bold))
-                                .foregroundColor(.black)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Color.black.opacity(0.2))
-                                .cornerRadius(12)
-                        }
+                        Button("Clear") { selectedCompareRuns.removeAll() }
+                            .buttonStyle(SecondaryButtonStyle(height: 36, radius: 10, fontSize: 13)).frame(width: 76)
                     }
                     .padding(14)
-                    .background(Forge.phaseMeasured)
-                    .cornerRadius(16)
-                    .shadow(color: .black.opacity(0.4), radius: 10)
+                    .background(RoundedRectangle(cornerRadius: 18).fill(Forge.raised))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.teal.opacity(0.5), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 12)
                     .padding(16)
+                    .contentShape(Rectangle())
                     .onTapGesture {
                         if selectedCompareRuns.count >= 2 {
                             showAutoCompareSheet = true
@@ -183,7 +176,7 @@ struct LeaderboardView: View {
             get: { comparisonMismatchAlert != nil ? AlertItem(message: comparisonMismatchAlert!) : nil },
             set: { _ in comparisonMismatchAlert = nil }
         )) { alert in
-            Alert(title: Text("Comparison Mismatch"), message: Text(alert.message), dismissButton: .default(Text("OK")))
+            Alert(title: Text("Different kinds of run"), message: Text(alert.message), dismissButton: .default(Text("OK")))
         }
         .onAppear {
             Task { await loadData() }
@@ -209,51 +202,27 @@ struct LeaderboardView: View {
         .padding(.bottom, 8)
     }
     
-    // Loading View
     private var loadingView: some View {
         VStack(spacing: 12) {
             Spacer()
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .blue))
-                .scaleEffect(1.2)
-            Text("LOADING LEADERBOARD...")
-                .font(ThermoFont.mono(11, weight: .bold))
-                .foregroundColor(.secondary)
+            ProgressView().tint(DS.teal)
+            Text("Loading the rankings…").dsBody(14)
             Spacer()
         }
+        .frame(maxWidth: .infinity)
     }
     
-    // Error View
     private func errorView(msg: String) -> some View {
         VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 32))
-                .foregroundColor(.red.opacity(0.8))
-            
-            Text("COULD NOT LOAD LEADERBOARD")
-                .font(ThermoFont.mono(12, weight: .bold))
-                .foregroundColor(.white)
-            
-            Text(msg)
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            
-            Button(action: {
-                Task { await loadData() }
-            }) {
-                Text("RETRY")
-                    .font(ThermoFont.mono(11, weight: .bold))
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 8)
-                    .background(Color.white)
-                    .cornerRadius(8)
-            }
+            IconCircle(systemName: "wifi.exclamationmark", color: DS.amber, size: 48)
+            Text("Couldn't load the rankings").font(ThermoFont.display(18, weight: .bold)).foregroundColor(Forge.ink0)
+            Text(msg).dsBody(13, color: Forge.ink2).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Button("Try again") { Task { await loadData() } }
+                .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 15)).frame(width: 160)
             Spacer()
         }
+        .frame(maxWidth: .infinity)
     }
     
     // Main scroll list
@@ -262,7 +231,7 @@ struct LeaderboardView: View {
             // Search field
             HStack {
                 Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
+                    .foregroundColor(Forge.ink2)
                     .font(.system(size: 14))
                 
                 TextField("", text: $searchText, prompt: Text("Search model, maker or OS").foregroundColor(Forge.ink2))
@@ -368,24 +337,7 @@ struct LeaderboardView: View {
                     selectedEntry = item.entry
                 }
                 detailedStamps = []
-                stampsErrorMessage = nil
-                isStampsLoading = true
-                
-                let entryId = item.entry.id
-                Task {
-                    do {
-                        let fetchedStamps = try await LeaderboardService.shared.fetchStamps(for: entryId)
-                        await MainActor.run {
-                            detailedStamps = fetchedStamps
-                            isStampsLoading = false
-                        }
-                    } catch {
-                        await MainActor.run {
-                            stampsErrorMessage = error.localizedDescription
-                            isStampsLoading = false
-                        }
-                    }
-                }
+                loadStamps(item.entry.id)
             }) {
                 HStack(spacing: 10) {
                     Text("\(item.rank)")
@@ -519,379 +471,243 @@ struct LeaderboardView: View {
         }
     }
     
-    private func detailSheet(entry: HammerDto) -> some View {
-        let stabilityVal = Double(entry.stabilityPercentage)
-        
-        return ZStack {
-            Color.black.opacity(0.85)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.spring()) {
-                        selectedEntry = nil
-                    }
+    private func closeDetail() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { selectedEntry = nil }
+    }
+
+    private func loadStamps(_ entryId: Int) {
+        stampsErrorMessage = nil
+        isStampsLoading = true
+        Task {
+            do {
+                let fetchedStamps = try await LeaderboardService.shared.fetchStamps(for: entryId)
+                await MainActor.run {
+                    detailedStamps = fetchedStamps
+                    isStampsLoading = false
                 }
-            
-            VStack(spacing: 16) {
-                // Header title
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(entry.deviceManufacturer) \(entry.deviceModel)")
-                            .font(ThermoFont.mono(16, weight: .black))
-                            .foregroundColor(.white)
-                        Text("\(entry.deviceManufacturer) • \(LeaderboardService.osLabel(entry.os, entry.osVersion))")
-                            .font(ThermoFont.mono(10))
-                            .foregroundColor(.secondary)
+            } catch {
+                await MainActor.run {
+                    stampsErrorMessage = error.localizedDescription
+                    isStampsLoading = false
+                }
+            }
+        }
+    }
+
+    /// One board run over the board: its curve, its numbers, compare, share, present and export.
+    private func detailSheet(entry: HammerDto) -> some View {
+        ZStack {
+            Color.black.opacity(0.7).ignoresSafeArea().onTapGesture { closeDetail() }
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.name).font(ThermoFont.display(22, weight: .bold)).foregroundColor(Forge.ink0)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text([LeaderboardService.osLabel(entry.os, entry.osVersion), "\(entry.minutes) min",
+                              (entry.testThreadingType ?? 1) == 0 ? "one thread" : "all cores"].joined(separator: " · "))
+                            .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
                     }
                     Spacer()
-                    Button(action: {
-                        withAnimation(.spring()) {
-                            selectedEntry = nil
-                        }
-                    }) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(Circle())
-                    }
+                    IconButton(systemName: "xmark", label: "Close") { closeDetail() }
                 }
-                
-                Divider()
-                    .background(Color.white.opacity(0.1))
-                
+                .padding(20)
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 16) {
+                    Group {
                         if isStampsLoading {
-                            VStack(spacing: 12) {
-                                ProgressView()
-                                    .progressViewStyle(CircularProgressViewStyle(tint: .blue))
-                                Text("LOADING STAMP DATA...")
-                                    .font(ThermoFont.mono(10, weight: .bold))
-                                    .foregroundColor(.secondary)
+                            HStack(spacing: 10) {
+                                ProgressView().tint(DS.teal)
+                                Text("Loading the run's samples…").dsBody(14)
                             }
-                            .frame(height: 320)
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 280)
                         } else if let errorMsg = stampsErrorMessage {
-                            VStack(spacing: 16) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 32))
-                                    .foregroundColor(.orange)
-                                Text("FAILED TO LOAD STAMPS")
-                                    .font(ThermoFont.mono(11, weight: .bold))
-                                    .foregroundColor(.white)
-                                Text(errorMsg)
-                                    .font(.system(size: 9))
-                                    .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal)
-                                
-                                Button(action: {
-                                    stampsErrorMessage = nil
-                                    isStampsLoading = true
-                                    let entryId = entry.id
-                                    Task {
-                                        do {
-                                            let fetchedStamps = try await LeaderboardService.shared.fetchStamps(for: entryId)
-                                            await MainActor.run {
-                                                detailedStamps = fetchedStamps
-                                                isStampsLoading = false
-                                            }
-                                        } catch {
-                                            await MainActor.run {
-                                                stampsErrorMessage = error.localizedDescription
-                                                isStampsLoading = false
-                                            }
-                                        }
-                                    }
-                                }) {
-                                    Text("RETRY")
-                                        .font(ThermoFont.mono(10, weight: .bold))
-                                        .foregroundColor(.black)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 6)
-                                        .background(Color.white)
-                                        .cornerRadius(6)
-                                }
+                            VStack(spacing: 12) {
+                                IconCircle(systemName: "exclamationmark.triangle", color: DS.amber, size: 44)
+                                Text("Couldn't load this run's samples").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
+                                Text(errorMsg).dsBody(13, color: Forge.ink2).multilineTextAlignment(.center)
+                                Button("Try again") { loadStamps(entry.id) }
+                                    .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 15)).frame(width: 160)
                             }
-                            .frame(height: 320)
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 280)
                         } else {
-                            stampsDetailCard(entry: entry, stamps: detailedStamps, stabilityVal: stabilityVal)
+                            stampsDetailCard(entry: entry, stamps: detailedStamps)
                         }
                     }
+                    .padding(.horizontal, 20).padding(.bottom, 20)
                 }
             }
-            .padding(24)
-            .frame(width: UIScreen.main.bounds.width * 0.92, height: UIScreen.main.bounds.height * 0.92)
-            .background(
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(Color(white: 0.1))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                    )
-            )
-            .shadow(color: .black, radius: 15)
+            .frame(maxWidth: 560)
+            .background(RoundedRectangle(cornerRadius: 24).fill(Forge.raised))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(DS.hair, lineWidth: 1))
+            .padding(.horizontal, 12).padding(.vertical, 24)
         }
     }
-    
-    private func getChartPoints(from stamps: [DeviceHammerStamp], maxScore: Double) -> [StabilityPoint] {
-        return stamps.map { stamp in
-            StabilityPoint(
-                time: TimeInterval(stamp.elapsedMs) / 1000.0,
-                score: (Double(stamp.score) / maxScore) * 100.0
-            )
-        }
-    }
-    
-    private func getThermalEvents(from stamps: [DeviceHammerStamp]) -> [ThermalEvent] {
-        var chartEvents: [ThermalEvent] = []
-        var lastState: Int? = nil
-        for stamp in stamps {
-            if stamp.thermalState != lastState {
-                let state: ProcessInfo.ThermalState
-                switch stamp.thermalState {
-                case 0: state = .nominal
-                case 1: state = .fair
-                case 2: state = .serious
-                case 3: state = .critical
-                default: state = .nominal
-                }
-                chartEvents.append(ThermalEvent(time: TimeInterval(stamp.elapsedMs) / 1000.0, state: state))
-                lastState = stamp.thermalState
-            }
-        }
-        return chartEvents
-    }
-    
+
     /// A leaderboard run as its share card and presentation show it: the curve from its stamps, as % of the median
     /// of its first five seconds (the server keeps no baseline). The board only lists runs that passed its checks.
     private func stressCard(_ entry: HammerDto, _ stamps: [DeviceHammerStamp]) -> StressCard {
         let ms = stamps.map(\.elapsedMs)
         let pct = StressCurve.fromScores(elapsedMs: ms, scores: stamps.map(\.score))
+        let onset: Int? = {
+            switch StressSlowdown.first(elapsedMs: ms, speed: stamps.map { Double($0.score) }) {
+            case .at(let s)?: return s
+            case .never?: return nil
+            case nil: return StressCurve.onsetSec(elapsedMs: ms, percent: pct)
+            }
+        }()
         return StressCard(device: entry.name, os: LeaderboardService.osLabel(entry.os, entry.osVersion), date: entry.date,
                           chip: entry.socModel, capacity: entry.stabilityPercentage, minutes: entry.minutes, load: entry.loadLabel,
                           threads: (entry.testThreadingType ?? 1) == 0 ? "1 THREAD" : "MULTI THREAD",
                           curve: StressCurve.downsample(pct), durationS: Double(ms.last ?? 0) / 1000,
-                          onsetSec: StressCurve.onsetSec(elapsedMs: ms, percent: pct), verified: true, serverId: entry.id, mine: false)
+                          onsetSec: onset, verified: true, serverId: entry.id, mine: false)
     }
 
-    private func stampsDetailCard(entry: HammerDto, stamps: [DeviceHammerStamp], stabilityVal: Double) -> some View {
-        let scores = stamps.map { Double($0.score) }
-        let maxScore = scores.max() ?? 1.0
-        let minScore = scores.min() ?? 0.0
-        
-        let calculatedStability = stabilityVal
-        
-        let chartPoints = getChartPoints(from: stamps, maxScore: maxScore)
-        let chartEvents = getThermalEvents(from: stamps)
-        
-        return VStack(spacing: 20) {
-            VStack(spacing: 12) {
-                detailRow(label: "TEST TYPE", value: durationName(for: entry.type))
-                detailRow(label: "STABILITY", value: String(format: "%.1f%%", calculatedStability), valColor: stabilityColor(for: calculatedStability))
-                detailRow(label: "PEAK SCORE (IPS)", value: formatInteger(Int(maxScore)))
-                detailRow(label: "MIN SCORE (IPS)", value: formatInteger(Int(minScore)))
-                detailRow(label: "SAMPLES RECORDED", value: String(stamps.count))
-            }
-            .padding(14)
-            .background(Color.white.opacity(0.03))
-            .cornerRadius(16)
-            
-            Divider()
-                .background(Color.white.opacity(0.1))
-            
-            VStack(alignment: .leading, spacing: 8) {
-                Text("PERFORMANCE CURVE")
-                    .font(ThermoFont.mono(10, weight: .black))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 4)
-                
-                StabilityChart(points: chartPoints, events: chartEvents)
-                    .frame(height: 280)
-                    .padding(8)
-                    .background(Color.black.opacity(0.2))
-                    .cornerRadius(16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color.white.opacity(0.04), lineWidth: 1)
-                    )
-                
-                Button(action: {
-                    toggleCompareRun(entry.toPendingTestResult(stampsList: stamps))
-                }) {
-                    HStack {
-                        Spacer()
-                        Text("⚖️ ADD TO COMPARISON")
-                            .font(ThermoFont.mono(11, weight: .bold))
-                            .foregroundColor(Forge.phaseMeasured)
-                        Spacer()
-                    }
-                    .padding(.vertical, 12)
-                    .background(Forge.phaseMeasured.opacity(0.12))
-                    .cornerRadius(14)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Forge.phaseMeasured.opacity(0.3), lineWidth: 1))
-                }
+    private func stampsDetailCard(entry: HammerDto, stamps: [DeviceHammerStamp]) -> some View {
+        let card = stressCard(entry, stamps)
+        let ms = stamps.map(\.elapsedMs)
+        let pct = StressCurve.fromScores(elapsedMs: ms, scores: stamps.map(\.score))
+        let recorded = (ms.last ?? 0) / 1000
+        let span = Double(max(entry.minutes * 60, recorded))
+        // heat levels are Apple's 0…3 only on runs from iPhones, iPads and Macs
+        let appleHeat = entry.os == 1 || entry.os == 3
+        let heat: [(t: Double, level: Int)] = appleHeat ? stamps.map { (Double($0.elapsedMs) / 1000, $0.thermalState) } : []
 
-                HStack(spacing: 8) {
-                    AnchoredButton(action: { ShareService.share(.stress(stressCard(entry, stamps)), from: $0) }) {
-                        RunActionLabel(text: "SHARE", size: 10)
-                    }
-                    Button { AppOverlays.shared.present = .stress(stressCard(entry, stamps)) } label: { RunActionLabel(text: "PRESENT", size: 10) }
-                    AnchoredButton(action: {
-                        ShareService.shareCSV(CsvExport.leaderboardStress(stamps),
-                                              name: ShareLinks.csvFileName(stress: true, device: entry.name, date: entry.date ?? Date()), from: $0)
-                    }) { RunActionLabel(text: "EXPORT CSV", size: 10) }
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(card.headline).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                SpeedChart(series: [SpeedSeries.of(elapsedMs: ms, percent: pct, color: DS.teal)], durationS: span,
+                           heat: heat, markerSec: card.onsetSec)
+                    .frame(height: 200)
+                    .accessibilityElement()
+                    .accessibilityLabel("Speed over the run: kept \(entry.stabilityPercentage)% of its start speed")
+                HStack(spacing: 14) {
+                    LegendItem(color: DS.teal, label: "speed vs start")
+                    if heat.contains(where: { $0.level > 0 }) { LegendItem(color: DS.ember, label: "heat", dashed: true) }
+                    Spacer(minLength: 0)
                 }
-                .disabled(stamps.isEmpty)
+                if !ms.isEmpty, recorded < entry.minutes * 54 {
+                    Text("Only the first \(StressCurve.mmss(recorded)) of this \(entry.minutes)-minute run was recorded.")
+                        .dsBody(12, color: Forge.ink2)
+                }
             }
+            .dsCard(padding: 14, fill: Forge.surface)
+            HStack(spacing: 10) {
+                StatTile(label: "Stability", value: "\(entry.stabilityPercentage)%", sub: "average ÷ start speed", valueSize: 22)
+                StatTile(label: "First slowdown", value: stamps.isEmpty ? "—" : card.slowdownText,
+                         color: card.onsetSec == nil ? DS.teal : DS.amber, valueSize: 22)
+            }
+            HStack(spacing: 10) {
+                if appleHeat, let hot = stamps.map(\.thermalState).max() {
+                    StatTile(label: "Hottest", value: HeatLevel.word(hot), color: HeatLevel.color(hot), valueSize: 22)
+                }
+                StatTile(label: "Samples", value: "\(stamps.count)", sub: "one a second", valueSize: 22)
+            }
+            Button {
+                toggleCompareRun(entry.toPendingTestResult(stampsList: stamps))
+            } label: { Label("Add to compare", systemImage: "scalemass") }
+                .buttonStyle(SecondaryButtonStyle(height: 48, color: DS.teal, radius: 14, fontSize: 15))
+            HStack(spacing: 8) {
+                AnchoredButton(action: { ShareService.share(.stress(card), from: $0) }) { actionTile("Share", "square.and.arrow.up") }
+                Button { AppOverlays.shared.present = .stress(card) } label: { actionTile("Present", "play.rectangle") }
+                AnchoredButton(action: {
+                    ShareService.shareCSV(CsvExport.leaderboardStress(stamps),
+                                          name: ShareLinks.csvFileName(stress: true, device: entry.name, date: entry.date ?? Date()), from: $0)
+                }) { actionTile("Export CSV", "tablecells") }
+            }
+            .buttonStyle(.plain)
+            .disabled(stamps.isEmpty)
+            .opacity(stamps.isEmpty ? 0.5 : 1)
         }
+    }
+
+    private func actionTile(_ title: String, _ symbol: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(height: 18)
+            Text(title).font(ThermoFont.display(12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundColor(Forge.ink0)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(DS.hair2, lineWidth: 1))
+        .contentShape(Rectangle())
     }
     
     @ViewBuilder
     private var pendingSection: some View {
         if !pendingStore.results.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("PENDING OFFLINE RUNS (\(pendingStore.results.count))")
-                    .font(ThermoFont.mono(11, weight: .black))
-                    .foregroundColor(Color(red: 0.95, green: 0.7, blue: 0.1))
-                    .padding(.vertical, 4)
-                
-                ForEach(pendingStore.results) { pending in
-                    let isSelected = selectedCompareRuns.contains(where: { $0.id == pending.id })
-                    let threadText = (pending.testThreadingType ?? 1) == 0 ? "1 THREAD" : "MULTI"
-                    let threadColor = (pending.testThreadingType ?? 1) == 0 ? Color.orange : Color.green
-                    
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text("OFFLINE RUN")
-                                        .font(ThermoFont.mono(9, weight: .black))
-                                        .foregroundColor(Color(red: 0.95, green: 0.7, blue: 0.1))
-                                    Text("•")
-                                        .font(.system(size: 9))
-                                        .foregroundColor(.secondary)
-                                    Text(durationName(for: pending.testDurationType))
-                                        .font(ThermoFont.mono(9, weight: .bold))
-                                        .foregroundColor(.secondary)
-                                    Text("•")
-                                        .font(.system(size: 9))
-                                        .foregroundColor(.secondary)
-                                    Text(threadText)
-                                        .font(ThermoFont.mono(9, weight: .bold))
-                                        .foregroundColor(threadColor)
-                                }
-                                Text("\(pending.deviceManufacturer) \(pending.deviceModel)")
-                                    .font(ThermoFont.mono(13, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(String(format: "%.1f%%", pending.finalStability))
-                                    .font(ThermoFont.mono(14, weight: .black))
-                                    .foregroundColor(stabilityColor(for: pending.finalStability))
-                                Text("STABILITY")
-                                    .font(ThermoFont.mono(7, weight: .bold))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        
-                        HStack(spacing: 8) {
-                            // Compare button toggle (ICON ONLY, NO TEXT)
-                            Button(action: { toggleCompareRun(pending) }) {
-                                Text(isSelected ? "✓" : "⚖️")
-                                    .font(ThermoFont.mono(11, weight: .bold))
-                                    .foregroundColor(isSelected ? .black : Forge.phaseMeasured)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(isSelected ? Forge.phaseMeasured : Color.white.opacity(0.08))
-                                    .cornerRadius(8)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .stroke(isSelected ? Forge.phaseMeasured : Color.white.opacity(0.15), lineWidth: 1)
-                                    )
-                            }
-                            
-                            if !ValidityFlag.submittable(pending.validityFlags ?? 0) {
-                                Text("NOT VERIFIED")
-                                    .font(ThermoFont.mono(9, weight: .bold))
-                                    .foregroundColor(Ramp.at(0.5))
-                            } else if networkMonitor.isConnected {
-                                Button(action: { submitPendingRun(pending) }) {
-                                    Text("SUBMIT")
-                                        .font(ThermoFont.mono(9, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(Color.blue)
-                                        .cornerRadius(8)
-                                }
-                            }
-                            
-                            Spacer()
-                            
-                            Button(action: {
-                                PendingResultStore.shared.deleteResult(id: pending.id)
-                            }) {
-                                Text("DELETE")
-                                    .font(ThermoFont.mono(9, weight: .bold))
-                                    .foregroundColor(.red)
-                            }
-                        }
-                    }
-                    .padding(14)
-                    .background(Color(red: 0.95, green: 0.7, blue: 0.1).opacity(0.06))
-                    .cornerRadius(16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color(red: 0.95, green: 0.7, blue: 0.1).opacity(0.2), lineWidth: 1)
-                    )
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Eyebrow("Not on the rankings yet · \(pendingStore.results.count)")
+                    Spacer()
                 }
-                
-                Divider()
-                    .background(Color.white.opacity(0.08))
-                    .padding(.vertical, 8)
+                .padding(.vertical, 4)
+                ForEach(pendingStore.results) { pending in
+                    pendingRow(pending)
+                }
+                if let uploadError {
+                    Text(uploadError).dsBody(13, color: DS.emberText)
+                }
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func pendingRow(_ pending: PendingTestResult) -> some View {
+        let isSelected = selectedCompareRuns.contains(where: { $0.id == pending.id })
+        let kind = (pending.testThreadingType ?? 1) == 0 ? "one thread" : "all cores"
+        let verified = ValidityFlag.submittable(pending.validityFlags ?? 0)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(pending.deviceManufacturer) \(pending.deviceModel)")
+                        .font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(1)
+                    Text("\(durationName(for: pending.testDurationType)) · \(kind)")
+                        .font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(Int(pending.finalStability.rounded()))%").font(ThermoFont.mono(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("kept").font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
+                }
+            }
+            HStack(spacing: 8) {
+                Button(action: { toggleCompareRun(pending) }) {
+                    Image(systemName: isSelected ? "checkmark" : "scalemass")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(isSelected ? Forge.bg : DS.teal)
+                        .frame(width: 40, height: 36)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? DS.teal : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? DS.teal : DS.hair2, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isSelected ? "Selected for comparing" : "Compare this run")
+                if !verified {
+                    ConditionChip(text: "Not verified", kind: .attention)
+                } else if uploadingId == pending.id {
+                    ProgressView().tint(DS.teal).frame(width: 90)
+                } else if networkMonitor.isConnected {
+                    Button("Submit") { submitPendingRun(pending) }
+                        .buttonStyle(PrimaryButtonStyle(height: 36))
+                        .frame(width: 100)
+                }
+                Spacer()
+                Button("Delete") { PendingResultStore.shared.deleteResult(id: pending.id) }
+                    .font(ThermoFont.display(14, weight: .bold)).foregroundColor(DS.emberText)
+                    .frame(minHeight: 36)
             }
         }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(isSelected ? DS.teal : DS.hair, lineWidth: 1))
     }
     
     private func durationName(for type: Int) -> String {
         switch type {
-        case 0: return "5 MIN"
-        case 1: return "15 MIN"
-        case 2: return "30 MIN"
-        default: return "5 MIN"
+        case 1: return "15 min"
+        case 2: return "30 min"
+        default: return "5 min"
         }
-    }
-    
-    private func detailRow(label: String, value: String, valColor: Color = .white) -> some View {
-        HStack {
-            Text(label)
-                .font(ThermoFont.mono(10, weight: .bold))
-                .foregroundColor(.secondary)
-            Spacer()
-            Text(value)
-                .font(ThermoFont.mono(12, weight: .bold))
-                .foregroundColor(valColor)
-        }
-    }
-    
-    private func stabilityColor(for score: Double) -> Color {
-        if score >= 90 {
-            return Color(red: 0.2, green: 0.8, blue: 0.4)
-        } else if score >= 75 {
-            return Color(red: 0.95, green: 0.7, blue: 0.1)
-        } else {
-            return Color(red: 0.9, green: 0.35, blue: 0.1)
-        }
-    }
-    
-    private func formatInteger(_ number: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: number)) ?? "\(number)"
     }
     
     private func customFilterChip(selected: Bool, label: String, action: @escaping () -> Void) -> some View {

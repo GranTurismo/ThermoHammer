@@ -153,7 +153,7 @@ enum PhoneHealth {
             let date = best.timestamp.formatted(.dateTime.day().month(.abbreviated))
             if Double(total) < Double(best.score) * ownDrop {
                 let update = best.osVersion.flatMap { $0 != osVersion ? " — before the update to \(os) \(osVersion)" : nil } ?? ""
-                findings.append(Finding(text: "\(Int(((1 - Double(total) / Double(best.score)) * 100).rounded()))% below this phone's best run (\(date), \(best.score.formatted()))\(update).",
+                findings.append(Finding(text: "\(Int(((1 - Double(total) / Double(best.score)) * 100).rounded()))% below this phone's best run (\(date), \(DS.points(best.score)))\(update).",
                                         severity: percent == nil ? 2 : 1))
             } else if total >= best.score {
                 findings.append(Finding(text: "This phone's best run so far.", severity: 0))

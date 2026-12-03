@@ -109,11 +109,18 @@ struct HomeScreen<Cards: View>: View {
         .frame(minHeight: 44)
     }
 
+    /// The name Home shows (polish spec A2): a model the app can't name ("iPhone19,7") shows its family as the title and
+    /// the code in the line under it. `-homeDeviceName "<name>"` shows another name (screenshots only; nothing else uses it).
+    private var shown: DeviceTitle.Shown {
+        DeviceTitle.shown(UserDefaults.standard.string(forKey: "homeDeviceName") ?? model)
+    }
+
     private var deviceBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             Eyebrow("This \(DS.deviceNoun)")
-            ScreenTitle(model)
-            Text([BenchmarkUpload.chipName(), LeaderboardService.osLabel(LeaderboardService.osPlatform, UIDevice.current.systemVersion),
+            FittingTitle(text: shown.title, maxSize: 30, minSize: 22)
+            Text([shown.code ?? BenchmarkUpload.chipName(),
+                  LeaderboardService.osLabel(LeaderboardService.osPlatform, UIDevice.current.systemVersion),
                   RunPlan.ramText].compactMap { $0 }.joined(separator: " · "))
                 .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
                 .fixedSize(horizontal: false, vertical: true)
@@ -224,7 +231,7 @@ struct LastCheckCard: View {
                 TypicalRangeBar(total: record.score, median: s.median, p25: s.p25, p75: s.p75, best: s.best, others: v.others)
             }
             HStack(alignment: .lastTextBaseline, spacing: 6) {
-                Text(DS.points(record.score)).font(ThermoFont.mono(26, weight: .bold)).foregroundColor(Forge.ink0)
+                ThermoNumber.mono(record.score, size: 26).foregroundColor(Forge.ink0)
                 Text("points").font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
                 Spacer()
                 if record.validityFlags != 0 { ConditionChip(text: "Unverified", kind: .attention) }

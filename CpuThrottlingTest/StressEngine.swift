@@ -916,30 +916,6 @@ extension ProcessInfo.ThermalState {
     var level: Int { rawValue }
 }
 
-struct StabilityPoint: Identifiable, Equatable {
-    let id = UUID()
-    let time: TimeInterval
-    let score: Double
-}
-
-struct ThermalEvent: Identifiable, Equatable {
-    let id = UUID()
-    let time: TimeInterval
-    let state: ProcessInfo.ThermalState
-
-    var name: String { state.name }
-    var iconName: String {
-        switch state {
-        case .nominal: return "thermometer.snowflake"
-        case .fair: return "thermometer.low"
-        case .serious: return "thermometer.medium"
-        case .critical: return "thermometer.high"
-        @unknown default: return "thermometer"
-        }
-    }
-    var color: Color { thermalStateColor(state) }
-}
-
 /// On the charger? Never on a Mac: UIDevice's battery is made up there (1 %, "charging", whatever the Mac's own says).
 func deviceCharging() -> Bool {
     !LeaderboardService.isMac && (UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full)

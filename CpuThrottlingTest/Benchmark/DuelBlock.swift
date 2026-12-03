@@ -4,7 +4,7 @@ import UIKit
 /**
  A benchmark that answered a challenge, on its result: the server's headline and detail (as given), then the five sections
  as this run's bar against the challenger's — each pair scaled to the larger of the two, in the compare screen's colours
- (cyan this run, amber theirs) — and SEND IT BACK.
+ (teal this run, ice theirs) — and Send it back.
  */
 struct DuelBlock: View {
     let duel: ChallengeDuel
@@ -13,7 +13,7 @@ struct DuelBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Engraved(text: "CHALLENGE", color: CompareColor.b, size: 10)
+            Eyebrow("Challenge", color: CompareColor.b)
             Text(duel.headline).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
                 .fixedSize(horizontal: false, vertical: true)
             Text(duel.detail).font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
@@ -74,7 +74,7 @@ struct DuelBlock: View {
                 }
             }
             .frame(height: 5)
-            Text(value.formatted()).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(color)
+            ThermoNumber.mono(value, size: 11).foregroundColor(color)
                 .lineLimit(1).frame(width: 46, alignment: .trailing)
         }
     }

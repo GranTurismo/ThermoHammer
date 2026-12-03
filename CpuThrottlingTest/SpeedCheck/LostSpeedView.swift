@@ -23,133 +23,138 @@ struct LostSpeedView: View {
     }
 
     var body: some View {
-        ForgeOverlayScrim {
-            ForgeCard {
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView(showsIndicators: false) { content }
+        ZStack {
+            Forge.bg.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    ScreenHeader(title: "Find my lost speed", leadingSymbol: "xmark", leadingLabel: "Close") {
+                        if runner.running { runner.cancel("The check was stopped.") }
+                        onClose()
+                    }
+                    if runner.running {
+                        running
+                    } else if let a = runner.first, let b = runner.second {
+                        comparison(a, b)
+                    } else if let a = runner.first {
+                        diagnosis(a)
+                    } else {
+                        intro
+                    }
                 }
+                .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 24)
             }
-            .frame(maxWidth: 400)
-            .padding(.horizontal, 14).padding(.vertical, 24)
+            .frame(maxWidth: Forge.columnWidth)
         }
+        .background(Button("") {
+            if runner.running { runner.cancel("The check was stopped.") }
+            onClose()
+        }.keyboardShortcut(.cancelAction).opacity(0))
         .onAppear { runner.dropStale() }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                StatusLED(color: Forge.phaseMeasured, active: runner.running)
-                Engraved(text: "FIND MY LOST SPEED", color: Forge.phaseMeasured, size: 11)
-                Spacer()
-                Button {
-                    if runner.running { runner.cancel("The check was stopped.") }
-                    onClose()
-                } label: {
-                    Text("✕").font(ThermoFont.mono(12)).foregroundColor(Forge.ink2).padding(.horizontal, 6)
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-            if runner.running {
-                running
-            } else if let a = runner.first, let b = runner.second {
-                comparison(a, b)
-            } else if let a = runner.first {
-                diagnosis(a)
-            } else {
-                intro
-            }
-        }
     }
 
     // MARK: states
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("A 30-second check of how fast your \(noun) really runs, then what's slowing it down.")
-                .font(ThermoFont.mono(10)).foregroundColor(Forge.ink0)
+        VStack(alignment: .leading, spacing: 16) {
+            ScreenTitle("Is your \(noun) running slower than it should?", size: 26)
+            Text("A 30-second check of how fast your \(noun) really runs, then what's slowing it down and what to change.")
+                .dsBody(15)
+            VStack(alignment: .leading, spacing: 10) {
+                step("speedometer", "30 seconds with every core busy")
+                step("magnifyingglass", "What's holding it back: heat, Low Power Mode, other apps")
+                step("arrow.triangle.2.circlepath", "Change it, check again, see before and after")
+            }
+            .dsCard(padding: 16)
             stoppedNote
             if busy { busyNote }
-            primary("START 30-SECOND CHECK") { runner.start(again: false) }.disabled(busy)
+            primary("Start the 30-second check") { runner.start(again: false) }.disabled(busy)
+        }
+    }
+
+    private func step(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
+            IconCircle(systemName: symbol, color: DS.teal, size: 30)
+            Text(text).font(ThermoFont.display(14, weight: .medium)).foregroundColor(Forge.ink0)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var running: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Engraved(text: runner.again ? "CHECK 2 · AFTER YOUR CHANGE" : "CHECK 1 · ALL CORES · 30 S", size: 8)
+        VStack(alignment: .leading, spacing: 14) {
+            Eyebrow(runner.again ? "Check 2 · after your change" : "Check 1 · all cores · 30 s")
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                Text(rate(runner.live)).font(ThermoFont.mono(34, weight: .black)).foregroundColor(Forge.ink0)
-                    .monospacedDigit()
-                Engraved(text: "WORK/S", size: 8)
+                ThermoNumber.mono(rate(runner.live), size: 44).foregroundColor(Forge.ink0).monospacedDigit()
+                Text("work/s").font(ThermoFont.display(15)).foregroundColor(Forge.ink1)
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Forge.ink0.opacity(0.07))
-                    Capsule().fill(Forge.phaseMeasured)
+                    Capsule().fill(DS.teal)
                         .frame(width: g.size.width * CGFloat(min(1, runner.elapsed / Double(SpeedCheck.seconds))))
                 }
             }
-            .frame(height: 6)
-            Text("\(max(0, SpeedCheck.seconds - Int(runner.elapsed))) s left · every core busy with the benchmark's CPU 4 work")
-                .font(ThermoFont.mono(8)).foregroundColor(Forge.ink2)
+            .frame(height: 8)
+            Text("\(max(0, SpeedCheck.seconds - Int(runner.elapsed))) s left · every core busy with the benchmark's processor work")
+                .font(ThermoFont.mono(12)).foregroundColor(Forge.ink2)
             Sparkline(values: runner.perSecond, slots: SpeedCheck.seconds)
-                .stroke(Forge.phaseMeasured, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-                .frame(height: 56)
-                .padding(8)
-                .background(Forge.surface).cornerRadius(10)
-            secondary("STOP") { runner.cancel("The check was stopped.") }
+                .stroke(DS.teal, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .frame(height: 90)
+                .dsCard(padding: 14)
+            secondary("Stop") { runner.cancel("The check was stopped.") }
         }
     }
 
     private func diagnosis(_ m: SpeedCheck.Measurement) -> some View {
         let d = SpeedCheck.diagnose(m, mac: LeaderboardService.isMac, noun: noun, health: healthNote)
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             numbers(m)
             ForEach(Array(d.findings.enumerated()), id: \.offset) { _, f in
-                let color = f.cause == .nothingFound ? Forge.phaseMeasured : f.cause == .heat ? Ramp.at(0.68) : Ramp.at(0.5)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(f.title).font(ThermoFont.mono(11, weight: .black)).foregroundColor(color)
-                    Text(f.text).font(ThermoFont.mono(9)).foregroundColor(Forge.ink0)
-                    if let s = f.steps { Text(s).font(ThermoFont.mono(9, weight: .bold)).foregroundColor(Forge.ink1) }
+                let color = f.cause == .nothingFound ? DS.teal : f.cause == .heat ? DS.emberText : DS.amber
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        IconCircle(systemName: f.cause == .nothingFound ? "checkmark" : f.cause == .heat ? "flame" : "exclamationmark",
+                                   color: color, size: 28)
+                        Text(f.title).font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(f.text).dsBody(14)
+                    if let s = f.steps { Text(s).font(ThermoFont.display(14, weight: .bold)).foregroundColor(Forge.ink0)
+                        .fixedSize(horizontal: false, vertical: true) }
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(color.opacity(0.07)).cornerRadius(10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(color.opacity(0.3), lineWidth: 1))
+                .dsCard(padding: 16, border: color.opacity(0.35))
             }
-            if let note = d.note { Text(note).font(ThermoFont.mono(9)).foregroundColor(Forge.ink1) }
+            if let note = d.note { Text(note).dsBody(14) }
             if d.foundCause {
-                Text("Change the setting, come back, and check again — this check is kept for an hour.")
-                    .font(ThermoFont.mono(8)).foregroundColor(Forge.ink2)
+                Text("Change the setting, come back, and check again. This check is kept for an hour.").dsBody(13, color: Forge.ink2)
             }
             stoppedNote
             if busy { busyNote }
             if d.foundCause {
-                primary("I CHANGED IT — CHECK AGAIN") { runner.start(again: true) }.disabled(busy)
+                primary("I changed it, check again") { runner.start(again: true) }.disabled(busy)
                 HStack(spacing: 10) {
-                    secondary("START OVER") { runner.start(again: false) }.disabled(busy)
-                    secondary("DONE", action: onClose)
+                    secondary("Start over") { runner.start(again: false) }.disabled(busy)
+                    secondary("Done", action: onClose)
                 }
             } else {
                 // nothing to change: no before/after, just done — or a fresh check
-                primary("DONE", dims: false, action: onClose)
-                secondary("CHECK AGAIN") { runner.start(again: false) }.disabled(busy)
+                primary("Done", dims: false, action: onClose)
+                secondary("Check again") { runner.start(again: false) }.disabled(busy)
             }
         }
     }
 
     private func comparison(_ a: SpeedCheck.Measurement, _ b: SpeedCheck.Measurement) -> some View {
         let c = SpeedCheck.compare(before: a, after: b, noun: noun)
-        let color = c.verdict == .faster ? Forge.phaseMeasured : c.verdict == .slower ? Ramp.at(0.68) : Forge.ink1
+        let color = c.verdict == .faster ? DS.teal : c.verdict == .slower ? DS.amber : Forge.ink0
         let top = max(1, [a.burst, a.sustained, b.burst, b.sustained].max() ?? 1)
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(c.title).font(ThermoFont.display(30, weight: .bold)).foregroundColor(color)
-            Text(c.text).font(ThermoFont.mono(10)).foregroundColor(Forge.ink0)
-            HStack(alignment: .top, spacing: 14) {
-                runColumn("BEFORE", a, top: top)
-                runColumn("AFTER", b, top: top)
+        return VStack(alignment: .leading, spacing: 14) {
+            ScreenTitle(c.title, size: 28, color: color)
+            Text(c.text).dsBody(15)
+            HStack(alignment: .top, spacing: 12) {
+                runColumn("Before", a, top: top)
+                runColumn("After", b, top: top)
             }
-            primary("DONE") {
+            primary("Done") {
                 runner.reset()
                 onClose()
             }
@@ -159,35 +164,30 @@ struct LostSpeedView: View {
     // MARK: pieces
 
     private func numbers(_ m: SpeedCheck.Measurement) -> some View {
-        HStack {
-            stat("BURST", rate(m.burst)); Spacer()
-            stat("SUSTAINED", rate(m.sustained)); Spacer()
-            stat("DROP", "\(Int((max(0, m.drop) * 100).rounded()))%", m.drop >= SpeedCheck.dropThreshold ? Ramp.at(0.68) : Forge.phaseMeasured)
-        }
-    }
-
-    private func stat(_ label: String, _ value: String, _ color: Color = Forge.ink0) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(ThermoFont.mono(16, weight: .black)).foregroundColor(color)
-            Engraved(text: label, size: 7)
+        HStack(spacing: 10) {
+            StatTile(label: "Burst", value: rate(m.burst), sub: "work/s", valueSize: 20)
+            StatTile(label: "Sustained", value: rate(m.sustained), sub: "work/s", valueSize: 20)
+            StatTile(label: "Drop", value: "\(Int((max(0, m.drop) * 100).rounded()))%",
+                     color: m.drop >= SpeedCheck.dropThreshold ? DS.amber : DS.teal, valueSize: 20)
         }
     }
 
     private func runColumn(_ tag: String, _ m: SpeedCheck.Measurement, top: Double) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Engraved(text: tag, size: 8)
-            bar("BURST", m.burst, top: top, color: Forge.ink1)
-            bar("SUSTAINED", m.sustained, top: top, color: Forge.phaseMeasured)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tag).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+            bar("Burst", m.burst, top: top, color: Forge.ink1)
+            bar("Sustained", m.sustained, top: top, color: DS.teal)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .dsCard(padding: 14)
     }
 
     private func bar(_ label: String, _ v: Double, top: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(label).font(ThermoFont.mono(7, weight: .bold)).foregroundColor(Forge.ink2)
+                Text(label).font(ThermoFont.display(12, weight: .bold)).foregroundColor(Forge.ink2)
                 Spacer()
-                Text(rate(v)).font(ThermoFont.mono(9, weight: .bold)).foregroundColor(Forge.ink0)
+                ThermoNumber.mono(rate(v), size: 12).foregroundColor(Forge.ink0)
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
@@ -200,31 +200,24 @@ struct LostSpeedView: View {
     }
 
     @ViewBuilder private var stoppedNote: some View {
-        if let s = runner.stopped { Text(s).font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.5)) }
+        if let s = runner.stopped { Text(s).dsBody(14, color: DS.amber) }
     }
 
     private var busyNote: some View {
-        Text("A test is running — the check can start when it's done.").font(ThermoFont.mono(9)).foregroundColor(Ramp.at(0.5))
+        Text("A test is running. The check can start when it's done.").dsBody(14, color: DS.amber)
     }
 
-    private func rate(_ v: Double) -> String { v > 0 ? (v < 100 ? String(format: "%.1f", v) : String(format: "%.0f", v)) : "—" }
+    private func rate(_ v: Double) -> String {
+        v > 0 ? ThermoNumber.grouped(v, fraction: v < 100 ? 1 : 0) : "—"
+    }
 
-    /// `dims`: greyed out while a test runs (a button that starts a check); DONE never is.
+    /// `dims`: greyed out while a test runs (a button that starts a check); Done never is.
     private func primary(_ text: String, dims: Bool = true, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.bg)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .background(dims && busy ? Forge.ink2.opacity(0.4) : Forge.phaseMeasured).cornerRadius(10)
-        }
+        Button(text, action: action).buttonStyle(PrimaryButtonStyle(height: 56, color: dims && busy ? Forge.interact : DS.teal))
     }
 
     private func secondary(_ text: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.ink1)
-                .frame(maxWidth: .infinity).padding(.vertical, 10)
-                .background(Forge.interact).cornerRadius(10)
-        }
+        Button(text, action: action).buttonStyle(SecondaryButtonStyle(height: 50, radius: 14))
     }
 }
 

@@ -285,7 +285,7 @@ struct BenchmarkBoardView: View {
             ForEach(unsubmitted) { r in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.score.formatted()).font(ThermoFont.mono(15, weight: .black)).foregroundColor(Forge.ink0)
+                        ThermoNumber.mono(r.score, size: 15, weight: .black).foregroundColor(Forge.ink0)
                         Text(r.timestamp.formatted(date: .abbreviated, time: .shortened)).font(ThermoFont.mono(8)).foregroundColor(Forge.ink2)
                     }
                     Spacer()
@@ -298,7 +298,7 @@ struct BenchmarkBoardView: View {
                                 do {
                                     let res = try await BenchmarkUpload.submitAndRemember(r)
                                     // the board reloads on the submit (onChange); a run that answered a challenge adds the duel's headline
-                                    submitNote = "Submitted · \(res.score.formatted()) points · rank #\(res.rank)"
+                                    submitNote = "Submitted · \(DS.points(res.score)) points · rank #\(res.rank)"
                                         + (res.duel.map { " · \($0.headline)" } ?? "")
                                 } catch { submitNote = error.localizedDescription }
                                 submittingId = nil
@@ -347,7 +347,7 @@ struct BenchmarkBoardView: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(e.totalScore.formatted()).font(ThermoFont.mono(15, weight: .bold)).foregroundColor(Forge.ink0)
+                ThermoNumber.mono(e.totalScore, size: 15).foregroundColor(Forge.ink0)
                 if e.runs > 0 {
                     Text("\(e.runs) \(e.runs == 1 ? "run" : "runs")").font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
                 }
