@@ -7,102 +7,370 @@ using ThermoHammer.Engine.Ux;
 
 namespace ThermoHammer.UI;
 
-/// <summary>The finished benchmark: total, section scores, every test's raw numbers; copy the report or submit the run.</summary>
+// ─────────────────────────────────────────────────────────────────────────────
+// RESULT — verdict first (Result.dc.html / ResultBelow.dc.html): the run against
+// the verified runs of its model, then the score and what the run recorded, the
+// sections against a typical unit, the server's highlights and the duel, and the
+// way to rank it, challenge a friend or fix what slowed it. Two columns on a wide
+// window (verdict and score left, sections right); every test's raw numbers stay
+// one click away. The same screen shows an earlier run from My PC or Home.
+// ─────────────────────────────────────────────────────────────────────────────
+
 public sealed class BenchmarkResultView : Grid
 {
-    private readonly BenchmarkResult result;
-    private readonly BenchmarkRecord? record;
-    private readonly HealthCard health;
-    private readonly TextBlock submitMessage = Ui.Text("", 9, Ramp.At(0.85), wrap: true, align: TextAlignment.Center);
-    private readonly Border rankBlock = new();
-    private readonly ContentControl duelBlock = new() { Visibility = Visibility.Collapsed };   // no gap in the column until there's a duel
-    private bool submitted;
-    private bool submittingNow;
-    private int? rank;                          // its place on the leaderboard, once submitted from here
-    private List<Highlight> highlights = [];    // what the server found worth telling about it, with the rank (kept for this screen only)
-    private ChallengeDuel? duel;                // the challenge it answered, when the submit took one with it
+    private readonly BenchmarkResult? result;     // the run just finished; null for an earlier run (its record only)
+    private readonly BenchmarkRecord record;
+    private readonly Action onClose, onRetest, onRankings;
+    private readonly ContentControl body = new();
+    private ModelStats? stats;
+    private bool statsLoaded, statsCountRun;      // statsCountRun: fetched after this run reached the board, so they include it
+    private bool submitted, submittingNow, detailsOpen;
+    private string? submitError;
+    private int? rank;                            // its place on the leaderboard, once submitted from here
+    private List<Highlight> highlights = [];      // what the server found worth telling about it (kept for this screen only)
+    private ChallengeDuel? duel;                  // the challenge it answered, when the submit took one with it
+    private Task<bool>? submitting;
 
-    public BenchmarkResultView(BenchmarkResult result, BenchmarkRecord? record, Action onDismiss)
+    private int Total => result?.Total ?? record.Score;
+    private int Flags => result?.ValidityFlags ?? record.ValidityFlags;
+    private bool Complete => result?.IsComplete ?? record.Complete;
+    private bool Rankable => Flags == 0 && Complete;
+    private string Model => PcHealth.Name(stats);
+
+    /// <summary>
+    /// [result]: the run just finished (null: an earlier run, from its [record]). [onClose]: Keep result / ✕; [onRetest]: Fix and re-test
+    /// (Before we start); [onRankings]: See rankings.
+    /// </summary>
+    public BenchmarkResultView(BenchmarkResult? result, BenchmarkRecord record, Action onClose, Action onRetest, Action onRankings)
     {
         this.result = result;
         this.record = record;
-        health = new HealthCard(result, record, SpeedCheckView.Open);
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var col = Ui.VStack(12,
-            Ui.Text("THERMOHAMMER BENCHMARK", 9, Forge.Ink2, Forge.W.Bold, align: TextAlignment.Center),
-            Ui.Text(result.Total.N0(), 46, Forge.Ink0, Forge.W.Black, align: TextAlignment.Center),
-            Ui.Text("TOTAL POINTS", 9, Forge.Ink2, align: TextAlignment.Center),
-            VerifiedPill().Align(HorizontalAlignment.Center),
-            Ui.HStack(4,
-                Section("CPU", result.CpuScore, BenchColor.Cpu, result.Cpu != null),
-                Section("MEM", result.MemScore, BenchColor.Mem, result.Mem != null),
-                Section("GPU", result.GpuScore, Forge.PhaseCalibration, result.Gpu.Count > 0),
-                Section("UX", result.UxScore, Forge.PhaseMeasured, result.Ux != null),
-                Section("AI", result.AiScore, BenchColor.Ai, result.Ai != null)),
-            Ui.Text($"{PcHealth.Name()} · {result.GpuName}", 10, Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center));
-        if (!result.IsComplete)
-            col.Children.Add(Ui.Text(result.NotYet.Count > 0
-                ? $"Not run yet on Windows: {string.Join("; ", result.NotYet)}. Until every section runs, a run can't go to the leaderboard."
-                : "Not every section ran — this run can't go to the leaderboard.", 9, Ramp.At(0.5), wrap: true, align: TextAlignment.Center));
-        if (!result.IsVerified)
-            col.Children.Add(Ui.Text(ValidityNote(result.ValidityFlags), 9, Ramp.At(0.5), wrap: true, align: TextAlignment.Center));
-        // first thing under the score, not after twenty cards: where it ranks, then sharing that
-        submitted = record?.Submitted == true;
-        if (record is { Complete: true })
-        {
-            col.Children.Add(rankBlock);
-            col.Children.Add(duelBlock);
-            NetworkMonitor.Shared.Changed += ShowRank;
-            Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= ShowRank;
-            ShowRank();
-        }
-        col.Children.Add(health);
-        if (result.Cpu is { } cpu) foreach (var t in CpuTests.All) col.Children.Add(CpuCard(t, cpu));
-        if (result.Mem is { } mem) foreach (var c in MemCards(mem)) col.Children.Add(c);
-        foreach (var g in result.Gpu) col.Children.Add(GpuCard(g));
-        if (result.Ux is { } ux) foreach (var c in UxCards(ux)) col.Children.Add(c);
-        if (result.Ai is { } ai) foreach (var c in AiCards(ai)) col.Children.Add(c);
-        col.Children.Add(Buttons(onDismiss));
-        var card = Ui.Box(col, Forge.Raised, 18, 18);
-        card.MaxWidth = 620;
-        card.Margin = new Thickness(14, 30, 14, 30);
-        Children.Add(Ui.Scroll(card));
+        this.onClose = onClose;
+        this.onRetest = onRetest;
+        this.onRankings = onRankings;
+        submitted = record.Submitted;
+        statsCountRun = RunWords.Counted(record);   // statistics cached since it reached the board already count it
+        Background = D.Bg.Brush();
+        Children.Add(Ui.Scroll(body));
+        Loaded += (_, _) => NetworkMonitor.Shared.Changed += OnNetwork;
+        Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= OnNetwork;
+        stats = ModelStatsCache.Current;
+        Render();
+        _ = LoadStats(fresh: true);
     }
 
-    /// <summary>Verified: none of the validity flags — scored on the server, eligible for the leaderboard.</summary>
-    private FrameworkElement VerifiedPill()
+    private void OnNetwork()
     {
-        bool ok = result.IsVerified && result.IsComplete;
-        var c = ok ? Forge.PhaseMeasured : Ramp.At(0.5);
-        string label = ok ? "✓ VERIFIED RUN" : !result.IsVerified ? "UNVERIFIED RUN" : "INCOMPLETE RUN";
-        var row = Ui.HStack(0, Ui.Text(label, 9, c, Forge.W.Bold),
-            Ui.Text(ok ? " · SCORED ON OUR SERVER" : " · NOT FOR THE LEADERBOARD", 8, c.WithAlpha(0.75)));
-        row.Stretch = false;
-        foreach (FrameworkElement e in row.Children) e.VerticalAlignment = VerticalAlignment.Center;
-        var b = Ui.Box(row, c.WithAlpha(0.14), 12, 0, c.WithAlpha(0.5));
-        b.Padding = new Thickness(12, 5, 12, 5);
-        return b;
+        if (NetworkMonitor.Shared.IsConnected && !statsLoaded) _ = LoadStats(fresh: true);
+        else Render();
     }
 
-    private static FrameworkElement Section(string label, int value, Color color, bool ran) => Ui.VStack(2,
-        Ui.Text(ran ? value.N0() : "—", 13, ran ? color : Forge.Ink2, Forge.W.Black, align: TextAlignment.Center),
-        Ui.Text(label, 8, Forge.Ink2, align: TextAlignment.Center)).Grow();
+    private async Task LoadStats(bool fresh)
+    {
+        bool countsRun = RunWords.Counted(record) && submitted;
+        var s = await ModelStatsCache.Get(fresh);
+        if (s != null || !NetworkMonitor.Shared.IsConnected) { stats = s; statsCountRun = countsRun; }
+        statsLoaded = s != null;
+        // the speed check's note ("your last benchmark was x% below the median …") follows the run just finished
+        if (result != null && s != null)
+        {
+            var report = PcHealth.Assess(result, DeviceInfo.Model, s, MyHistory(), record, DeviceInfo.OsVersion);
+            bool slower = report.Verdict is PcHealth.Verdict.Slower or PcHealth.Verdict.MuchSlower;
+            SpeedCheckStore.LastHealth = slower && report.Percent is { } p ? new HealthNote(100 - p, PcHealth.Name(s)) : null;
+        }
+        Render();
+    }
+
+    private static List<BenchmarkRecord> MyHistory() =>
+        BenchmarkHistoryStore.Shared.Records.Where(r => r.Version == BenchmarkScore.Version).ToList();
+
+    private Verdict CurrentVerdict() => ResultVerdict.Of(Total, statsLoaded || stats != null ? ModelStatsCache.ForVerdict(stats) : null,
+        statsCountRun, Model, highlights.FirstOrDefault(h => !string.IsNullOrWhiteSpace(h.Text))?.Text);
+
+    // ── the screen ──
+
+    private void Render()
+    {
+        var v = CurrentVerdict();
+        var share = D.Small("Share", Share);
+        var header = D.Header(onClose, Model, share);
+        var columns = new TwoColumns(Left(v), Right(v)) { Threshold = 940, LeftShare = 0.52 };
+        var col = Ui.VStack(20, header, columns);
+        body.Content = D.Column(col, 1080, padTop: 20);
+    }
+
+    private FrameworkElement Left(Verdict v)
+    {
+        var col = Ui.VStack(16);
+        col.MaxWidth = 720;
+        if (v.Pill != null) col.Children.Add(D.Pill(v.Pill, D.Tone(v.Tone)));
+        col.Children.Add(D.H1(v.Headline, 31));
+        bool online = NetworkMonitor.Shared.IsConnected;
+        if (v.State == VerdictState.None)
+            col.Children.Add(D.Caption(online && !statsLoaded && stats == null ? $"Comparing with other {Model}s…" : v.Note ?? ""));
+        if (RunWords.Range(Total, v, stats) is { } range) col.Children.Add(range.Pad(0, 4, 0, 0));
+        if (v.State == VerdictState.Below) col.Children.Add(WhyCard());
+        // the score and what the run recorded
+        var score = D.Row(10, D.Mono(Total.N0(), 40, D.Ink0, Forge.W.Bold), D.Caption("points", 15, D.Ink2).Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(0, 0, 0, 8));
+        col.Children.Add(Ui.VStack(8, score, D.Chips(RunWords.Chips(Flags, Complete, record.OsVersion ?? DeviceInfo.OsVersion))));
+        if (!Complete && result is { NotYet.Count: > 0 } r)
+            col.Children.Add(D.Caption($"Not run yet on Windows: {string.Join("; ", r.NotYet)}. Until every section runs, a run can't go to the rankings.", 13, D.Amber));
+        else if (!Flags.Equals(0))
+            col.Children.Add(D.Caption(ValidityNote(Flags), 13, D.Amber));
+        // the server's other highlights: the first is the headline (except below typical)
+        var lines = highlights.Where(h => !string.IsNullOrWhiteSpace(h.Text)).Skip(v.State == VerdictState.Below ? 0 : 1).Take(2).ToList();
+        if (lines.Count > 0)
+        {
+            var hl = Ui.VStack(8);
+            for (int i = 0; i < lines.Count; i++)
+                hl.Children.Add(D.Row(10, Ui.Text(i == 0 ? "★" : "↗", 14, D.Teal, Forge.W.Bold), D.Body(lines[i].Text, 15, D.Ink0).Grow()));
+            col.Children.Add(hl);
+        }
+        col.Children.Add(RankBlock());
+        if (duel is { } d)
+        {
+            var run = Showcase();
+            col.Children.Add(DuelBlock.View(d, run.Device, () => ShareSheet.Run(run,
+                ShareLinks.DuelText(run.Device, d.Opponent.DeviceModel, Total, d.Opponent.TotalScore, d.Won, run.Url))));
+        }
+        col.Children.Add(Actions(v));
+        return col;
+    }
+
+    private FrameworkElement Right(Verdict v)
+    {
+        var col = Ui.VStack(16);
+        col.MaxWidth = 720;
+        var sections = result != null ? SectionScores.Of(result) : record.Sections();
+        var ran = SectionScores.Keys.Where(k => sections[k] > 0 || result == null).Where(k => sections[k] > 0).ToList();
+        var withMedian = ran.Select(k => (key: k, score: sections[k], median: ModelStatsCache.SectionMedian(stats, k))).Where(x => x.median != null).ToList();
+        var card = Ui.VStack(14);
+        if (v.Others > 0 && withMedian.Count > 0)
+        {
+            card.Children.Add(D.Eyebrow($"Vs a typical {Model}"));
+            card.Children.Add(D.Title("Sections against the model's median"));
+            card.Children.Add(SectionBars.Diverging(withMedian.Select(x => (x.key, x.score, x.median!.Value)).ToList()));
+            card.Children.Add(D.Caption("Teal to the right is faster than a typical unit, amber to the left slower.", 12, D.Ink2));
+        }
+        else
+        {
+            card.Children.Add(D.Eyebrow("Sections"));
+            card.Children.Add(D.Title($"Each section against the {BenchmarkScore.RefPoints:N0}-point reference"));
+            card.Children.Add(SectionBars.Plain(ran.Select(k => (k, sections[k])).ToList()));
+            card.Children.Add(D.Caption(v.State == VerdictState.First
+                ? $"No other {Model} is on the board yet, so each section is shown against the reference device (dashed)."
+                : "The dashed line is the reference device's score for each section.", 12, D.Ink2));
+        }
+        col.Children.Add(D.Card(card));
+        col.Children.Add(Tools());
+        if (result != null)
+        {
+            col.Children.Add(D.Secondary(detailsOpen ? "Hide the test details" : "Show every test's numbers", () => { detailsOpen = !detailsOpen; Render(); }, height: 48));
+            if (detailsOpen) foreach (var c in DetailCards(result)) col.Children.Add(c);
+        }
+        return col;
+    }
+
+    /// <summary>The run's other tools: present it full screen, export it, copy the report, its PC check.</summary>
+    private FrameworkElement Tools()
+    {
+        var wrap = new WrapPanel();
+        void Add(Button b) { b.Margin = new Thickness(0, 0, 8, 8); wrap.Children.Add(b); }
+        Add(D.Small("Present", () => PresentWindow.Open(Showcase())));
+        if (result != null)
+        {
+            Add(D.Small("Export CSV", () => ShareSheet.SaveCsv(ShareLinks.CsvFileName(false, PcHealth.Name(), record.Timestamp), RunCsv.Benchmark(result))));
+            Button? copy = null;
+            copy = D.Small("Copy report", () =>
+            {
+                Clipboard.SetText(BenchmarkReport.Text(result, record.Timestamp.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)));
+                copy!.Content = Ui.Text("Copied", 14, D.Teal, Forge.W.Bold, display: true);
+            });
+            Add(copy);
+        }
+        if (Rankable)
+            Add(D.Small($"{ShareLinks.Device} check", () => CertificateView.Open(record, stats, result != null ? PcHealth.Parts(result) : null,
+                () => Submit(), statsCountRun), D.Ice));
+        return wrap;
+    }
+
+    /// <summary>Where the run stands on the board: the button that adds it, or its place once it's there; why not, when it can't go.</summary>
+    private FrameworkElement RankBlock()
+    {
+        var col = Ui.VStack(8);
+        if (submitted)
+        {
+            col.Children.Add(D.Row(10, Ui.Text("✓", 16, D.Teal, Forge.W.Bold),
+                D.Title(rank is > 0 ? $"#{rank} in the rankings" : "In the rankings", 17, D.Teal)));
+        }
+        else if (!Complete)
+            col.Children.Add(D.Caption("Not every section ran, so this run can't go to the rankings.", 13));
+        else if (Flags != 0)
+            col.Children.Add(D.Caption($"Only verified runs go to the rankings. This one is kept on this {ShareLinks.Device} for your own comparisons.", 13));
+        else if (!NetworkMonitor.Shared.IsConnected)
+            col.Children.Add(D.Caption($"Turn on the internet to add this run to the rankings. It's saved on this {ShareLinks.Device} — you can also send it later from My {ShareLinks.Device}.", 13));
+        else
+        {
+            col.Children.Add(D.Row(12, D.Small(submittingNow ? "Adding…" : "Add to rankings", () => _ = Submit(), D.Teal, enabled: !submittingNow),
+                D.Caption($"Adds this run to the public rankings: the {ShareLinks.Device}'s model and its scores, nothing about you.", 12, D.Ink2).Grow()));
+        }
+        if (!submitted && submitError != null) col.Children.Add(D.Caption("⚠ " + submitError, 13, D.EmberText));
+        return col;
+    }
+
+    /// <summary>See rankings + Challenge a friend; below typical, Keep result + Fix and re-test.</summary>
+    private FrameworkElement Actions(Verdict v)
+    {
+        var row = Ui.HStack(12);
+        if (v.State == VerdictState.Below)
+        {
+            row.Children.Add(D.Secondary("Keep result", onClose).Grow());
+            row.Children.Add(D.Primary("Fix and re-test", onRetest).Grow());
+        }
+        else
+        {
+            row.Children.Add(D.Secondary("See rankings", onRankings).Grow());
+            row.Children.Add(D.Primary(Rankable ? "Challenge a friend" : "Share result", () => _ = Challenge(), enabled: !submittingNow).Grow());
+        }
+        return row.Pad(0, 8, 0, 0);
+    }
+
+    // ── why it's slower ──
+
+    /// <summary>
+    /// What slowed the run, from what it recorded (power saving, a warm start, the charger, a busy window) and PC Health's comparison
+    /// with other units, each with the fix the app has: Windows' power settings, the speed check, or a re-test.
+    /// </summary>
+    private FrameworkElement WhyCard()
+    {
+        var rows = new List<UIElement>();
+        int f = Flags;
+        if ((f & BenchFlag.EnvCapped) != 0)
+            rows.Add(Cause("Power saving was on", "Battery saver or Best power efficiency slows the processor.",
+                D.Small("Power settings", () => D.Open(SpeedMath.PowerSettingsUri), D.Amber)));
+        if ((f & (BenchFlag.WarmStarted | BenchFlag.CooldownTimeout)) != 0)
+            rows.Add(Cause("Started warm", $"The {ShareLinks.Device} was still warm or busy when the run began. The next run waits for it to cool first.",
+                D.Small("Re-test", onRetest, D.Amber)));
+        if ((f & BenchFlag.PowerEvent) != 0)
+            rows.Add(Cause("The charger was plugged or unplugged", "A laptop's speed limits change with it, so the run was measured at two speeds.",
+                D.Small("Re-test", onRetest, D.Amber)));
+        if ((f & BenchFlag.Interference) != 0)
+            rows.Add(Cause("Another app was busy or in front", "Keep ThermoHammer in front and close other apps while it measures.",
+                D.Small("Re-test", onRetest, D.Amber)));
+        if (result != null && stats != null)
+        {
+            var report = PcHealth.Assess(result, DeviceInfo.Model, stats, MyHistory(), record, DeviceInfo.OsVersion);
+            foreach (var x in report.Findings.Where(x => x.Severity >= 1 && x.Kind != "flags"))
+                rows.Add(Cause(x.Kind switch
+                {
+                    "heat" => "Graphics ran slower than other units",
+                    "busy" => "The processor was held back",
+                    "storage" => "Storage is slower than other units",
+                    "web" => "The browser tests were slow",
+                    "video" => "Video played in software",
+                    "export" => "Video export was slow",
+                    "own" => $"Below this {ShareLinks.Device}'s best run",
+                    _ => "Slower than other units",
+                }, x.Text, x.Kind is "busy" or "heat" ? D.Small("Find my lost speed", SpeedCheckView.Open, D.Amber) : null));
+        }
+        if (rows.Count == 0)
+            rows.Add(Cause("We couldn't spot a cause", $"Heat, a busy background app or wear can all slow a {ShareLinks.Device}.",
+                D.Small("Re-test", onRetest, D.Amber)));
+        var col = Ui.VStack(14, D.Title("Why it's slower", 17));
+        col.Children.Add(D.Rows(rows));
+        return D.Card(col, 20, D.Amber.WithAlpha(0.4));
+    }
+
+    private static FrameworkElement Cause(string title, string text, Button? fix)
+    {
+        var words = Ui.VStack(4, D.Title(title), D.Caption(text, 13));
+        return fix == null ? words : D.Row(14, words.Grow(), fix);
+    }
+
+    // ── submit, share ──
+
+    /// <summary>Submits the run (Add to rankings, Challenge a friend, the PC check) — once at a time; true when it reached the board.</summary>
+    private Task<bool> Submit() => submitting is { IsCompleted: false } busy ? busy : submitting = SubmitNow();
+
+    private async Task<bool> SubmitNow()
+    {
+        if (submitted) return true;
+        if (!Rankable || !NetworkMonitor.Shared.IsConnected) return false;
+        submittingNow = true;
+        submitError = null;
+        Render();
+        try
+        {
+            var r = await BenchmarkUpload.Submit(record);
+            record.Submitted = true;
+            if (r.Id > 0) record.ServerId = r.Id;
+            BenchmarkHistoryStore.Shared.MarkSubmitted(record.Id, r.Id);
+            rank = r.Rank;
+            highlights = r.Highlights ?? [];
+            duel = r.Duel;
+            submitted = true;
+            _ = LoadStats(fresh: true);   // the model's statistics now count this run
+            return true;
+        }
+        catch (Exception e)
+        {
+            submitError = e.Message;
+            return false;
+        }
+        finally
+        {
+            submittingNow = false;
+            Render();
+        }
+    }
+
+    /// <summary>Challenge a friend: the run's own page is the challenge, so a rankable run goes to the board first; otherwise the card alone.</summary>
+    private async Task Challenge()
+    {
+        if (Rankable && !submitted && NetworkMonitor.Shared.IsConnected && !await Submit()) return;
+        Share();
+    }
+
+    /// <summary>The share card; right after the submit its text carries the first highlight, or else the rank.</summary>
+    private void Share() => ShareSheet.Run(Showcase());
+
+    private ShowcaseRun Showcase() => result != null
+        ? ShowcaseRun.ForResult(result, record, rank, highlights.FirstOrDefault(h => !string.IsNullOrWhiteSpace(h.Inline))?.Inline)
+        : ShowcaseRun.ForRecord(record, rank);
+
+    internal static string ValidityNote(int flags)
+    {
+        var notes = new List<string>();
+        if ((flags & BenchFlag.PowerEvent) != 0) notes.Add("the charger was plugged or unplugged during the run");
+        if ((flags & BenchFlag.EnvCapped) != 0) notes.Add("battery saver or best power efficiency was on");
+        if ((flags & (BenchFlag.CooldownTimeout | BenchFlag.WarmStarted)) != 0) notes.Add("started warm");
+        if ((flags & BenchFlag.Interference) != 0) notes.Add("another window was in front during the run, or the PC was busy");
+        return notes.Count == 0 ? "Unverified." : "Unverified: " + string.Join(", ", notes) + ".";
+    }
+
+    // ── every test's numbers ──
+
+    private static IEnumerable<FrameworkElement> DetailCards(BenchmarkResult result)
+    {
+        if (result.Cpu is { } cpu) foreach (var t in CpuTests.All) yield return CpuCard(t, cpu);
+        if (result.Mem is { } mem) foreach (var c in MemCards(mem)) yield return c;
+        foreach (var g in result.Gpu) yield return GpuCard(g, result);
+        if (result.Ux is { } ux) foreach (var c in UxCards(ux)) yield return c;
+        if (result.Ai is { } ai) foreach (var c in AiCards(ai)) yield return c;
+    }
 
     private static FrameworkElement Card(string label, string title, int points, Color accent, params UIElement[] content)
     {
-        var head = Ui.HStack(0,
-            Ui.VStack(2, Ui.Text(label, 9, accent, Forge.W.Bold), Ui.Text(title, 13, Forge.Ink0, Forge.W.Black)),
-            Ui.Spacer(),
-            Ui.VStack(2, Ui.Text(points.N0(), 16, Forge.Ink0, Forge.W.Black, align: TextAlignment.Right), Ui.Text("POINTS", 7, Forge.Ink2, align: TextAlignment.Right)));
-        var col = Ui.VStack(8, head);
+        var head = Ui.HStack(8,
+            Ui.VStack(6, D.Row(8, D.Dot(accent), D.Eyebrow(label)), D.Title(RunWords.Nice(title))).Grow(),
+            Ui.VStack(0, D.Mono(points.N0(), 18, D.Ink0, Forge.W.Bold, TextAlignment.Right), D.Mono("points", 11, D.Ink2, align: TextAlignment.Right)));
+        var col = Ui.VStack(10, head);
         foreach (var c in content) col.Children.Add(c);
-        var b = Ui.Box(col, Forge.Surface, 14, 0, accent.WithAlpha(0.3));
-        b.Padding = new Thickness(14, 12, 14, 12);
-        return b;
+        return D.Card(col, 16);
     }
 
     private static FrameworkElement Metric(string label, string value, Color? color = null) =>
-        Ui.VStack(2, Ui.Text(value, 12, color ?? Forge.Ink0, Forge.W.Bold), Ui.Text(label, 7, Forge.Ink2));
+        Ui.VStack(3, D.Mono(value, 15, color ?? D.Ink0, Forge.W.Bold), D.Mono(label, 10, D.Ink2));
 
     private static FrameworkElement Metrics(params FrameworkElement[] m)
     {
@@ -111,7 +379,7 @@ public sealed class BenchmarkResultView : Grid
         return row;
     }
 
-    private static FrameworkElement Note(string text, Color? color = null) => Ui.Text(text, 8, color ?? Forge.Ink2, wrap: true);
+    private static FrameworkElement Note(string text, Color? color = null) => D.Caption(text, 12, color ?? D.Ink2);
 
     private static FrameworkElement CpuCard(CpuTest t, CpuResult cpu)
     {
@@ -142,7 +410,7 @@ public sealed class BenchmarkResultView : Grid
     /// <summary>One clip or export: its rate, what it is, how it ran — a column of equal width, so four never run together.</summary>
     private static FrameworkElement CodecMetric(string value, string name, string how, bool ok)
     {
-        var c = Ui.VStack(2, Ui.Text(value, 12, ok ? Forge.Ink0 : Ramp.At(0.85), Forge.W.Bold), Ui.Text(name, 7, Forge.Ink2), Ui.Text(how, 7, ok ? Forge.Ink1 : Ramp.At(0.85)));
+        var c = Ui.VStack(2, D.Mono(value, 15, ok ? D.Ink0 : D.EmberText, Forge.W.Bold), D.Mono(name, 10, D.Ink2), D.Mono(how, 10, ok ? D.Ink1 : D.EmberText));
         return c;
     }
 
@@ -164,19 +432,19 @@ public sealed class BenchmarkResultView : Grid
         for (int r = 0; r <= rows.Count; r++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (int i = 0; i < VideoGrid.Tiers.Length; i++)
         {
-            var t = Ui.Text(VideoGrid.Tiers[i].Label, 7, Forge.Ink2, align: TextAlignment.Center);
+            var t = D.Mono(VideoGrid.Tiers[i].Label, 10, D.Ink2, align: TextAlignment.Center);
             Grid.SetColumn(t, i + 1);
             g.Children.Add(t);
         }
         for (int r = 0; r < rows.Count; r++)
         {
-            var name = Ui.Text(rows[r].name, 9, Forge.Ink1, Forge.W.Bold);
+            var name = D.Mono(rows[r].name, 11, D.Ink1, Forge.W.Bold);
             Grid.SetRow(name, r + 1);
             g.Children.Add(name);
             for (int i = 0; i < rows[r].cells.Length; i++)
             {
                 var c = rows[r].cells[i];
-                var color = c == VideoGrid.Cell.Yes ? accent : c == VideoGrid.Cell.Unsupported ? Ramp.At(0.85) : c == VideoGrid.Cell.No ? Forge.Ink2 : Forge.Ink2.WithAlpha(0.4);
+                var color = c == VideoGrid.Cell.Yes ? accent : c == VideoGrid.Cell.Unsupported ? D.EmberText : c == VideoGrid.Cell.No ? D.Ink2 : D.Ink2.WithAlpha(0.5);
                 var t = Ui.Text(c.Mark(), 11, color, Forge.W.Black, align: TextAlignment.Center);
                 Grid.SetRow(t, r + 1); Grid.SetColumn(t, i + 1);
                 g.Children.Add(t);
@@ -187,7 +455,7 @@ public sealed class BenchmarkResultView : Grid
 
     private static IEnumerable<FrameworkElement> UxCards(UxResult ux)
     {
-        var missing = Ramp.At(0.85);
+        var missing = D.EmberText;
         yield return UxCard(UxTest.Web, ux.WebPoints, ux.Web is { } w
             ? Metrics(Metric("LAYOUT", w.Layout.F(0)), Metric("CANVAS", w.Canvas.F(0)), Metric("CSS", w.Css.F(0)), Metric("SVG", w.Svg.F(0)), Metric("JS OPS/S", w.Js.F(0), Forge.Ink1))
             : Note("The browser test didn't finish on this PC.", Forge.Ink1));
@@ -233,7 +501,7 @@ public sealed class BenchmarkResultView : Grid
 
     private static IEnumerable<FrameworkElement> AiCards(AiResult ai)
     {
-        var missing = Ramp.At(0.85);
+        var missing = D.EmberText;
         // the phones run INT8 everywhere; here the CPU runs the INT8 models and the GPU (DirectML) their float16 conversion — each row says which
         yield return Card("AI · 6 MODELS · INT8 / FP16", "CPU · GPU", ai.Score, BenchColor.Ai,
             Metrics(AiTests.Scored.Select(a => { int pts = ai.AccelScore(a); return Metric($"{a.Label()} {a.Precision()} POINTS", pts > 0 ? pts.ToString("N0") : "—", pts > 0 ? Forge.Ink0 : missing); }).ToArray()),
@@ -241,8 +509,8 @@ public sealed class BenchmarkResultView : Grid
             Note("The CPU and the GPU count half each. The NPU isn't scored: no NPU runtime reaches every device."));
         foreach (var t in AiTests.All)
         {
-            var col = Ui.VStack(8,
-                Ui.VStack(2, Ui.Text($"AI TEST {t.Number()}", 9, BenchColor.Ai, Forge.W.Bold), Ui.Text(t.Title(), 13, Forge.Ink0, Forge.W.Black), Ui.Text(t.Model(), 8, Forge.Ink2)),
+            var col = Ui.VStack(10,
+                Ui.VStack(6, D.Row(8, D.Dot(D.Ai), D.Eyebrow($"AI test {t.Number()}")), D.Title(RunWords.Nice(t.Title())), D.Mono(t.Model(), 11, D.Ink2)),
                 Metrics(AiTests.Scored.Select(a =>
                 {
                     double ips = ai.Ips(t, a);
@@ -252,259 +520,12 @@ public sealed class BenchmarkResultView : Grid
             // reason — a wrong answer, a failure, a crash before — belongs to its model
             foreach (var run in ai.Runs.Where(r => r.Test == t && r.Error != null && !(r.Accel == AiAccel.Npu && r.Error == ai.NpuProblem)))
                 col.Children.Add(Note($"{run.Accel.Label()}: {run.Error}", missing));
-            var box = Ui.Box(col, Forge.Surface, 14, 0, BenchColor.Ai.WithAlpha(0.3));
-            box.Padding = new Thickness(14, 12, 14, 12);
-            yield return box;
+            yield return D.Card(col, 16);
         }
     }
 
-    private FrameworkElement GpuCard(GpuTestResult g) => Card($"GPU TEST {g.Test.Number()}", g.Test.Title(), g.Points, BenchColor.Gpu(g.Test),
+    private static FrameworkElement GpuCard(GpuTestResult g, BenchmarkResult result) => Card($"GPU TEST {g.Test.Number()}", g.Test.Title(), g.Points, BenchColor.Gpu(g.Test),
         g.Supported
             ? Metrics(Metric("AVG FPS", g.AvgFps.F(1)), Metric("1% LOW", g.LowFps.F(1)), Metric("STABILITY", $"{g.StabilityPct:0}%"), Metric("FRAMES", g.Frames.ToString()))
             : Note($"Not run: {result.RayTracingProblem ?? "the GPU has no ray tracing"} — 0 points."));
-
-    private FrameworkElement Buttons(Action onDismiss)
-    {
-        var col = Ui.VStack(10);
-        Button? copy = null;
-        copy = Ui.Button("COPY REPORT", () =>
-        {
-            Clipboard.SetText(BenchmarkReport.Text(result, DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)));
-            copy!.Content = Ui.Text("COPIED", 11, Forge.Ink0, Forge.W.Black).Align(HorizontalAlignment.Center);
-        }, Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12);
-        // the run as a card to share, full screen to film, or as numbers for a spreadsheet; the link follows the submit
-        col.Children.Add(Ui.HStack(10,
-            Ui.Button("SHARE", Share, Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow(),
-            Ui.Button("PRESENT", () => PresentWindow.Open(ShowcaseRun.ForResult(result, record)), Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow(),
-            Ui.Button("EXPORT CSV", () => ShareSheet.SaveCsv(ShareLinks.CsvFileName(false, PcHealth.Name(), record?.Timestamp ?? DateTime.Now),
-                RunCsv.Benchmark(result)), Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow()));
-        col.Children.Add(Ui.HStack(10, copy.Grow(), Ui.Button("DONE", onDismiss, Forge.Interact, Forge.Ink0, 11, Forge.W.Black, 10, 12).Grow()));
-        if (record is { Complete: true } rec)
-        {
-            if (!result.IsVerified) return col.Pad(0, 6, 0, 0);
-            // a verified, complete run: its certificate for a buyer (a page on the website, so it needs the run on the leaderboard)
-            col.Children.Add(Ui.Button("HEALTH CERTIFICATE", () => CertificateView.Open(result, rec, () => health.MedianLine, () => Submit(rec)),
-                Forge.PhaseMeasured.WithAlpha(0.1), Forge.PhaseMeasured, 11, Forge.W.Black, 10, 12, stroke: Forge.PhaseMeasured.WithAlpha(0.5)));
-        }
-        return col.Pad(0, 6, 0, 0);
-    }
-
-    private Task<bool>? submitting;
-
-    /// <summary>Submits the run (the button, or the certificate asking for it) — once at a time; true when it reached the leaderboard.</summary>
-    private Task<bool> Submit(BenchmarkRecord rec) => submitting is { IsCompleted: false } busy ? busy : submitting = SubmitNow(rec);
-
-    /// <summary>The submit itself; keeps the run's id on the board (its page and certificate).</summary>
-    private async Task<bool> SubmitNow(BenchmarkRecord rec)
-    {
-        if (submitted) return true;
-        submittingNow = true;
-        submitMessage.Text = "";
-        ShowRank();
-        try
-        {
-            var r = await BenchmarkUpload.Submit(rec);
-            rec.Submitted = true;
-            if (r.Id > 0) rec.ServerId = r.Id;
-            BenchmarkHistoryStore.Shared.MarkSubmitted(rec.Id, r.Id);
-            rank = r.Rank;
-            highlights = r.Highlights ?? [];
-            duel = r.Duel;
-            submitted = true;
-            ShowDuel();
-            return true;
-        }
-        catch (Exception e)
-        {
-            submitMessage.Text = "⚠ " + e.Message;
-            return false;
-        }
-        finally
-        {
-            submittingNow = false;
-            ShowRank();
-        }
-    }
-
-    /// <summary>The share card; right after the submit its text carries the first highlight, or else the rank.</summary>
-    private void Share() => ShareSheet.Run(Showcase());
-
-    private ShowcaseRun Showcase() => ShowcaseRun.ForResult(result, record, rank, highlights.FirstOrDefault(h => !string.IsNullOrWhiteSpace(h.Inline))?.Inline);
-
-    /// <summary>The duel under the rank, when the submit answered a challenge; SEND IT BACK shares this run's card with the duel's words.</summary>
-    private void ShowDuel()
-    {
-        if (duel is not { } d) return;
-        var run = Showcase();
-        duelBlock.Visibility = Visibility.Visible;
-        duelBlock.Content = DuelBlock.View(d, run.Device, () => ShareSheet.Run(run,
-            ShareLinks.DuelText(run.Device, d.Opponent.DeviceModel, result.Total, d.Opponent.TotalScore, d.Won, run.Url)));
-    }
-
-    /// <summary>
-    /// Where the run stands on the leaderboard, under the score: one click to see its rank (submitting it), then the rank and a
-    /// share of it (its own page as the link). Unverified runs say why they can't go there; offline, how to get them there.
-    /// </summary>
-    private void ShowRank()
-    {
-        if (record is not { Complete: true } rec) return;
-        var col = Ui.VStack(6);
-        if (submitted)
-        {
-            if (rank is > 0)
-            {
-                col.Children.Add(Ui.Text($"#{rank}", 34, Forge.PhaseMeasured, Forge.W.Black, align: TextAlignment.Center));
-                col.Children.Add(Ui.Text("ON THE LEADERBOARD", 10, Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center));
-            }
-            else col.Children.Add(Ui.Text("✓ ON THE LEADERBOARD", 10, Forge.PhaseMeasured, Forge.W.Bold, align: TextAlignment.Center));
-            if (HighlightLines.View(highlights) is { } lines) col.Children.Add(lines.Pad(0, 4, 0, 0));
-            // with its own page on the board, the run's link is a challenge: whoever opens it can try to beat it
-            string label = rec.ServerId is > 0 ? "CHALLENGE A FRIEND" : rank is > 0 ? "SHARE MY RANK" : "SHARE MY RESULT";
-            col.Children.Add(Ui.Button(label, Share, Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14).Pad(0, 4, 0, 0));
-        }
-        else if (!result.IsVerified)
-            col.Children.Add(Ui.Text("Only verified runs can go to the leaderboard. This one is kept on this PC for your own comparisons.", 9, Forge.Ink1,
-                wrap: true, align: TextAlignment.Center));
-        else if (!NetworkMonitor.Shared.IsConnected)
-        {
-            col.Children.Add(Ui.Text("SEE WHERE YOUR PC RANKS", 10, Forge.Ink0, Forge.W.Bold, align: TextAlignment.Center));
-            col.Children.Add(Ui.Text("Turn Wi-Fi or Ethernet back on and a button appears here. The run is saved on this PC — you can also send it later from the leaderboard.",
-                9, Forge.Ink1, wrap: true, align: TextAlignment.Center));
-        }
-        else
-        {
-            col.Children.Add(Ui.Button(submittingNow ? "FINDING YOUR RANK…" : "SEE WHERE YOUR PC RANKS", () => _ = Submit(rec),
-                Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 12, 14, enabled: !submittingNow));
-            col.Children.Add(Ui.Text("Adds this run to the public leaderboard: the PC's model and its scores, nothing about you.", 9, Forge.Ink2,
-                wrap: true, align: TextAlignment.Center));
-        }
-        if (!submitted && submitMessage.Text.Length > 0)
-        {
-            if (submitMessage.Parent is Panel old) old.Children.Remove(submitMessage);
-            col.Children.Add(submitMessage);
-        }
-        rankBlock.Child = col;
-    }
-
-    internal static string ValidityNote(int flags)
-    {
-        var notes = new List<string>();
-        if ((flags & BenchFlag.PowerEvent) != 0) notes.Add("the charger was plugged or unplugged during the run");
-        if ((flags & BenchFlag.EnvCapped) != 0) notes.Add("battery saver or best power efficiency was on");
-        if ((flags & (BenchFlag.CooldownTimeout | BenchFlag.WarmStarted)) != 0) notes.Add("started warm");
-        if ((flags & BenchFlag.Interference) != 0) notes.Add("another window was in front during the run, or the PC was busy");
-        return notes.Count == 0 ? "Unverified." : "Unverified: " + string.Join(", ", notes) + ".";
-    }
-}
-
-/// <summary>The run against its model and the PC's own history; the model's statistics load in the background.</summary>
-public sealed class HealthCard : ContentControl
-{
-    /// <summary>The run against its model's median: "{Percent}% of the median {Model} ({Runs} runs)" (the health certificate).</summary>
-    public sealed record Median(int Percent, string Model, int Runs);
-
-    private readonly BenchmarkResult result;
-    private readonly BenchmarkRecord? record;
-    private readonly Action? onFindSpeed;
-    private ModelStats? stats;
-    private bool loaded;
-
-    /// <summary>Known once the model's statistics have loaded and there are enough runs to compare with.</summary>
-    public Median? MedianLine { get; private set; }
-
-    /// <summary>[onFindSpeed]: FIND MY LOST SPEED, offered when the run is slower than its model.</summary>
-    public HealthCard(BenchmarkResult result, BenchmarkRecord? record, Action? onFindSpeed = null)
-    {
-        this.result = result;
-        this.record = record;
-        this.onFindSpeed = onFindSpeed;
-        Build();
-        if (NetworkMonitor.Shared.IsConnected) _ = Load();
-    }
-
-    private async Task Load()
-    {
-        try { stats = await BenchmarkUpload.FetchModelStats(DeviceInfo.Model); } catch (Exception) { stats = null; }
-        loaded = true;
-        Build();
-    }
-
-    private void Build()
-    {
-        string model = DeviceInfo.Model, name = PcHealth.Name(stats);   // the name as the leaderboard shows this PC
-        var report = PcHealth.Assess(result, model, stats,
-            BenchmarkHistoryStore.Shared.Records.Where(r => r.Version == BenchmarkScore.Version).ToList(), record, DeviceInfo.OsVersion);
-        var accent = report.Verdict switch
-        {
-            PcHealth.Verdict.Faster or PcHealth.Verdict.OnPar => Forge.PhaseMeasured,
-            PcHealth.Verdict.Slower => Ramp.At(0.5),
-            PcHealth.Verdict.MuchSlower => Ramp.At(0.85),
-            _ => Forge.PhaseCooldown,
-        };
-        bool online = NetworkMonitor.Shared.IsConnected;
-        string head = online && !loaded ? $"Comparing with other {name} units…"
-            : online && stats == null ? "Couldn't reach our server to compare — your own runs below" : report.Headline;
-        var top = Ui.HStack(8, Ui.VStack(2, Ui.Text("PC HEALTH", 9, accent, Forge.W.Bold), Ui.Text(head, 12, Forge.Ink0, Forge.W.Black, wrap: true)).Grow());
-        if (report.Percent is { } p)
-            top.Children.Add(Ui.VStack(2, Ui.Text($"{p}%", 18, accent, Forge.W.Black, align: TextAlignment.Right), Ui.Text("OF TYPICAL", 7, Forge.Ink2, align: TextAlignment.Right)));
-        var col = Ui.VStack(8, top);
-        if (report.Percent != null && report.Median is { } median)
-        {
-            col.Children.Add(new SpreadBar(report.Total, median, report.P25 ?? median, report.P75 ?? median, report.Best ?? median, accent));
-            col.Children.Add(Ui.Text($"{report.Runs} verified runs of this model · middle half {report.P25 ?? 0:N0}–{report.P75 ?? 0:N0} · best {report.Best ?? 0:N0}", 7, Forge.Ink2));
-        }
-        foreach (var f in report.Findings)
-        {
-            var mark = Ui.Text(f.Severity == 2 ? "▲" : f.Severity == 1 ? "•" : "·", 9, f.Severity == 2 ? Ramp.At(0.85) : f.Severity == 1 ? Ramp.At(0.5) : Forge.Ink2);
-            col.Children.Add(Ui.HStack(4, mark, Ui.Text(f.Text, 9, f.Severity > 0 ? Forge.Ink0 : Forge.Ink1, wrap: true).Grow()));
-        }
-        bool slower = report.Verdict is PcHealth.Verdict.Slower or PcHealth.Verdict.MuchSlower;
-        MedianLine = report.Percent is { } of ? new Median(of, name, report.Runs) : null;
-        // the speed check's note ("your last benchmark was x% below the median …") follows this run once its model has been looked up
-        if (loaded) SpeedCheckStore.LastHealth = slower && report.Percent is { } below ? new HealthNote(100 - below, name) : null;
-        if (slower && onFindSpeed != null)
-            col.Children.Add(Ui.Button("FIND MY LOST SPEED", onFindSpeed, accent.WithAlpha(0.12), accent, 10, Forge.W.Black, 8, 9, stroke: accent.WithAlpha(0.5)));
-        var b = Ui.Box(col, Forge.Surface, 14, 0, accent.WithAlpha(0.45));
-        b.Padding = new Thickness(14, 12, 14, 12);
-        Content = b;
-    }
-}
-
-/// <summary>The model's middle half as a band, its median as a tick, this run as a marker — on one scale.</summary>
-public sealed class SpreadBar : Instrument
-{
-    private readonly int total, median, p25, p75, best;
-    private readonly Color accent;
-    private readonly long start = Environment.TickCount64;
-
-    public SpreadBar(int total, int median, int p25, int p75, int best, Color accent)
-    {
-        this.total = total; this.median = median; this.p25 = p25; this.p75 = p75; this.best = best; this.accent = accent;
-        Height = 22;
-    }
-
-    protected override bool Animating => Environment.TickCount64 - start < 1000;
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double lo = Math.Min(p25, total) * 0.85, hi = Math.Max(best, total) * 1.05, w = ActualWidth, h = ActualHeight;
-        double f = Math.Min(1, (Environment.TickCount64 - start) / 900.0), eased = 1 - Math.Pow(1 - f, 3);
-        double shown = lo + (total - lo) * eased;
-        double X(double v) => Math.Clamp((v - lo) / (hi - lo), 0, 1) * w;
-        double mid = h * 0.62;
-        dc.DrawRoundedRectangle(Forge.Ink0.WithAlpha(0.07).Brush(), null, new Rect(0, mid - 3, w, 6), 3, 3);
-        dc.DrawRoundedRectangle(Forge.Ink0.WithAlpha(0.22).Brush(), null, new Rect(X(p25), mid - 3, Math.Max(2, X(p75) - X(p25)), 6), 3, 3);
-        dc.DrawLine(Forge.Ink0.WithAlpha(0.7).Pen(2), new Point(X(median), mid - 6), new Point(X(median), mid + 6));
-        double x = X(shown);
-        var tri = new StreamGeometry();
-        using (var c = tri.Open())
-        {
-            c.BeginFigure(new Point(x, mid - 4), true, true);
-            c.LineTo(new Point(x - 5, 0), false, false);
-            c.LineTo(new Point(x + 5, 0), false, false);
-        }
-        tri.Freeze();
-        dc.DrawGeometry(accent.Brush(), null, tri);
-        dc.DrawEllipse(accent.Brush(), null, new Point(x, mid), 4, 4);
-    }
 }

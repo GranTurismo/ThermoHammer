@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,9 +12,10 @@ using ThermoHammer.UI;
 namespace ThermoHammer;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THERMOHAMMER FORGE — the main window: the phones' desktop layout (the Mac
-// app's): a header, a sidebar (where to go, what to run) and the instrument
-// laid out in two columns; the overlays and the benchmark stage above it.
+// THE MAIN WINDOW — the redesign's three destinations in a left rail (Home,
+// Rankings, My PC), each a centred column (two on a wide window); over them the
+// stress test's live view, Before we start and the stress result, the benchmark
+// stage and its result, and the sheets (PC check, an earlier run, share).
 // ─────────────────────────────────────────────────────────────────────────────
 
 public partial class MainWindow : Window
@@ -21,39 +23,42 @@ public partial class MainWindow : Window
     private readonly StressEngine engine = StressEngine.Shared;
     private readonly BenchmarkEngine bench = BenchmarkEngine.Shared;
 
-    private bool runBenchmark = true;          // the run kind picked: benchmark or stress test
+    private bool runBenchmark = true;          // the run Before we start is for: benchmark or stress test
     private TestDuration duration = TestDuration.Minutes5;
     private StressThreadingType threading = StressThreadingType.Multi;
-    private int tab;                           // 0 diagnostics · 1 leaderboard
+    private int tab;                           // 0 Home · 1 Rankings · 2 My PC
 
-    // the instrument
-    private readonly PhaseRail rail = new();
+    // the stress test's live instruments (shown while it runs)
     private readonly ThermalReactor reactor = new();
     private readonly ThroughputRibbon ribbon = new();
     private readonly CoreConstellation constellation = new();
     private readonly ThermalHorizon horizon = new();
     private readonly ThermalXRay xray = new();
     private readonly Flex liveChips = Ui.VStack(6);
-    private readonly ContentControl updateCard = new(), benchUpdateCard = new(), benchInfo = new();
+    private readonly StressLiveView stressLive;
+
+    // Home's cards that come and go
+    private readonly ContentControl updateCard = new() { Visibility = Visibility.Collapsed }, benchUpdateCard = new() { Visibility = Visibility.Collapsed };
     private readonly ContentControl challengeCard = new() { Visibility = Visibility.Collapsed }, answerCard = new() { Visibility = Visibility.Collapsed };
 
     // chrome
-    private readonly TextBlock onlineText = Ui.Text("", 8, Forge.Ink1, Forge.W.Bold);
-    private readonly StatusLed onlineLed = new(Forge.Ink1, 5);
-    private readonly TextBlock thermalText = Ui.Text("", 11, Forge.Ink1, Forge.W.Bold);
-    private readonly EngravedText subtitle = new() { Label = "PC BENCHMARK · THERMAL STRESS", Size = 9 };
-    private readonly ContentControl sidebarNav = new(), runControls = new(), content = new();
-    private readonly Grid overlays = new(), stageLayer = new(), sheetLayer = new(), welcomeLayer = new(), quitLayer = new();
+    private readonly ContentControl railNav = new(), content = new();
+    private readonly TextBlock onlineText = Ui.Text("", 12, D.Ink2, Forge.W.Medium);
+    private readonly System.Windows.Shapes.Ellipse onlineDot = D.Dot(D.Teal, 7);
+    private readonly TextBlock heatText = Ui.Text("", 12, D.Ink2, Forge.W.Medium);
+    private readonly System.Windows.Shapes.Ellipse heatDot = D.Dot(D.Teal, 7);
+    private readonly Grid stressLayer = new(), overlays = new(), stageLayer = new(), sheetLayer = new(), welcomeLayer = new(), quitLayer = new();
     private bool quitConfirmed;
-    private FrameworkElement? diagnostics;
+    private HomeView? home;
     private LeaderboardTab? leaderboard;
+    private MyRunsView? myPc;
 
     // overlays
     private bool showPreflight;
     private Scorecard? retainedScorecard;
     private List<StampV2> retainedStamps = [];
     private Guid? currentPendingId;
-    private PendingTestResult? retainedPending;   // the run the verdict shows (kept after its pending copy is submitted and deleted)
+    private PendingTestResult? retainedPending;   // the run the result shows (kept after its pending copy is submitted and deleted)
     private int? stressServerId;                  // its id on the board once submitted: the share link
 
     public MainWindow()
@@ -63,15 +68,25 @@ public partial class MainWindow : Window
         var work = SystemParameters.WorkArea;
         MinWidth = Math.Min(MinWidth, work.Width); MinHeight = Math.Min(MinHeight, work.Height);
         Width = Math.Min(Width, work.Width); Height = Math.Min(Height, work.Height);
+        Background = D.Bg.Brush();
+        stressLive = new StressLiveView(engine.Abort,
+            Ui.VStack(8, reactor.Align(HorizontalAlignment.Center), liveChips.Align(HorizontalAlignment.Center)), ribbon, constellation, horizon, xray);
         Root.Children.Add(Body());
+        Root.Children.Add(stressLayer);
         Root.Children.Add(overlays);
         Root.Children.Add(stageLayer);
         Root.Children.Add(sheetLayer);
         Root.Children.Add(welcomeLayer);
         Sheets.Attach(sheetLayer);
-        // Esc closes the top card opened over everything (share menu, certificate, speed check) before anything under it
+        // Esc closes the top card or screen opened over everything (share menu, PC check, an earlier run) before anything under it
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && Sheets.CloseTop()) e.Handled = true; };
         Root.Children.Add(quitLayer);
+
+        Nav.ToHome = () => ShowTab(0);
+        Nav.ToRankings = stress => { ShowTab(1); if (stress) leaderboard?.ShowStress(); };
+        Nav.ToMyPc = () => ShowTab(2);
+        Nav.OpenRun = OpenRun;
+        Nav.RunBenchmark = () => { Sheets.CloseAll(); runBenchmark = true; OpenPreflight(); };
 
         engine.Changed += Refresh;
         engine.RunEnded += HandleRunEnd;
@@ -87,12 +102,11 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => { DarkTitleBar(); Forge.PixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip; };
         DpiChanged += (_, e) => { Forge.PixelsPerDip = e.NewDpi.PixelsPerDip; InvalidateVisualTree(Root); };
 
-        // telemetry: the header and the idle instruments follow the machine twice a second
+        // telemetry: the live instruments and the cards follow the machine twice a second
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         timer.Tick += (_, _) => { if (!engine.IsRunning) Refresh(); };
         timer.Start();
 
-        BuildSidebar();
         ShowTab(0);
         Refresh();
         RefreshBench();
@@ -110,6 +124,7 @@ public partial class MainWindow : Window
             }
             if (App.AutoStress) { runBenchmark = false; engine.StartTest(TestDuration.Minutes5, StressThreadingType.Multi); }
             if (App.Arg("--tab") == "leaderboard") ShowTab(1);
+            if (App.Arg("--tab") == "mypc") ShowTab(2);
             if (App.Arg("--screenshot") is { } shot) _ = Screenshot(shot);
         };
     }
@@ -209,159 +224,108 @@ public partial class MainWindow : Window
     private UIElement Body()
     {
         var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition());
-        var header = Header();
-        grid.Children.Add(header);
-        var body = new Grid();
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(290) });
-        body.ColumnDefinitions.Add(new ColumnDefinition());
-        var side = new Border
-        {
-            Background = Forge.Surface.WithAlpha(0.55).Brush(), BorderBrush = Forge.Hairline.Brush(), BorderThickness = new Thickness(0, 0, 1, 0),
-            Child = Ui.VStack(18, sidebarNav, Ui.Line(Forge.Hairline), runControls).Pad(16),
-        };
-        body.Children.Add(side);
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.Children.Add(Rail());
         Grid.SetColumn(content, 1);
-        body.Children.Add(content);
-        Grid.SetRow(body, 1);
-        grid.Children.Add(body);
+        grid.Children.Add(content);
         return grid;
     }
 
-    private UIElement Header()
+    /// <summary>The left rail: the app's mark and name, Home / Rankings / My PC, the connection, Help.</summary>
+    private UIElement Rail()
     {
-        var title = Ui.Text("THERMOHAMMER", 22, Forge.Ink0, Forge.W.Bold, display: true);
-        var chip = Ui.Box(Ui.HStack(4, onlineLed.Align(HorizontalAlignment.Left, VerticalAlignment.Center), onlineText), Color.FromArgb(10, 255, 255, 255), 6, 0, Forge.Hairline);
-        chip.Padding = new Thickness(6, 3, 6, 3);
-        ((Flex)chip.Child).Stretch = false;
-        var help = Ui.Button(Ui.Text("?", 10, Forge.Ink1, Forge.W.Bold).Align(HorizontalAlignment.Center, VerticalAlignment.Center), ShowWelcome,
-            Colors.Transparent, 10, 0, 0, stroke: Forge.Ink2.WithAlpha(0.6)).Size(20, 20);
-        var top = Ui.HStack(8, title, chip.Align(HorizontalAlignment.Left, VerticalAlignment.Center), help.Align(HorizontalAlignment.Left, VerticalAlignment.Center));
-        top.Stretch = false;
-        var left = Ui.VStack(3, top, subtitle);
-        var right = Ui.VStack(2, thermalText.Align(HorizontalAlignment.Right), Ui.Engraved("THERMAL", size: 7).Align(HorizontalAlignment.Right));
-        var row = Ui.HStack(10, left, Ui.Spacer(), right);
+        var icon = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon256.png")), Width = 32, Height = 32 };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        var brand = D.Row(10, icon, Ui.Text("ThermoHammer", 18, D.Ink0, Forge.W.Bold, display: true));
+        var help = HomeView.MoreRow("?", D.Ink1, "Help & about", "How it measures", ShowWelcome);
+        var col = new Grid();
+        col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        col.RowDefinitions.Add(new RowDefinition());
+        col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        col.Children.Add(Ui.VStack(24, brand, railNav));
+        var bottom = Ui.VStack(10, D.Row(8, onlineDot, onlineText).Pad(12, 0, 0, 0), D.Row(8, heatDot, heatText).Pad(12, 0, 0, 0), help);
+        Grid.SetRow(bottom, 2);
+        col.Children.Add(bottom);
+        BuildRail();
         return new Border
         {
-            Background = Forge.Surface.WithAlpha(0.9).Brush(), BorderBrush = Forge.Hairline.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(16, 10, 16, 10), Child = row,
+            Background = D.Surface.Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 1, 0),
+            Padding = new Thickness(16, 22, 16, 16), Child = col,
         };
     }
 
-    private void BuildSidebar()
+    private void BuildRail()
     {
         var nav = Ui.VStack(4);
-        string[] items = ["DIAGNOSTICS", "LEADERBOARD"];
-        string[] icons = ["◉", "♛"];
-        for (int i = 0; i < 2; i++)
+        (string glyph, string label)[] items = [("⌂", "Home"), ("♛", "Rankings"), ("▣", $"My {ShareLinks.Device}")];
+        for (int i = 0; i < items.Length; i++)
         {
             int index = i;
-            bool selected = tab == i;
-            var label = Ui.HStack(10, Ui.Text(icons[i], 13, selected ? Forge.Ink0 : Forge.Ink2).Size(18), Ui.Engraved(items[i], selected ? Forge.Ink0 : Forge.Ink2, 10));
-            label.Stretch = false;
-            foreach (FrameworkElement c in label.Children) c.VerticalAlignment = VerticalAlignment.Center;
-            var b = Ui.Button(label, () => ShowTab(index), selected ? Forge.Interact : Colors.Transparent, 8, 12, 10);
+            bool on = tab == i;
+            var row = D.Row(12, Ui.Text(items[i].glyph, 17, on ? D.Teal : D.Ink2).Size(22), Ui.Text(items[i].label, 16, on ? D.Ink0 : D.Ink1, Forge.W.Bold, display: true));
+            var b = Ui.Button(row, () => ShowTab(index), on ? D.Interact : Colors.Transparent, 12, 12, 10);
             b.HorizontalContentAlignment = HorizontalAlignment.Left;
+            b.MinHeight = 48;
+            AutomationProperties.SetName(b, items[i].label + (on ? ", current" : ""));
             nav.Children.Add(b);
         }
-        sidebarNav.Content = nav;
+        railNav.Content = nav;
     }
 
     private void ShowTab(int i)
     {
         tab = i;
-        BuildSidebar();
+        BuildRail();
         if (i == 0)
         {
-            diagnostics ??= Diagnostics();
-            content.Content = diagnostics;
+            home ??= new HomeView([benchUpdateCard, updateCard, challengeCard, answerCard],
+                runBenchmark: () => { runBenchmark = true; OpenPreflight(); },
+                openStress: OpenStressSetup,
+                openPcCheck: () => CertificateView.OpenLatest(() => { runBenchmark = true; OpenPreflight(); }),
+                openRun: OpenRun,
+                toPending: () => Nav.ToRankings(true),
+                help: ShowWelcome);
+            content.Content = home;
+            home.Refresh();
             RefreshChallenges();
         }
-        else
+        else if (i == 1)
         {
-            // TAKE THE CHALLENGE on a run's details comes back here, where the challenge card is
+            // Take the challenge on a run's details comes back to Home, where the challenge card is
             leaderboard ??= new LeaderboardTab(() => ShowTab(0));
             content.Content = leaderboard;
             leaderboard.Appeared();
         }
+        else
+        {
+            myPc ??= new MyRunsView();
+            content.Content = myPc;
+            myPc.Refresh();
+        }
     }
 
-    /// <summary>The instrument, in two columns: reactor, cores and horizon; the ribbon and the X-ray.</summary>
-    private FrameworkElement Diagnostics()
+    /// <summary>An earlier run of this PC as its result (Home's Details, My PC's Open its result), over the tabs.</summary>
+    private void OpenRun(BenchmarkRecord rec)
     {
-        var reactorCard = Ui.Box(Ui.VStack(8, reactor.Align(HorizontalAlignment.Center), liveChips.Align(HorizontalAlignment.Center)).Pad(0, 12),
-            Forge.Surface.WithAlpha(0.5), 12);
-        var ribbonCard = Ui.Card(ribbon.Pad(14, 12), 0, Forge.Surface.WithAlpha(0.5));
-        var left = Ui.VStack(16, Ticked(reactorCard), constellation, horizon).Grow();
-        var right = Ui.VStack(16, ribbonCard, xray).Grow();
-        var columns = Ui.HStack(16, left, right);
-        columns.Stretch = false;
-        foreach (FrameworkElement c in columns.Children) c.VerticalAlignment = VerticalAlignment.Top;
-        // the phones' home screen: runs waiting to be submitted, a challenge to take and answers to this PC's, the update comparison,
-        // and (benchmark picked) what the benchmark is made of with your best and last score; a banner that has nothing to say hides itself
-        var page = Ui.VStack(16, new PendingRunsBanner(() => ShowTab(1)), challengeCard, answerCard, updateCard, benchUpdateCard, SpeedCheckCard(),
-            benchInfo, rail, columns).Pad(20);
-        page.MaxWidth = 1080;
-        return Ui.Scroll(page);
+        Action close = () => { };
+        var view = new BenchmarkResultView(null, rec, () => close(),
+            onRetest: () => { close(); Sheets.CloseAll(); runBenchmark = true; OpenPreflight(); },
+            onRankings: () => { Sheets.CloseAll(); ShowTab(1); });
+        close = Sheets.ShowScreen(view, () => { home?.Refresh(); myPc?.Refresh(); });
     }
 
-    /// <summary>FIND MY LOST SPEED, always on the home screen: a 30-second check of the PC's speed and what's slowing it down.</summary>
-    private FrameworkElement SpeedCheckCard()
+    private void OpenStressSetup() => StressSetupView.Open(duration, threading, (d, t) =>
     {
-        var accent = Forge.PhaseMeasured;
-        var words = Ui.VStack(2, Ui.Engraved("FIND MY LOST SPEED", accent, 10),
-            Ui.Text($"A 30-second check of how fast your {ShareLinks.Device} really runs, then what's slowing it down.", 9, Forge.Ink1, wrap: true));
-        // while a test runs the card opens on why it can't start yet
-        var open = Ui.Button("CHECK", SpeedCheckView.Open,
-            accent.WithAlpha(0.12), accent, 10, Forge.W.Black, 8, 8, stroke: accent.WithAlpha(0.45));
-        var row = Ui.HStack(14, words.Grow(), open);
-        row.Stretch = false;
-        foreach (FrameworkElement c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
-        var g = new Grid();
-        g.Children.Add(Ui.Box(row, Forge.Surface, 12, 14, accent.WithAlpha(0.2)));
-        g.Children.Add(new CornerTicks { Color = accent.WithAlpha(0.4) });
-        return g;
-    }
-
-    private static FrameworkElement Ticked(UIElement e)
-    {
-        var g = new Grid();
-        g.Children.Add(e);
-        g.Children.Add(new CornerTicks());
-        return g;
-    }
+        duration = d;
+        threading = t;
+        runBenchmark = false;
+        OpenPreflight();
+    });
 
     // ── refresh ──
 
     private double Capacity => engine.State.BaselineIps > 0 ? Math.Min(110, engine.State.LiveIps / engine.State.BaselineIps * 100) : 100;
-
-    private double PhaseProgress => engine.State.Phase switch
-    {
-        RunPhase.Cooldown => Math.Min(1, engine.State.CooldownElapsed / 30),
-        RunPhase.Warmup => Math.Min(1, engine.State.PreRunIps.Count / (12.0 * 4)),
-        RunPhase.Calibration => Math.Clamp((engine.State.PreRunIps.Count - 48) / (20.0 * 4), 0, 1),
-        RunPhase.Measured => engine.State.Duration > 0 ? Math.Min(1, engine.State.Elapsed / engine.State.Duration) : 0,
-        _ => 0,
-    };
-
-    private string PhaseProgressLabel
-    {
-        get
-        {
-            var s = engine.State;
-            switch (s.Phase)
-            {
-                case RunPhase.Cooldown: return $"{s.Thermal.Name()} → NOMINAL · {(int)s.CooldownElapsed}s";
-                case RunPhase.Warmup: return "settling";
-                case RunPhase.Calibration: return "locking baseline";
-                case RunPhase.Measured:
-                    int r = Math.Max(0, (int)(s.Duration - s.Elapsed));
-                    return $"T-{r / 60:00}:{r % 60:00}";
-                default: return "";
-            }
-        }
-    }
 
     private int ActiveWorkers => threading == StressThreadingType.Single ? 1 : engine.CoreCount;
 
@@ -372,23 +336,28 @@ public partial class MainWindow : Window
         var level = engine.IsRunning ? s.Thermal : tel.Thermal;
         if (!engine.IsRunning) s.Thermal = tel.Thermal;
         bool online = NetworkMonitor.Shared.IsConnected;
-        onlineText.Text = online ? "ONLINE" : "OFFLINE";
-        onlineText.Foreground = (online ? Ramp.At(0.05) : Ramp.At(0.5)).Brush();
-        onlineLed.Color = online ? Ramp.At(0.05) : Ramp.At(0.5);
-        onlineLed.InvalidateVisual();
-        thermalText.Text = level.Name();
-        thermalText.Foreground = Forge.ThermalColor(level).Brush();
-        subtitle.Color = engine.IsRunning ? Ramp.At(0.5) : Forge.Ink2;
-
-        rail.Update(s.Phase, showPreflight, engine.WasCompleted && !engine.IsRunning && retainedScorecard != null, PhaseProgress, PhaseProgressLabel);
-        reactor.Update(s, engine.Topology, engine.WasCompleted && !engine.IsRunning);
-        ribbon.Update(s);
-        constellation.Update(engine.Topology, s.WorkerRatios, engine.IsRunning ? ActiveWorkers : 0, tel);
-        horizon.Update(level, engine.IsRunning ? s.SystemLoad : 0, s.Stamps.Select(x => x.ThermalState).ToList(), tel);
-        xray.Update(s, engine.Topology, ActiveWorkers, tel);
-        RefreshChips();
+        onlineText.Text = online ? "Online" : "Offline — results wait on this PC";
+        onlineDot.Fill = (online ? D.Teal : D.Amber).Brush();
+        heatText.Text = tel.ZoneTempC is { } z ? $"{D.ThermalWord(level)} · {z:0} °C" : $"Thermal state: {D.ThermalWord(level).ToLowerInvariant()}";
+        heatDot.Fill = D.ThermalColor(level).Brush();
+        // the stress test's live view covers the window while it runs
+        bool live = engine.IsRunning;
+        if (live != (stressLayer.Children.Count > 0))
+        {
+            stressLayer.Children.Clear();
+            if (live) { Sheets.CloseAll(); stressLayer.Children.Add(stressLive); }
+        }
+        if (live)
+        {
+            stressLive.Update(s, tel);
+            reactor.Update(s, engine.Topology, false);
+            ribbon.Update(s);
+            constellation.Update(engine.Topology, s.WorkerRatios, ActiveWorkers, tel);
+            horizon.Update(level, s.SystemLoad, s.Stamps.Select(x => x.ThermalState).ToList(), tel);
+            xray.Update(s, engine.Topology, ActiveWorkers, tel);
+            RefreshChips();
+        }
         RefreshUpdateCard();
-        BuildRunControls();
     }
 
     private bool chipsMeasured, chipsCooldown;
@@ -401,35 +370,31 @@ public partial class MainWindow : Window
         if (measured == chipsMeasured && cooling == chipsCooldown && s.Attribution == chipsAttribution && !cooling) return;
         chipsMeasured = measured; chipsCooldown = cooling; chipsAttribution = s.Attribution;
         liveChips.Children.Clear();
-        if (measured) liveChips.Children.Add(Chip($"◈ {Forge.AttributionLabel(s.Attribution)}", Forge.AttributionColor(s.Attribution)));
-        if (cooling) liveChips.Children.Add(Chip($"❄ COOLING {s.Thermal.Name()} → NOMINAL · {(int)s.CooldownElapsed}s", Forge.PhaseCooldown));
+        if (measured) liveChips.Children.Add(D.Chip(AttributionWords(s.Attribution), Forge.AttributionColor(s.Attribution)));
+        if (cooling) liveChips.Children.Add(D.Chip($"Cooling down from {D.ThermalWord(s.Thermal).ToLowerInvariant()} · {(int)s.CooldownElapsed} s", D.Ice));
     }
 
-    private static FrameworkElement Chip(string text, Color c)
+    private static string AttributionWords(Attribution a) => a switch
     {
-        var b = Ui.Box(Ui.Text(text, 9, c, Forge.W.Bold), c.WithAlpha(0.10), 8, 0, c.WithAlpha(0.35));
-        b.Padding = new Thickness(10, 5, 10, 5);
-        return b;
-    }
-
-    private UpdateImpact.Insight? shownInsight;
+        Attribution.Thermal => "Slowed by heat or a power limit", Attribution.Contention => "Another app is using the processor",
+        Attribution.Unknown => "Windows reports too little to say why", _ => "Clean run so far",
+    };
 
     private BenchmarkUpdateImpact.Insight? shownBenchInsight;
+    private UpdateImpact.Insight? shownInsight;
 
-    /// <summary>The benchmark's update card, beside the stress test's (both can show).</summary>
-    private void RefreshBenchUpdateCard()
-    {
-        var insight = engine.IsRunning || bench.IsRunning ? null : BenchmarkHistoryStore.Shared.UpdateInsight(DeviceInfo.Model, DeviceInfo.OsVersion, DeviceInfo.OsBuild);
-        if (insight?.Signature == shownBenchInsight?.Signature) return;
-        shownBenchInsight = insight;
-        benchUpdateCard.Content = insight == null ? null : new BenchmarkUpdateCard(insight,
-            () => { runBenchmark = true; OpenPreflight(); },
-            () => { BenchmarkHistoryStore.Shared.Dismiss(insight); RefreshBenchUpdateCard(); });
-    }
-
+    /// <summary>Home's update cards: the benchmark's prompt (its comparison is on My PC) and the stress test's.</summary>
     private void RefreshUpdateCard()
     {
-        RefreshBenchUpdateCard();
+        var bi = engine.IsRunning || bench.IsRunning ? null : BenchmarkHistoryStore.Shared.UpdateInsight(DeviceInfo.Model, DeviceInfo.OsVersion, DeviceInfo.OsBuild);
+        if (bi?.Signature != shownBenchInsight?.Signature)
+        {
+            shownBenchInsight = bi;
+            benchUpdateCard.Content = bi is BenchmarkUpdateImpact.Prompt p ? new BenchmarkUpdateCard(p,
+                () => { runBenchmark = true; OpenPreflight(); },
+                () => { BenchmarkHistoryStore.Shared.Dismiss(p); RefreshUpdateCard(); }) : null;
+            benchUpdateCard.Visibility = benchUpdateCard.Content == null ? Visibility.Collapsed : Visibility.Visible;
+        }
         var insight = engine.IsRunning ? null : RunHistoryStore.Shared.Insight(DeviceInfo.Model, DeviceInfo.OsVersion, DeviceInfo.OsBuild);
         if (insight?.DismissKey == shownInsight?.DismissKey && (insight == null) == (shownInsight == null)) return;
         shownInsight = insight;
@@ -442,15 +407,16 @@ public partial class MainWindow : Window
                 OpenPreflight();
             },
             () => { RunHistoryStore.Shared.Dismiss(insight); RefreshUpdateCard(); });
+        updateCard.Visibility = updateCard.Content == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // ── challenges ──
 
-    /// <summary>A challenge link (or one handed over by a second start): the challenge card on the home screen, the window in front.</summary>
+    /// <summary>A challenge link (or one handed over by a second start): the challenge card on Home, the window in front.</summary>
     public void ReceiveChallenge(int runId, bool toFront)
     {
         ChallengeStore.Shared.Receive(runId, "link");
-        if (!engine.IsRunning && !bench.IsRunning) ShowTab(0);
+        if (!engine.IsRunning && !bench.IsRunning) { Sheets.CloseAll(); ShowTab(0); }
         if (toFront) BringToFront();
     }
 
@@ -467,7 +433,7 @@ public partial class MainWindow : Window
         SetForegroundWindow(hwnd);
     }
 
-    /// <summary>The home screen is back (or the PC online again): looks up a waiting challenge's run if it isn't known yet, and asks who took
+    /// <summary>Home is back (or the PC online again): looks up a waiting challenge's run if it isn't known yet, and asks who took
     /// this PC's challenges (ChallengeStore keeps that to once every 10 minutes) — never while a test runs.</summary>
     private void RefreshChallenges()
     {
@@ -480,7 +446,7 @@ public partial class MainWindow : Window
     {
         var store = ChallengeStore.Shared;
         challengeCard.Content = store.Pending is { } p ? new ChallengeCard(p,
-            onTake: () => { runBenchmark = true; BuildRunControls(); OpenPreflight(); },
+            onTake: () => { runBenchmark = true; OpenPreflight(); },
             onNotNow: store.Dismiss) : null;
         var unseen = store.Unseen;
         answerCard.Content = unseen.Count > 0 ? new ChallengeAnswerCard(unseen[0], unseen.Count, () => store.MarkSeen(unseen[0])) : null;
@@ -489,87 +455,15 @@ public partial class MainWindow : Window
         answerCard.Visibility = answerCard.Content == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    // ── run controls ──
-
-    private string controlsKey = "";
-
-    /// <summary>Benchmark or stress test, its options, and the button — or, while a test runs, hold to abort.</summary>
-    private void BuildRunControls()
-    {
-        string key = $"{engine.IsRunning}|{runBenchmark}|{duration}|{threading}|{engine.State.Phase}";
-        if (key == controlsKey) return;
-        controlsKey = key;
-        bool showInfo = !engine.IsRunning && runBenchmark;
-        if (showInfo != (benchInfo.Content != null)) benchInfo.Content = showInfo ? new BenchmarkInfoPanel() : null;
-        var col = Ui.VStack(10, Ui.Engraved(engine.IsRunning ? "RUNNING" : "RUN", size: 8));
-        if (!engine.IsRunning)
-        {
-            var kinds = Ui.HStack(10);
-            foreach (bool b in new[] { true, false })
-            {
-                bool isB = b;
-                kinds.Children.Add(Ui.Button(b ? "BENCHMARK" : "STRESS TEST", () => { runBenchmark = isB; BuildRunControls(); },
-                    runBenchmark == b ? Forge.PhasePreFlight : Forge.Interact, runBenchmark == b ? Forge.Bg : Forge.Ink1).Grow());
-            }
-            col.Children.Add(kinds);
-            if (runBenchmark)
-            {
-                col.Children.Add(Ui.Text("WHOLE PC · SCORE · FIVE SECTIONS, THE SAME TESTS AS THE PHONES", 8, Forge.Ink2, wrap: true));
-            }
-            else
-            {
-                col.Children.Add(Ui.Engraved("TARGET DURATION", size: 8));
-                var durs = Ui.HStack(10);
-                foreach (var d in new[] { TestDuration.Minutes5, TestDuration.Minutes15, TestDuration.Minutes30 })
-                {
-                    var dd = d;
-                    durs.Children.Add(Ui.Button(d.DisplayName().ToUpperInvariant(), () => { duration = dd; BuildRunControls(); },
-                        duration == d ? Forge.PhaseMeasured : Forge.Interact, duration == d ? Forge.Bg : Forge.Ink1).Grow());
-                }
-                col.Children.Add(durs);
-                col.Children.Add(Ui.Engraved("THREADING MODE", size: 8));
-                var threads = Ui.HStack(10);
-                foreach (var t in new[] { StressThreadingType.Multi, StressThreadingType.Single })
-                {
-                    var tt = t;
-                    bool on = threading == t;
-                    // the phones tag Multi as the recommended mode (a blank line keeps the two buttons level)
-                    var label = Ui.VStack(3,
-                        Ui.Text(t == StressThreadingType.Multi ? "RECOMMENDED" : " ", 7, (on ? Forge.Bg : Forge.PhaseMeasured).WithAlpha(0.7), Forge.W.Black, align: TextAlignment.Center),
-                        Ui.Text(t == StressThreadingType.Single ? "1 THREAD" : "MULTI THREAD", 10, on ? Forge.Bg : Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center));
-                    threads.Children.Add(Ui.Button(label, () => { threading = tt; BuildRunControls(); },
-                        on ? Forge.PhaseCalibration : Forge.Interact, 8, 12, 7).Grow());
-                }
-                col.Children.Add(threads);
-            }
-            var go = Ui.HStack(8, Ui.Text("⚡", 13, Forge.Bg, Forge.W.Black), Ui.Text(runBenchmark ? "RUN BENCHMARK" : "INITIATE STRESS", 13, Forge.Bg, Forge.W.Black));
-            go.Stretch = false;
-            go.HorizontalAlignment = HorizontalAlignment.Center;
-            var start = Ui.Button(go, OpenPreflight, Forge.PhaseMeasured, 12, 12, 14);
-            start.Background = new LinearGradientBrush(Forge.PhaseMeasured, Ramp.At(0.25), 0);
-            start.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Forge.PhaseMeasured, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.35 };
-            col.Children.Add(start);
-        }
-        else
-        {
-            var info = Ui.VStack(2, Ui.Engraved(engine.State.Phase.Label(), Forge.PhaseColor(engine.State.Phase), 9),
-                Ui.Text("HOLD ◉ TO ABORT", 8, Forge.Ink2));
-            var row = Ui.HStack(12, info, Ui.Spacer(), new HoldToAbort(engine.Abort));
-            row.Stretch = false;
-            foreach (FrameworkElement c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
-            col.Children.Add(row);
-        }
-        runControls.Content = col;
-    }
-
-    // ── pre-flight, run end, verdict ──
+    // ── Before we start, run end, the stress result ──
 
     private void OpenPreflight()
     {
         if (engine.IsRunning || bench.IsRunning || showPreflight) return;
+        Sheets.CloseAll();
         showPreflight = true;
-        Refresh();
-        var p = new PreflightOverlay(
+        string cost = runBenchmark ? BenchmarkInfoCard.PlanText() : $"{duration.Seconds() / 60} min, after a cool-down of up to 30 s";
+        var p = new PreflightOverlay(runBenchmark, cost,
             onProceed: () =>
             {
                 CloseOverlay();
@@ -583,9 +477,9 @@ public partial class MainWindow : Window
 
     private void ShowOverlay(UIElement e)
     {
-        overlays.Children.Clear();
+        CloseOverlay();
         overlays.Children.Add(e);
-        Overlays.FadeIn(e);
+        Overlays.FadeIn(e, 0.99);
     }
 
     private void CloseOverlay()
@@ -651,7 +545,7 @@ public partial class MainWindow : Window
         Refresh();
     }
 
-    /// <summary>No connection at the end of a verified run: LATER keeps the result for the leaderboard, RETRY submits it once online.</summary>
+    /// <summary>No connection at the end of a verified run: Later keeps the result for the rankings, Retry submits it once online.</summary>
     private void ShowConnection() => ShowOverlay(new ConnectionOverlay(
         onRetry: () => ShowVerdict(autoSubmit: NetworkMonitor.Shared.IsConnected),
         onDismiss: () => ShowVerdict()));
@@ -665,6 +559,7 @@ public partial class MainWindow : Window
         // the run as the share card and the presentation show it — built when asked, so the link follows a submit
         ShowcaseRun? Showcase() => run == null || stamps.Count == 0 ? null : ShowcaseRun.ForStress(sc, stamps, run, stressServerId);
         bool slowedCool = SpeedMath.SlowedWhileCool(sc.DeliveredCapacity, sc.ThrottleOnsetSec, stamps.Select(x => (x.ElapsedMs, x.ThermalState)).ToList());
+        int minutes = run != null ? StressCurve.Minutes(run.TestDurationType) : (int)(engine.Duration.Seconds() / 60);
         v = new VerdictOverlay(sc, NetworkMonitor.Shared.IsConnected,
             onSubmit: async () =>
             {
@@ -680,7 +575,7 @@ public partial class MainWindow : Window
                         stressServerId = serverId;
                         RunHistoryStore.Shared.SetServerId(p.Id, serverId);
                     }
-                    v.SetSubmitted("SUBMITTED TO LEADERBOARD");
+                    v.SetSubmitted("In the rankings");
                 }
                 catch (Exception e)
                 {
@@ -688,12 +583,15 @@ public partial class MainWindow : Window
                     v.SetError(e.Message);
                 }
             },
-            // a verdict is only shown for a run that finished: closing it is when the app may ask for a Store rating
+            // a result is only shown for a run that finished: closing it is when the app may ask for a Store rating
             onDismiss: () => { CloseOverlay(); retainedScorecard = null; Refresh(); ReviewPrompt.OnResultClosed(sc.IsVerified, complete: true); },
             onShare: () => { if (Showcase() is { } r) ShareSheet.Run(r); },
             onPresent: () => { if (Showcase() is { } r) PresentWindow.Open(r); },
             onExport: () => ExportStress(sc, stamps, run),
-            onFindSpeed: slowedCool ? SpeedCheckView.Open : null);
+            onFindSpeed: slowedCool ? SpeedCheckView.Open : null,
+            stamps: stamps, minutes: minutes,
+            threading: (run?.TestThreadingType ?? 1) == 0 ? "1 thread" : "all cores",
+            onCompare: () => Nav.ToRankings(true));
         ShowOverlay(v);
         if (autoSubmit && sc.IsVerified) v.Submit();
     }
@@ -723,20 +621,24 @@ public partial class MainWindow : Window
             stage = null;
             if (bench.IsRunning)
             {
+                Sheets.CloseAll();
                 stage = new BenchmarkStage(bench);
                 stageLayer.Children.Add(stage);
             }
-            else if (bench.Current == BenchmarkEngine.Phase.Done && bench.Result is { } r)
+            else if (bench.Current == BenchmarkEngine.Phase.Done && bench.Result is { } r && bench.Record is { } rec)
             {
                 // closing a finished run's result is when the app may ask for a Store rating (ReviewPolicy has the limits)
-                var view = new BenchmarkResultView(r, bench.Record,
-                    () => { bench.DismissResult(); ReviewPrompt.OnResultClosed(r.IsVerified, r.IsComplete); });
+                void Close() { bench.DismissResult(); ReviewPrompt.OnResultClosed(r.IsVerified, r.IsComplete); }
+                var view = new BenchmarkResultView(r, rec, Close,
+                    onRetest: () => { Close(); runBenchmark = true; OpenPreflight(); },
+                    onRankings: () => { Close(); ShowTab(1); });
                 stageLayer.Children.Add(view);
-                Overlays.FadeIn(view);
+                Overlays.FadeIn(view, 0.99);
+                home?.Refresh();
             }
             else if (bench.Current == BenchmarkEngine.Phase.Done && bench.Error is { } e)
             {
-                stageLayer.Children.Add(Overlays.Message("BENCHMARK STOPPED", e, bench.DismissResult));
+                stageLayer.Children.Add(Overlays.Message("Benchmark stopped", e, bench.DismissResult));
             }
             else if (bench.Current == BenchmarkEngine.Phase.Idle && bench.Cancelled)
             {
@@ -745,6 +647,7 @@ public partial class MainWindow : Window
                 stageLayer.Children.Add(o);
                 Overlays.FadeIn(o);
             }
+            if (!bench.IsRunning) { home?.Refresh(); myPc?.Refresh(); }
         }
         stage?.Refresh();
     }

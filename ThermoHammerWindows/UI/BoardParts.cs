@@ -79,10 +79,7 @@ public static class BoardNotice
         }
         esc = (_, k) => { if (k.Key == Key.Escape) { Close(); k.Handled = true; } };
         if (window != null) window.PreviewKeyDown += esc;
-        var card = Overlays.Card(Ui.VStack(12,
-            Ui.Text(title, 12, Ramp.At(0.85), Forge.W.Black),
-            Ui.Text(text, 10, Forge.Ink1, wrap: true),
-            Ui.Button("OK", Close, Forge.Interact, Forge.Ink0, 11)), 380);
+        var card = Overlays.Card(Ui.VStack(14, D.Title(title, 20), D.Body(text), D.Primary("OK", Close, height: 48)), 400);
         scrim = Overlays.Scrim(card);
         host.Children.Add(scrim);
         Overlays.FadeIn(card);

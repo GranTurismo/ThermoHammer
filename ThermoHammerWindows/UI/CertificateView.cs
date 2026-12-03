@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -5,93 +6,175 @@ using ThermoHammer.Engine;
 
 namespace ThermoHammer.UI;
 
-/// <summary>
-/// VERIFIED HEALTH CERTIFICATE — for selling a used PC. The certificate is a page on the website built from the run the server
-/// verified (SITE/cert/{id}/); the PC being sold shows it as a QR code, so the buyer scans it from the machine itself. A run that
-/// isn't on the leaderboard yet has to be submitted first.
-/// </summary>
+// ─────────────────────────────────────────────────────────────────────────────
+// PC CHECK (BuyCheck.dc.html) — the health certificate for selling or buying a
+// used PC: what it's sold as, a verdict against the verified runs of its model
+// (the result's rules: typical, below typical, or not enough runs yet), the
+// checks the run measured, and the proof — the run's page on the website as a QR
+// code the buyer scans from the machine itself. A run that isn't on the board
+// yet is submitted first. It says "below typical", never "fake".
+// ─────────────────────────────────────────────────────────────────────────────
+
 public sealed class CertificateView : Grid
 {
     private readonly ContentControl body = new();
-    private readonly BenchmarkResult result;
     private readonly BenchmarkRecord record;
-    private readonly Func<HealthCard.Median?> health;
-    private readonly Func<Task<bool>> submit;
+    private readonly ModelStats? stats;
+    private readonly Dictionary<string, int>? parts;
+    private readonly Func<Task<bool>>? submit;
+    private readonly bool statsCountRun;
     private readonly Action close;
     private bool submitting;
     private string? error;
 
-    /// <summary>[health]: the run's PC Health, when it's known; [submit]: the result's own submit (true when the run reached the board).</summary>
-    public static void Open(BenchmarkResult result, BenchmarkRecord record, Func<HealthCard.Median?> health, Func<Task<bool>> submit)
+    /// <summary>
+    /// Opens the PC check for [record], a verified complete run of this PC. [stats]: its model's statistics (null offline); [parts]: the
+    /// run's test scores when it was just measured (the storage check); [submit]: the result screen's own submit (null: submit here).
+    /// [statsCountRun]: the statistics already include this run.
+    /// </summary>
+    public static void Open(BenchmarkRecord record, ModelStats? stats, Dictionary<string, int>? parts, Func<Task<bool>>? submit, bool statsCountRun)
     {
         Action close = () => { };
-        close = Sheets.Show(new CertificateView(result, record, health, submit, () => close()));
+        close = Sheets.ShowScreen(new CertificateView(record, stats, parts, submit, statsCountRun, () => close()));
     }
 
-    private CertificateView(BenchmarkResult result, BenchmarkRecord record, Func<HealthCard.Median?> health, Func<Task<bool>> submit, Action close)
+    /// <summary>Home's "PC check": this PC's newest verified, complete run — or, without one, how to get one.</summary>
+    public static void OpenLatest(Action onRunBenchmark)
     {
-        this.result = result; this.record = record; this.health = health; this.submit = submit; this.close = close;
-        Children.Add(Overlays.Card(body, 440));
+        var mine = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model);
+        var rec = mine.Rows.Select(r => r.Record).FirstOrDefault(r => r.ValidityFlags == 0 && r.Complete);
+        if (rec == null)
+        {
+            D.Message($"{ShareLinks.Device} check", $"The check is built from a verified benchmark run of this {ShareLinks.Device}: run the benchmark " +
+                "first, plugged in, with nothing else open. It takes a few minutes.", "Run benchmark", onRunBenchmark, "Not now");
+            return;
+        }
+        Open(rec, ModelStatsCache.Current, null, null, RunWords.Counted(rec));
+        _ = ModelStatsCache.Get();
+    }
+
+    private CertificateView(BenchmarkRecord record, ModelStats? stats, Dictionary<string, int>? parts, Func<Task<bool>>? submit, bool statsCountRun,
+        Action close)
+    {
+        this.record = record; this.stats = stats; this.parts = parts; this.submit = submit; this.statsCountRun = statsCountRun; this.close = close;
+        Children.Add(Ui.Scroll(body));
         Build();
     }
 
-    private void Build() => body.Content = record.ServerId is { } id ? Certificate(id) : NotOnBoard();
-
-    private static FrameworkElement Head() => Ui.Engraved("VERIFIED HEALTH CERTIFICATE", Forge.PhaseMeasured, 11).Align(HorizontalAlignment.Center);
-
-    /// <summary>The run has no page yet: why, and the submit.</summary>
-    private FrameworkElement NotOnBoard()
+    private void Build()
     {
-        var col = Ui.VStack(14, Head(),
-            Ui.Text($"The certificate is a page on {ShareLinks.Display(ShareLinks.Home)}, so the run has to be on the leaderboard first.", 11,
-                Forge.Ink0, Forge.W.Bold, wrap: true, align: TextAlignment.Center));
+        string model = PcHealth.Name(stats);
+        var v = RunWords.VerdictFor(record, stats, statsCountRun);
+        var col = Ui.VStack(18, D.Header(close, $"{ShareLinks.Device} check"));
+        col.Children.Add(Ui.VStack(6, D.Eyebrow("Sold as"), D.H1(model, 28),
+            D.Mono(string.Join(" · ", new[] { DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, record.OsVersion ?? DeviceInfo.OsVersion),
+                $"{DeviceInfo.TotalRamGb:0} GB RAM" }), 13, D.Ink1),
+            D.Caption($"Checked {record.Timestamp.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}", 13, D.Ink2)));
+        // the verdict, by the result's rules
+        string line = ResultVerdict.CheckLine(v.State, model) ?? $"Connect to the internet to compare with other {model}s";
+        var accent = v.State == VerdictState.Below ? D.Amber : v.State is VerdictState.Fastest or VerdictState.Normal ? D.Teal : D.Hair2;
+        var verdict = Ui.VStack(6, D.Title(line, 19, v.State == VerdictState.Below ? D.Amber : D.Ink0));
+        if (v.State != VerdictState.None)
+            verdict.Children.Add(D.Caption(v.Others == 0 ? $"It's the first {model} on the board." :
+                $"Compared with {v.Others:N0} verified run{(v.Others == 1 ? "" : "s")} of this model.", 13));
+        if (RunWords.Range(record.Score, v, stats) is { } range) verdict.Children.Add(range.Pad(0, 8, 0, 0));
+        col.Children.Add(D.Card(verdict, 20, accent));
+        col.Children.Add(Checks(model));
+        col.Children.Add(Proof());
+        col.Children.Add(D.Caption("A below-typical result can also mean wear or heat, so this report says \"below typical\", never \"fake\".", 12, D.Ink2));
+        var actions = Ui.HStack(12, D.Secondary("Done", close).Grow());
+        if (record.ServerId is { } id)
+        {
+            string url = ShareLinks.Cert(id);
+            actions.Children.Add(D.Primary("Share report", () => ShareSheet.Link(ShareLinks.CertText(model, url), url)).Grow());
+        }
+        col.Children.Add(actions);
+        body.Content = D.Column(col, 640, padTop: 20);
+    }
+
+    /// <summary>What the run measured: the total and each section against the model's median, and storage when the run was just measured.</summary>
+    private FrameworkElement Checks(string model)
+    {
+        var rows = new List<UIElement>();
+        var s = record.Sections();
+        int? median = stats?.Total?.Median is int m && m > 0 ? m : null;
+        rows.Add(Row("Overall score", $"{record.Score:N0} points", median is { } md ? $"{Math.Round(record.Score * 100.0 / md):0}% of a typical {model}" : null, true));
+        foreach (var key in SectionScores.Keys)
+        {
+            if (s[key] <= 0) continue;
+            int? diff = ResultVerdict.SectionDiff(s[key], ModelStatsCache.SectionMedian(stats, key));
+            bool ok = diff is not < -15;
+            rows.Add(Row(D.SectionName(key), diff is { } d ? $"{ResultVerdict.DiffText(d)} vs typical" : $"{s[key]:N0} points",
+                diff is < -15 ? "below typical" : null, ok, D.Section(key)));
+        }
+        if (parts != null && parts.TryGetValue("mem.storage", out int st) && stats?.Parts?.TryGetValue("mem.storage", out int sm) == true && sm > 0)
+        {
+            int d = (int)Math.Round((st / (double)sm - 1) * 100);
+            rows.Add(Row("Storage speed", $"{ResultVerdict.DiffText(d)} vs typical", d < -15 ? "drives slow down as they fill" : null, d >= -15));
+        }
+        var col = Ui.VStack(14, D.Eyebrow("What was checked"), D.Rows(rows));
+        return D.Card(col);
+    }
+
+    private static FrameworkElement Row(string name, string value, string? note, bool ok, Color? dot = null)
+    {
+        var mark = Ui.Box(Ui.Text(ok ? "✓" : "!", 13, ok ? D.Teal : D.Amber, Forge.W.Bold).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
+            (ok ? D.Teal : D.Amber).WithAlpha(0.14), 999).Size(26, 26);
+        var words = Ui.VStack(2, D.Row(8, dot is { } c ? D.Dot(c) : null, D.Title(name)));
+        if (note != null) words.Children.Add(D.Caption(note, 12, ok ? D.Ink2 : D.Amber));
+        return D.Row(12, mark, words.Grow(), D.Mono(value, 14, ok ? D.Ink0 : D.Amber, Forge.W.Bold, TextAlignment.Right));
+    }
+
+    /// <summary>The proof: the run's page on the website as a QR code and a link — or, not on the board yet, the submit.</summary>
+    private FrameworkElement Proof()
+    {
+        if (record.ServerId is { } id)
+        {
+            string url = ShareLinks.Cert(id);
+            var words = Ui.VStack(6, D.Title($"Verified run #{id}"), D.Mono(ShareLinks.Display(url), 13, D.Teal, Forge.W.Bold),
+                D.Caption("The buyer scans it to see the server's copy. The report can't be edited.", 13));
+            var row = Ui.HStack(20);
+            if (QrCode(url) is { } qr) row.Children.Add(qr);
+            row.Children.Add(words.Grow());
+            row.Stretch = false;
+            words.VerticalAlignment = VerticalAlignment.Center;
+            var col = Ui.VStack(10, row);
+            if (row.Children.Count == 1)
+                col.Children.Add(D.Caption("The QR code couldn't be drawn here — the link opens the same page.", 12, D.Amber));
+            return D.Card(col);
+        }
+        var c = Ui.VStack(12, D.Title("Proof needs the run on the rankings"),
+            D.Caption($"The report is a page on {ShareLinks.Display(ShareLinks.Home)} built from the run the server verified, so the run has to be in the rankings first.", 13));
         if (record.Submitted)
-            col.Children.Add(Ui.Text("This run went to the leaderboard before the app kept its page, so it has no certificate. Your next verified run will.",
-                9, Forge.Ink1, wrap: true, align: TextAlignment.Center));
+            c.Children.Add(D.Caption("This run went to the rankings before the app kept its page, so it has no report. Your next verified run will.", 13, D.Ink2));
         else if (!NetworkMonitor.Shared.IsConnected)
-            col.Children.Add(Ui.VStack(4, Ui.Text("NO INTERNET CONNECTION", 10, Ramp.At(0.5), Forge.W.Bold, align: TextAlignment.Center),
-                Ui.Text("Turn on Wi-Fi or Ethernet to submit this result.", 9, Forge.Ink1, wrap: true, align: TextAlignment.Center)));
+            c.Children.Add(D.Caption("Turn on Wi-Fi or Ethernet to add this run to the rankings.", 13, D.Amber));
         else
         {
-            if (error != null) col.Children.Add(Ui.Text(error, 9, Ramp.At(0.85), wrap: true, align: TextAlignment.Center));
-            col.Children.Add(Ui.Button(submitting ? "SUBMITTING…" : "SUBMIT TO LEADERBOARD", () => _ = Submit(), Forge.PhaseMeasured, Forge.Bg, 11,
-                Forge.W.Black, 10, 12, enabled: !submitting));
+            if (error != null) c.Children.Add(D.Caption(error, 13, D.EmberText));
+            c.Children.Add(D.Small(submitting ? "Adding…" : "Add to rankings", () => _ = Submit(), D.Teal, enabled: !submitting).Align(HorizontalAlignment.Left));
         }
-        col.Children.Add(Ui.Button("CLOSE", close, Colors.Transparent, Forge.Ink1, 10, padV: 8));
-        return col;
+        return D.Card(c);
     }
 
     private async Task Submit()
     {
         submitting = true; error = null; Build();
-        bool ok = await submit();
+        bool ok;
+        if (submit != null) ok = await submit();
+        else
+        {
+            try
+            {
+                var r = await BenchmarkUpload.Submit(record);
+                BenchmarkHistoryStore.Shared.MarkSubmitted(record.Id, r.Id);
+                ok = true;
+            }
+            catch (Exception e) { error = e.Message; ok = false; }
+        }
         submitting = false;
-        if (!ok) error = "The run didn't reach the leaderboard — see the message under the result, then try again.";
+        if (!ok) error ??= "The run didn't reach the rankings — check the message on the result, then try again.";
         Build();
-    }
-
-    private FrameworkElement Certificate(int id)
-    {
-        string url = ShareLinks.Cert(id);
-        string device = PcHealth.Name();
-        var col = Ui.VStack(10, Head(),
-            Ui.Text(device, 20, Forge.Ink0, Forge.W.Bold, display: true, wrap: true, align: TextAlignment.Center),
-            Ui.Text($"{DeviceInfo.OsLabel(DeviceInfo.OsPlatform, record.OsVersion ?? DeviceInfo.OsVersion)} · " +
-                    record.Timestamp.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture), 10, Forge.Ink1, align: TextAlignment.Center),
-            Ui.VStack(1, Ui.Text(result.Total.N0(), 30, Forge.Ink0, Forge.W.Black, align: TextAlignment.Center),
-                Ui.Text("TOTAL POINTS", 8, Forge.Ink2, Forge.W.Bold, align: TextAlignment.Center)));
-        if (health() is { } h)
-            col.Children.Add(Ui.Text($"{h.Percent}% of the median {h.Model} ({h.Runs} runs)", 10, Forge.PhaseMeasured, Forge.W.Bold, wrap: true,
-                align: TextAlignment.Center));
-        if (QrCode(url) is { } qr) col.Children.Add(qr.Pad(0, 6, 0, 0));
-        else col.Children.Add(Ui.Text("The QR code couldn't be drawn here — the link below opens the same page.", 9, Ramp.At(0.5), wrap: true, align: TextAlignment.Center));
-        col.Children.Add(Ui.Text(ShareLinks.Display(url), 11, Forge.PhaseMeasured, Forge.W.Bold, wrap: true, align: TextAlignment.Center));
-        col.Children.Add(Ui.Text($"Buyer: scan this code from the {ShareLinks.Device} being sold. The page shows this exact run as the server verified it.",
-            9, Forge.Ink1, wrap: true, align: TextAlignment.Center));
-        col.Children.Add(Ui.HStack(10,
-            Ui.Button("SHARE LINK", () => ShareSheet.Link(ShareLinks.CertText(device, url), url), Forge.PhaseMeasured, Forge.Bg, 10, Forge.W.Black, 10, 11).Grow(),
-            Ui.Button("DONE", close, Forge.Interact, Forge.Ink0, 10, Forge.W.Black, 10, 11).Grow()));
-        return col;
     }
 
     private static FrameworkElement? QrCode(string url)
@@ -99,7 +182,7 @@ public sealed class CertificateView : Grid
         try
         {
             if (BenchCore.QrEncode(url) is not { } code) return null;
-            return new QrCodeView(code.side, code.modules) { Width = 264, Height = 264 }.Align(HorizontalAlignment.Center, VerticalAlignment.Top);
+            return new QrCodeView(code.side, code.modules) { Width = 168, Height = 168 }.Align(HorizontalAlignment.Left, VerticalAlignment.Top);
         }
         catch (Exception) { return null; }   // benchcore.dll missing or too old
     }

@@ -24,7 +24,7 @@ public sealed class PresentWindow : Window
     public static void Open(ShowcaseRun run)
     {
         try { new PresentWindow(run).Show(); }
-        catch (Exception e) { Sheets.Message("COULDN'T PRESENT THE RUN", e.Message); }
+        catch (Exception e) { Sheets.Message("Couldn't present the run", e.Message); }
     }
 
     private PresentWindow(ShowcaseRun run)

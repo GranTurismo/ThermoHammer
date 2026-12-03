@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -6,34 +7,33 @@ using System.Windows.Media;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BENCHMARK OVERLAYS — what the benchmark says around its stage: the labelled
-// hold-to-abort button (Android's StageHoldAbort) and the "TEST CANCELLED" card
-// (Android's ManualCancelledOverlay).
+// BENCHMARK OVERLAYS — the testing strip's Stop (hold it, so a stray click can't
+// end a run: Android's StageHoldAbort) and "Test stopped" (Android's
+// ManualCancelledOverlay).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// The stage's abort control: the stop ring with its label, in a pill the whole of which can be held. The ring (<see cref="HoldToAbort"/>)
-/// still does the holding — a press anywhere on the pill is passed on to it — and the label reads HOLDING… while it fills.
+/// Stop, 44 px high: the ring and the word in a pill the whole of which can be held. The ring (<see cref="HoldToAbort"/>) does the holding —
+/// a press anywhere on the pill is passed on to it — and the label reads "Keep holding…" while it fills.
 /// </summary>
 public sealed class HoldToAbortButton : Border
 {
     private readonly HoldToAbort ring;
-    private readonly EngravedText label = new() { Label = "HOLD TO ABORT", Color = Ramp.At(0.85), Size = 11, Weight = Forge.W.Black };
+    private readonly TextBlock label = Ui.Text("Hold to stop", 14, D.Ink0, Forge.W.Bold, display: true);
 
     public HoldToAbortButton(Action onAbort)
     {
-        ring = new HoldToAbort(onAbort) { ToolTip = null };
-        var row = Ui.HStack(10, ring, label);
-        row.Stretch = false;
-        foreach (FrameworkElement e in row.Children) e.VerticalAlignment = VerticalAlignment.Center;
+        ring = new HoldToAbort(onAbort, 32) { ToolTip = null };
+        var row = D.Row(8, ring, label);
         Child = row;
-        Width = 190;
-        Padding = new Thickness(8, 4, 8, 4);
-        CornerRadius = new CornerRadius(14);
-        Background = Forge.Raised.WithAlpha(0.8).Brush();
-        BorderBrush = Ramp.At(0.85).WithAlpha(0.35).Brush();
+        Height = 44;
+        Padding = new Thickness(6, 0, 14, 0);
+        CornerRadius = new CornerRadius(22);
+        Background = D.Raised.WithAlpha(0.9).Brush();
+        BorderBrush = D.Ember.WithAlpha(0.45).Brush();
         BorderThickness = new Thickness(1);
         Cursor = Cursors.Hand;
+        AutomationProperties.SetName(this, "Stop: press and hold");
         // the ring takes the capture when it is pressed; a press on the rest of the pill starts the same hold
         PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -41,8 +41,8 @@ public sealed class HoldToAbortButton : Border
             e.Handled = true;
             ring.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, e.Timestamp, MouseButton.Left) { RoutedEvent = MouseLeftButtonDownEvent, Source = ring });
         };
-        ring.GotMouseCapture += (_, _) => label.Label = "HOLDING…";
-        ring.LostMouseCapture += (_, _) => label.Label = "HOLD TO ABORT";
+        ring.GotMouseCapture += (_, _) => label.Text = "Keep holding…";
+        ring.LostMouseCapture += (_, _) => label.Text = "Hold to stop";
     }
 }
 
@@ -51,27 +51,13 @@ public sealed class ManualCancelled : Grid
 {
     public ManualCancelled(Action onDismiss)
     {
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var amber = Ramp.At(0.5);
-        var card = Overlays.Card(Ui.VStack(12,
-            new Badge(amber).Align(HorizontalAlignment.Center),
-            Ui.Engraved("TEST CANCELLED", Forge.Ink0, 12).Align(HorizontalAlignment.Center),
-            Ui.Text("The run was stopped manually. Results are discarded — they would not be valid.", 10, Forge.Ink1, wrap: true, align: TextAlignment.Center),
-            Ui.Button("DISMISS", onDismiss, Forge.Interact, Forge.Ink1, 10, radius: 10, padV: 10)), 320);
+        Background = Color.FromArgb(200, 0, 0, 0).Brush();
+        var card = Overlays.Card(Ui.VStack(14,
+            D.Title("Test stopped", 20),
+            D.Body("The run was stopped by hand, so nothing was scored — a part-measured run wouldn't be fair to compare."),
+            D.Primary("OK", onDismiss, height: 48)), 400);
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(card);
-    }
-
-    /// <summary>A ring with a stop square in it.</summary>
-    private sealed class Badge(Color color) : FrameworkElement
-    {
-        protected override Size MeasureOverride(Size s) => new(56, 56);
-        protected override void OnRender(DrawingContext dc)
-        {
-            var c = new Point(28, 28);
-            dc.DrawEllipse(color.WithAlpha(0.12).Brush(), color.Pen(2), c, 27, 27);
-            dc.DrawRoundedRectangle(color.Brush(), null, new Rect(c.X - 7, c.Y - 7, 14, 14), 3, 3);
-        }
     }
 }

@@ -37,15 +37,30 @@ public static class Sheets
         return Close;
     }
 
-    /// <summary>A short message with an OK.</summary>
-    public static void Message(string title, string text)
+    /// <summary>
+    /// Shows [screen] over the whole window, on the app's background (a pushed screen: the PC check, an earlier run); returns what
+    /// closes it. Esc closes it like a sheet.
+    /// </summary>
+    public static Action ShowScreen(FrameworkElement screen, Action? closed = null)
     {
-        Action close = () => { };
-        close = Show(Overlays.Card(Ui.VStack(12,
-            Ui.Text(title, 12, Ramp.At(0.85), Forge.W.Black),
-            Ui.Text(text, 10, Forge.Ink1, wrap: true),
-            Ui.Button("OK", () => close(), Forge.Interact, Forge.Ink0, 11)), 380), true);
+        if (host == null) return () => { };
+        var layer = new Grid { Background = D.Bg.Brush() };
+        layer.Children.Add(screen);
+        void Close() => Remove(layer);
+        open.Add((layer, screen, closed));
+        host.Children.Add(layer);
+        Overlays.FadeIn(screen, 0.99);
+        return Close;
     }
+
+    /// <summary>Closes every sheet and screen (a run is starting).</summary>
+    public static void CloseAll()
+    {
+        while (open.Count > 0) Remove(open[^1].scrim);
+    }
+
+    /// <summary>A short message with an OK.</summary>
+    public static void Message(string title, string text) => D.Message(title, text);
 
     /// <summary>Esc: closes the top sheet; false when none is open.</summary>
     public static bool CloseTop()

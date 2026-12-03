@@ -9,9 +9,13 @@ using ThermoHammer.Engine.Gpu;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BENCHMARK STAGE — the whole window while the benchmark runs: which test, its
-// live rate, a view of the work (the CPU's threads, the MEM block map), and one
-// progress bar across the sections that run.
+// BENCHMARK STAGE — the whole window while the benchmark runs. The tests' live
+// visuals are as they were (the 3D scenes, the real WebView, the QR frame, the
+// CPU lanes, the block map); the chrome around them is the redesign's testing
+// strip — the section, "{i} of 5", the five-part progress in the sections'
+// colours, how warm the PC is, Stop — and, between tests, the Running layout.
+// The old header and progress rows stay in the layout, invisible, so the stage
+// keeps exactly the room it had: the browser tests render at the same size.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public static class BenchColor
@@ -55,6 +59,21 @@ public sealed class BenchmarkStage : Grid
     private readonly FrameworkElement cpuView, memView;
     private string centerKey = "";
 
+    // the redesign's chrome, over the old (invisible) rows
+    private readonly TextBlock stripSection = Ui.Text("", 15, D.Ink0, Forge.W.Bold, display: true);
+    private readonly TextBlock stripTest = Ui.Text("", 14, D.Ink1, Forge.W.Medium, display: true);
+    private readonly TextBlock stripStep = Ui.Text("", 13, D.Ink1, Forge.W.Medium);
+    private readonly TextBlock stripHeat = Ui.Text("", 13, D.Ink1, Forge.W.Medium);
+    private readonly System.Windows.Shapes.Ellipse stripDot = D.Dot(D.Cpu), heatDot = D.Dot(D.Teal);
+    private readonly SegmentProgress stripProgress = new() { Height = 6 };
+    private readonly TickerText liveRate = new(26, D.Ink0, Forge.W.Bold);
+    private readonly TextBlock liveUnit = Ui.Text("", 12, D.Ink2, Forge.W.Medium);
+    private readonly TextBlock liveDetail = Ui.Text("", 13, D.Ink1, Forge.W.Medium, display: true);
+    private readonly TextBlock liveBackground = Ui.Text($"Keep ThermoHammer in front — a covered window runs slower, so this run is now unverified.",
+        13, D.Amber, Forge.W.Bold, display: true, wrap: true);
+    private readonly double[] heldFractions = new double[5];
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+
     public BenchmarkStage(BenchmarkEngine engine)
     {
         this.engine = engine;
@@ -73,6 +92,8 @@ public sealed class BenchmarkStage : Grid
         unit.VerticalAlignment = VerticalAlignment.Bottom;
         unit.Margin = new Thickness(0, 0, 0, 6);
         var header = Ui.HStack(12, Ui.VStack(4, section, title, detail).Grow(), rateRow).Pad(28, 18, 28, 0);
+        header.Opacity = 0;
+        header.IsHitTestVisible = false;
         Children.Add(header);
         center.HorizontalAlignment = HorizontalAlignment.Center;
         center.VerticalAlignment = VerticalAlignment.Center;
@@ -80,11 +101,55 @@ public sealed class BenchmarkStage : Grid
         center.Margin = new Thickness(28, 12, 28, 12);
         SetRow(center, 1);
         Children.Add(center);
-        var bottom = Ui.VStack(10, background, Ui.HStack(14, bar.Grow(), new HoldToAbortButton(engine.Stop).Align(HorizontalAlignment.Right, VerticalAlignment.Bottom)))
+        // (the old abort pill was 190 × 56: the same room is kept for it, so the stage's height doesn't change)
+        var bottom = Ui.VStack(10, background, Ui.HStack(14, bar.Grow(), new Border { Width = 190, Height = 56 }.Align(HorizontalAlignment.Right, VerticalAlignment.Bottom)))
             .Pad(28, 0, 28, 18);
+        bottom.Opacity = 0;
+        bottom.IsHitTestVisible = false;
         SetRow(bottom, 2);
         Children.Add(bottom);
+        // the testing strip, over the top of the stage on the background at 80 %
+        var strip = new Border
+        {
+            Background = D.Bg.WithAlpha(0.8).Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(24, 8, 24, 8), VerticalAlignment = VerticalAlignment.Top,
+            Child = Ui.VStack(8,
+                D.Row(14, D.Row(10, stripDot, stripSection, stripTest).Grow(), stripStep, D.Row(6, heatDot, stripHeat), new HoldToAbortButton(engine.Stop)),
+                stripProgress),
+        };
+        var layer = new OverlayLayer();
+        layer.Children.Add(strip);
+        SetRowSpan(layer, 3);
+        Panel.SetZIndex(layer, 2);
+        Children.Add(layer);
+        // the live number and what the test is doing, where the old progress row was
+        liveRate.VerticalAlignment = VerticalAlignment.Bottom;
+        liveUnit.VerticalAlignment = VerticalAlignment.Bottom;
+        liveUnit.Margin = new Thickness(0, 0, 0, 5);
+        var live = Ui.VStack(6, liveBackground, Ui.HStack(16, liveDetail.Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Grow(), D.Row(6, liveRate, liveUnit)))
+            .Pad(28, 0, 28, 18);
+        live.VerticalAlignment = VerticalAlignment.Bottom;
+        layer.Children.Add(live);
         Refresh();
+    }
+
+    /// <summary>
+    /// The strip and the live number lie over the stage without taking room in its rows (it asks for no size), so the stage — and the
+    /// browser tests' render size — stays exactly what it was.
+    /// </summary>
+    private sealed class OverlayLayer : Panel
+    {
+        protected override Size MeasureOverride(Size available)
+        {
+            foreach (UIElement c in InternalChildren) c.Measure(available);
+            return new Size(0, 0);
+        }
+
+        protected override Size ArrangeOverride(Size final)
+        {
+            foreach (UIElement c in InternalChildren) c.Arrange(new Rect(final));
+            return final;
+        }
     }
 
     private Color Accent => engine.CpuTest != null ? BenchColor.Cpu : engine.MemTest != null ? BenchColor.Mem
@@ -140,6 +205,7 @@ public sealed class BenchmarkStage : Grid
         if (live is { } l) rate.Show(l.v, l.u, l.f); else rate.Clear();
         unit.Text = live?.u ?? "";
         background.Visibility = engine.InBackground ? Visibility.Visible : Visibility.Collapsed;
+        RefreshChrome(live, accent);
 
         string key = engine.CpuTest != null ? $"cpu{engine.CpuTest}" : engine.MemTest != null ? $"mem{engine.MemTest}" : engine.GpuTest != null ? $"gpu{engine.GpuTest}"
             : engine.UxTest != null ? $"ux{engine.UxTest}" : engine.AiTest != null ? "ai" : "prep";
@@ -189,7 +255,7 @@ public sealed class BenchmarkStage : Grid
         }
         else
         {
-            center.Content = Preparing();
+            center.Content = Running();
         }
         webStage.Show(engine.WebPage, keep: engine.UxTest is UxTest.Web or UxTest.Scroll or UxTest.Gallery);
         bar.InvalidateVisual();
@@ -205,15 +271,105 @@ public sealed class BenchmarkStage : Grid
         _ => Ui.Text(t.Title(), 11, Forge.Ink1, align: TextAlignment.Center),
     };
 
-    private FrameworkElement Preparing() => engine.Current == BenchmarkEngine.Phase.Running
-        // between two sections (the next one is loading its engine): not the cool-down screen, and its seconds are long past
-        ? Ui.VStack(14, new Spinner(Accent).Align(HorizontalAlignment.Center),
-            Ui.Text("LOADING THE NEXT TEST", 11, Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center))
-        : Ui.VStack(14,
-            new Spinner(Forge.PhaseCooldown).Align(HorizontalAlignment.Center),
-            Ui.Text($"❄ GETTING READY · {engine.PreparingElapsed}s", 11, Forge.PhaseCooldown, Forge.W.Bold, align: TextAlignment.Center),
-            Ui.Text(engine.PreparingBusy ? "Waiting for the PC to finish background work" : "Letting the PC cool to a fair start",
-                9, Forge.Ink2, align: TextAlignment.Center));
+    // ── the redesign's chrome ──
+
+    private static readonly string[] SectionKeys = ["cpu", "mem", "gpu", "ux", "ai"];
+
+    /// <summary>The section running now (0 CPU … 4 AI), or -1 between tests.</summary>
+    private int SectionIndex => engine.CpuTest != null ? 0 : engine.MemTest != null ? 1 : engine.GpuTest != null ? 2 : engine.UxTest != null ? 3
+        : engine.AiTest != null ? 4 : -1;
+
+    private int lastSection = -1;
+
+    /// <summary>How far each of the five sections is, 0…1 — never going back between two tests.</summary>
+    private double[] Fractions()
+    {
+        var f = new double[5];
+        var plan = engine.GpuPlan;
+        static double Of(double done, double total) => total > 0 ? Math.Clamp(done / total, 0, 1) : 0;
+        if (engine.CpuTest is { } c)
+            f[0] = Of(CpuTests.All.Where(t => t.Number() < c.Number()).Sum(t => t.Seconds()) + (engine.CpuProgress?.Fraction ?? 0) * c.Seconds(), CpuTests.All.Sum(t => t.Seconds()));
+        else if (engine.MemTest is { } m)
+            f[1] = Of(MemTests.All.Where(t => t.Number() < m.Number()).Sum(t => t.Seconds()) + (engine.MemProgress?.Fraction ?? 0) * m.Seconds(), MemTests.All.Sum(t => t.Seconds()));
+        else if (engine.GpuTest is { } g)
+            f[2] = Of(plan.Where(t => t.Number() < g.Number()).Sum(t => t.Seconds()) + engine.GpuProgress * g.Seconds(), plan.Sum(t => t.Seconds()));
+        else if (engine.UxTest is { } u)
+            f[3] = Of(UxTests.All.Where(t => t.Number() < u.Number()).Sum(t => t.Seconds()) + engine.UxProgress * u.Seconds(), UxTests.All.Sum(t => t.Seconds()));
+        else if (engine.AiTest is { } a)
+            f[4] = Of(AiTests.All.Where(t => t.Number() < a.Number()).Sum(t => t.Seconds()) + engine.AiProgress * a.Seconds(), AiTests.All.Sum(t => t.Seconds()));
+        int now = SectionIndex;
+        for (int i = 0; i < now; i++) f[i] = 1;
+        for (int i = 0; i < 5; i++) heldFractions[i] = f[i] = Math.Max(f[i], heldFractions[i]);
+        return f;
+    }
+
+    private void RefreshChrome((double v, string u, Func<double, string> f)? live, Color accent)
+    {
+        int idx = SectionIndex;
+        if (idx >= 0) lastSection = idx;
+        var fr = Fractions();
+        stripProgress.Update(Enumerable.Range(0, 5).Select(i => (D.Section(SectionKeys[i]), fr[i])).ToList());
+        bool preparing = engine.Current != BenchmarkEngine.Phase.Running;
+        stripDot.Fill = (preparing ? D.Ice : D.Section(SectionKeys[Math.Max(0, idx >= 0 ? idx : lastSection)])).Brush();
+        stripSection.Text = preparing ? "Getting ready" : idx >= 0 ? D.SectionName(SectionKeys[idx]) : "Next test";
+        stripTest.Text = idx >= 0 ? "· " + RunWords.Nice(TestTitle()) : "";
+        stripStep.Text = preparing ? "" : $"{Math.Max(0, idx >= 0 ? idx : lastSection) + 1} of 5";
+        var tel = Telemetry.Shared.Current;
+        stripHeat.Text = tel.ZoneTempC is { } z ? $"{z:0} °C" : D.ThermalWord(tel.Thermal);
+        heatDot.Fill = (tel.ZoneTempC is { } zc ? Ramp.At(Math.Clamp((zc - 40) / 60, 0, 1)) : D.ThermalColor(tel.Thermal)).Brush();
+        if (live is { } l) liveRate.Show(l.v, l.u, l.f); else liveRate.Clear();
+        liveUnit.Text = live?.u.ToLowerInvariant() ?? "";
+        liveDetail.Text = detail.Text;
+        liveDetail.Foreground = accent.Brush();
+        liveBackground.Visibility = engine.InBackground ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private string TestTitle() => engine.CpuTest is { } c ? c.Title() : engine.MemTest is { } m ? m.Title() : engine.GpuTest is { } g ? g.Title()
+        : engine.UxTest is { } u ? u.Title() : engine.AiTest is { } a ? a.Title() : "";
+
+    /// <summary>
+    /// Between tests and while getting ready (Running.dc.html): what's happening, the five-part progress, the time and how warm the PC is,
+    /// and each section's state. A section that fails stops the run on Windows, so there is no "every finished section is saved" line here.
+    /// </summary>
+    private FrameworkElement Running()
+    {
+        bool preparing = engine.Current != BenchmarkEngine.Phase.Running;
+        var fr = Fractions();
+        int next = Array.FindIndex(fr, x => x < 1);
+        bool scoring = !preparing && next < 0;
+        string eyebrow = preparing ? "Getting ready" : scoring ? "Scoring" : $"Next · {D.SectionName(SectionKeys[next])}";
+        string hero = preparing ? (engine.PreparingBusy ? "Waiting for background work to finish" : $"Letting the {ShareLinks.Device} cool to a fair start")
+            : scoring ? "Adding up the score" : "Loading the next test";
+        string sub = preparing ? $"{engine.PreparingElapsed} s · this keeps the run fair" : "This pause isn't timed.";
+        var progress = new SegmentProgress { Height = 8 };
+        progress.Update(Enumerable.Range(0, 5).Select(i => (D.Section(SectionKeys[i]), fr[i])).ToList());
+        int total = BenchmarkInfoCard.PlanSeconds() - 60, done = (int)Enumerable.Range(0, 5).Sum(i => fr[i] * SectionSeconds(i));
+        int left = Math.Max(0, total - done), el = (int)clock.Elapsed.TotalSeconds;
+        var tel = Telemetry.Shared.Current;
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        tiles.Children.Add(D.Tile("Time", $"{el / 60}:{el % 60:00}", $"about {Math.Max(1, (int)Math.Round(left / 60.0))} min left").Pad(0, 0, 6, 0));
+        tiles.Children.Add(D.Tile(ShareLinks.Device, tel.ZoneTempC is { } z ? $"{z:0} °C" : D.ThermalWord(tel.Thermal),
+            tel.ZoneTempC != null ? "hottest thermal zone" : "Windows' thermal state", D.ThermalColor(tel.Thermal)).Pad(6, 0, 0, 0));
+        var rows = new List<UIElement>();
+        for (int i = 0; i < 5; i++)
+        {
+            string status = fr[i] >= 1 ? "Done" : fr[i] > 0 ? "Testing" : i == (preparing ? 0 : next) ? "Next" : "Waiting";
+            if (i == next && fr[i] > 0) status = "Testing";
+            rows.Add(D.Row(10, D.Dot(D.Section(SectionKeys[i])), D.Title(D.SectionName(SectionKeys[i]), 15).Grow(),
+                D.Mono((fr[i] >= 1 ? "✓ " : "") + status, 13, fr[i] >= 1 ? D.Teal : D.Ink2, Forge.W.Medium)));
+        }
+        var col = Ui.VStack(18,
+            D.Row(12, new Spinner(preparing ? D.Ice : Accent, 22), D.Eyebrow(eyebrow)),
+            D.H1(hero, 28), D.Caption(sub, 14), progress, tiles, D.Card(D.Rows(rows, 12), 18));
+        col.Width = 560;
+        return col;
+    }
+
+    private int SectionSeconds(int i) => i switch
+    {
+        0 => CpuTests.All.Sum(t => t.Seconds()), 1 => MemTests.All.Sum(t => t.Seconds()), 2 => engine.GpuPlan.Sum(t => t.Seconds()),
+        3 => UxTests.All.Sum(t => t.Seconds()), _ => AiTests.All.Sum(t => t.Seconds()),
+    };
 }
 
 /// <summary>The test's measurements as chips: done, running, waiting.</summary>

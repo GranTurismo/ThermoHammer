@@ -15,8 +15,10 @@ public static class PcHealth
 
     public enum Verdict { Faster, OnPar, Slower, MuchSlower, Unknown }
 
-    /// <summary>severity: 0 note, 1 worth fixing, 2 the main reason.</summary>
-    public sealed record Finding(string Text, int Severity);
+    /// <summary>severity: 0 note, 1 worth fixing, 2 the main reason. [Kind]: what it is about — "flags" (the run's conditions), "heat",
+    /// "busy", "storage", "web", "video", "export" (a part below the model), "fine" (nothing short), "os" (another Windows version), "own"
+    /// (this PC's best run) — so a screen can offer the fix that goes with it.</summary>
+    public sealed record Finding(string Text, int Severity, string Kind = "");
 
     public sealed record Report(Verdict Verdict, string Headline, int? Percent, int Runs, int Total, int? Median, int? P25, int? P75,
         int? Best, List<Finding> Findings);
@@ -46,6 +48,8 @@ public static class PcHealth
     }
 
     private enum Cause { Heat, Busy, Storage, Web, Video, Export }
+
+    private static string KindOf(Cause c) => c.ToString().ToLowerInvariant();
 
     private static string Text(Cause c, int pct) => c switch
     {
@@ -96,7 +100,7 @@ public static class PcHealth
         int total = result.Total;
         var reasons = FlagReasons(result.ValidityFlags);
         if (reasons.Count > 0)
-            findings.Add(new($"Not a verified run: {string.Join(", ", reasons)} — it doesn't reach the leaderboard, and it may explain a lower score.", 1));
+            findings.Add(new($"Not a verified run: {string.Join(", ", reasons)} — it doesn't reach the leaderboard, and it may explain a lower score.", 1, "flags"));
         var verdict = Verdict.Unknown;
         int? percent = null;
         string headline;
@@ -117,9 +121,9 @@ public static class PcHealth
                 .Select(kv => (cause: CauseOf(kv.Key), r: (double)kv.Value / medians[kv.Key])).ToList();
             var worst = shortParts.GroupBy(x => x.cause).Select(g => (g.Key, r: g.Min(x => x.r))).OrderBy(x => x.r).Take(3).ToList();
             for (int i = 0; i < worst.Count; i++)
-                findings.Add(new(Text(worst[i].Key, (int)Math.Round((1 - worst[i].r) * 100)), i == 0 ? 2 : 1));
+                findings.Add(new(Text(worst[i].Key, (int)Math.Round((1 - worst[i].r) * 100)), i == 0 ? 2 : 1, KindOf(worst[i].Key)));
             if (verdict is Verdict.OnPar or Verdict.Faster && !findings.Any(f => f.Severity >= 1))
-                findings.Add(new("Every section is where other units are: nothing is holding it back.", 0));
+                findings.Add(new("Every section is where other units are: nothing is holding it back.", 0, "fine"));
             var byOs = stats.ByOsVersion ?? [];
             int @base = byOs.FirstOrDefault(o => o.OsVersion == osVersion && o.Runs >= 2)?.MedianTotal ?? spread.Median;
             var change = byOs.Where(o => o.OsVersion != osVersion && o.Runs >= 2 && @base > 0)
@@ -127,7 +131,7 @@ public static class PcHealth
                 .OrderByDescending(x => Math.Abs(x.d)).FirstOrDefault();
             if (change.o != null)
                 findings.Add(new($"On Windows {change.o.OsVersion} this model scores {(int)Math.Round(Math.Abs(change.d) * 100)}% " +
-                    $"{(change.d > 0 ? "higher" : "lower")} ({change.o.Runs} runs) than on Windows {osVersion}.", 0));
+                    $"{(change.d > 0 ? "higher" : "lower")} ({change.o.Runs} runs) than on Windows {osVersion}.", 0, "os"));
         }
         else
         {
@@ -142,9 +146,9 @@ public static class PcHealth
             {
                 string update = best.OsVersion is { } o && o != osVersion ? $" — before the update to Windows {osVersion}" : "";
                 findings.Add(new($"{(int)Math.Round((1 - (double)total / best.Score) * 100)}% below this PC's best run ({date}, {best.Score:N0}){update}.",
-                    percent == null ? 2 : 1));
+                    percent == null ? 2 : 1, "own"));
             }
-            else if (total >= best.Score) findings.Add(new("This PC's best run so far.", 0));
+            else if (total >= best.Score) findings.Add(new("This PC's best run so far.", 0, "own"));
         }
         return new Report(verdict, headline, percent, stats?.Runs ?? 0, total, stats?.Total?.Median, stats?.Total?.P25, stats?.Total?.P75,
             stats?.Total?.Best, findings);

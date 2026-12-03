@@ -11,9 +11,10 @@ namespace ThermoHammer.UI;
 // WELCOME — what ThermoHammer is and why its numbers can be trusted, on six
 // pages (the phones' WelcomeScreen / WelcomeView, worded for a PC): the
 // instrument, its five sections, the same work on every platform, scoring that
-// can't be gamed, PC Health and the heat test. The pictures are drawn live and
-// play their entrance as their page comes in. Shown on first launch; the "?" in
-// the header opens it again. Arrow keys, the wheel or NEXT turn the pages.
+// can't be gamed, how it compares and the heat test. The pictures are drawn live
+// and play their entrance as their page comes in. Shown on first launch; Help &
+// about (the rail, Home › More) opens it again. Arrow keys, the wheel or Next turn
+// the pages.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public sealed class WelcomeView : Grid
@@ -32,9 +33,9 @@ public sealed class WelcomeView : Grid
             "Windows, Android, iPhone and Mac run the very same C++, the same 3D scenes and the same AI models. A score means the same thing on every device.",
             Forge.PhaseCooldown),
         new("03 · CAN'T BE GAMED", "Scored where no one can tune for it",
-            "Makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, nothing else running, no power saving — reach the leaderboard.",
+            "Makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, nothing else running, no power saving — reach the rankings.",
             Forge.PhaseCalibration),
-        new("04 · PC HEALTH", "Is your PC as fast as it should be?",
+        new("04 · HOW IT COMPARES", "Is your PC as fast as it should be?",
             "Every run is compared with other units of your model and with your own past runs. If it's slower, you find out why: heat, background apps, a full drive or an update.",
             Ramp.At(0.5)),
         new("05 · THE HEAT TEST", "See when it starts to throttle",
@@ -45,9 +46,9 @@ public sealed class WelcomeView : Grid
     private readonly Action onDone;
     private int page;
     private readonly WelcomeArt art = new();
-    private readonly TextBlock kicker = Ui.Text("", 10, Forge.PhaseMeasured, Forge.W.Bold);
-    private readonly TextBlock title = Ui.Text("", 28, Forge.Ink0, display: true, wrap: true);
-    private readonly TextBlock body = Ui.Text("", 13, Forge.Ink1, wrap: true);
+    private readonly TextBlock kicker = D.Mono("", 11, D.Teal, Forge.W.Medium);
+    private readonly TextBlock title = D.H1("", 30);
+    private readonly TextBlock body = D.Body("", 15, D.Ink1);
     private readonly Flex dots = Ui.HStack(6);
     private readonly Button next;
     private readonly Button skip;
@@ -59,13 +60,14 @@ public sealed class WelcomeView : Grid
         this.onDone = onDone;
         Background = Forge.Bg.Brush();
         Focusable = true;
-        body.LineHeight = 20;
+        body.LineHeight = 22;
         var glowLayer = new Border { Background = glow, IsHitTestVisible = false };
         Children.Add(glowLayer);
-        skip = Ui.Button("SKIP", onDone, Colors.Transparent, Forge.Ink1, 10, padV: 8);
-        next = Ui.Button("NEXT  →", Next, Forge.PhaseMeasured, Forge.Bg, 12, Forge.W.Black, 14, 14);
+        skip = D.Link("Skip", onDone, D.Ink1);
+        next = Ui.Button(Ui.Text("Next  →", 16, D.Bg, Forge.W.Bold, display: true), Next, D.Teal, 16, 22, 0);
         next.MinWidth = 140;
-        var top = Ui.HStack(0, Ui.Text("⌖ THERMOHAMMER", 10, Forge.Ink1, Forge.W.Bold).Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(), skip);
+        next.Height = 52;
+        var top = Ui.HStack(0, Ui.Text("ThermoHammer", 16, D.Ink0, Forge.W.Bold, display: true).Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(), skip);
         var text = Ui.VStack(10, kicker, title, body).Pad(0, 0, 0, 12);
         var bottom = Ui.HStack(0, dots.Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(), next);
         column = Ui.VStack(14, top, art.Grow(), text, bottom).Pad(24, 10, 24, 18);
@@ -121,7 +123,7 @@ public sealed class WelcomeView : Grid
         art.Start(page);
         glow.GradientStops = new GradientStopCollection { new(p.Accent.WithAlpha(0.16), 0), new(Colors.Transparent, 1) };
         skip.Visibility = last ? Visibility.Hidden : Visibility.Visible;
-        next.Content = Ui.Text(last ? "GET STARTED" : "NEXT  →", 12, Forge.Bg, Forge.W.Black).Align(HorizontalAlignment.Center);
+        next.Content = Ui.Text(last ? "Get started" : "Next  →", 16, D.Bg, Forge.W.Bold, display: true).Align(HorizontalAlignment.Center);
         next.Background = new LinearGradientBrush(p.Accent, p.Accent.WithAlpha(0.75), 0);
         next.MinWidth = last ? 180 : 140;
         dots.Children.Clear();

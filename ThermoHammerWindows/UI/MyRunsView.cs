@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,87 +7,78 @@ using ThermoHammer.Engine;
 
 namespace ThermoHammer.UI;
 
-/// <summary>
-/// MY RUNS — every benchmark run kept on this PC, newest first (Android's MyRunsOverlay): the score over time, each run's five
-/// sections, and a submit for a verified run that hasn't been sent. It reads and writes the history itself, so the home card and the
-/// leaderboard open it the same way; Esc, ✕ or a click beside the card closes it.
-/// </summary>
-public sealed class MyRunsView : Grid, IDisposable
+// ─────────────────────────────────────────────────────────────────────────────
+// MY PC (Timeline.dc.html) — this PC over time: its benchmark totals, one point
+// per run (hollow amber where power saving was on), a marker where Windows
+// changed, what the update changed (diverging bars), every run kept on this PC
+// (MY RUNS: open its result, add it to the rankings, open its page), and the PC
+// check. The history the app keeps — nothing here is uploaded.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// <summary>Where the screens go when one asks for another tab or an earlier run (set by the main window).</summary>
+public static class Nav
 {
-    private const double CardWidth = 700;
-    private readonly ContentControl body = new();
-    private readonly Action close;
-    private readonly Action? changed;
+    public static Action ToHome { get; set; } = () => { };
+    public static Action ToMyPc { get; set; } = () => { };
+    public static Action<bool> ToRankings { get; set; } = _ => { };   // true: the stress test board
+    public static Action<BenchmarkRecord> OpenRun { get; set; } = _ => { };
+    public static Action RunBenchmark { get; set; } = () => { };
+}
+
+/// <summary>The My PC tab. It reads and writes the history itself; [Refresh] when a run was added or sent elsewhere.</summary>
+public sealed class MyRunsView : ContentControl, IDisposable
+{
     private Guid? open;                         // the run whose sections are showing
     private Guid? submittingId;
     private (Guid id, string text)? note;       // what a run's submit answered
 
-    /// <summary>Opens MY RUNS over everything; [changed]: a run was submitted from it (the caller shows it).</summary>
-    public static void Open(Action? changed = null)
+    public MyRunsView()
     {
-        Action close = () => { };
-        close = Sheets.Show(new MyRunsView(() => close(), changed), dismissOnScrim: true);
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        Loaded += (_, _) => { NetworkMonitor.Shared.Changed += Refresh; Refresh(); };
+        Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= Refresh;
+        Refresh();
     }
 
-    private MyRunsView(Action close, Action? changed)
-    {
-        this.close = close;
-        this.changed = changed;
-        Children.Add(Overlays.Card(body, CardWidth));
-        NetworkMonitor.Shared.Changed += Render;
-        Render();
-    }
+    /// <summary>The leaderboard's "my runs" and other places that used to open MY RUNS go to the My PC tab.</summary>
+    public static void Open(Action? changed = null) => Nav.ToMyPc();
 
-    public void Dispose() => NetworkMonitor.Shared.Changed -= Render;
+    public void Dispose() => NetworkMonitor.Shared.Changed -= Refresh;
 
     private static string DateTimeText(DateTime t) => t.ToString("d MMM yyyy · HH:mm", CultureInfo.InvariantCulture);
-    private static string DateText(DateTime t) => t.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
     private static string? Os(string? version) => version is { Length: > 0 } v ? DeviceInfo.OsLabel(DeviceInfo.OsPlatform, v) : null;
 
-    private void Render()
+    public void Refresh()
     {
+        double offset = (Content as ScrollViewer)?.VerticalOffset ?? 0;
         var h = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model);
-        var x = Ui.Button(Ui.Text("✕", 12, Forge.Ink0, Forge.W.Bold), close, Colors.White.WithAlpha(0.08), 16, 10, 6)
-            .Align(HorizontalAlignment.Right, VerticalAlignment.Top);
-        var head = Ui.HStack(10, Ui.VStack(2, Ui.Text("MY RUNS", 16, Forge.Ink0, Forge.W.Black),
-            Ui.Text($"Every benchmark on this {ShareLinks.Device}", 10, Forge.Ink0.WithAlpha(0.4))).Grow(), x);
-        head.Stretch = false;
-        var col = Ui.VStack(8, head, Ui.Line(Colors.White.WithAlpha(0.1)).Pad(0, 8, 0, 8));
+        var col = Ui.VStack(18);
+        var first = h.Chronological.FirstOrDefault()?.Record;
+        col.Children.Add(Ui.VStack(8, D.H1($"My {ShareLinks.Device}"),
+            D.Mono(h.Rows.Count == 0 ? PcHealth.Name(ModelStatsCache.Current)
+                : $"{PcHealth.Name(ModelStatsCache.Current)} · {h.Rows.Count} run{(h.Rows.Count == 1 ? "" : "s")} since {first!.Timestamp.ToString("MMMM", CultureInfo.InvariantCulture)}", 13)));
         if (h.Rows.Count == 0)
         {
-            col.Children.Add(Ui.Text("No benchmark runs yet", 13, Forge.Ink0, Forge.W.Bold, align: TextAlignment.Center).Pad(0, 30, 0, 0));
-            col.Children.Add(Ui.Text($"Run the benchmark and every result is kept here, so you can see how your {ShareLinks.Device} does over time.",
-                10, Forge.Ink1, wrap: true, align: TextAlignment.Center));
-            foreach (var line in MyRuns.Footnotes(h).SkipLast(1))
-                col.Children.Add(Ui.Text(line, 9, Forge.Ink2, wrap: true, align: TextAlignment.Center).Pad(0, 6, 0, 0));
-            col.Children.Add(new FrameworkElement { Height = 30 });
+            col.Children.Add(D.Card(Ui.VStack(12, D.Title("No benchmark runs yet", 18),
+                D.Body($"Run the benchmark and every result is kept here, so you can see how your {ShareLinks.Device} does over time — and what a Windows update changed."),
+                D.Small("Run benchmark", Nav.RunBenchmark, D.Teal, filled: true).Align(HorizontalAlignment.Left))));
+            foreach (var line in MyRuns.Footnotes(h).SkipLast(1)) col.Children.Add(D.Caption(line, 12, D.Ink2));
         }
         else
         {
+            col.Children.Add(Chart(h));
+            if (BenchmarkUpdateImpact.For(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model, DeviceInfo.OsVersion, DeviceInfo.OsBuild) is BenchmarkUpdateImpact.Comparison c)
+                col.Children.Add(BenchmarkUpdateCard.Impact(c));
+            col.Children.Add(HomeView.MoreRow("✓", D.Ice, $"{ShareLinks.Device} check", "A report for selling or buying this PC, from its newest verified run",
+                () => CertificateView.OpenLatest(Nav.RunBenchmark)).Also(b => { b.Background = D.Surface.Brush(); }));
             col.Children.Add(Summary(h));
-            if (h.Rows.Count >= 2) col.Children.Add(Chart(h));
-            col.Children.Add(Ui.Text("CLICK A RUN FOR ITS SECTIONS", 8, Forge.Ink0.WithAlpha(0.3)).Pad(4, 4, 0, 0));
+            col.Children.Add(D.Eyebrow("Every run on this " + ShareLinks.Device).Pad(4, 6, 0, 0));
             foreach (var row in h.Rows) col.Children.Add(RunRow(row));
-            var notes = Ui.VStack(6);
-            foreach (var line in MyRuns.Footnotes(h)) notes.Children.Add(Ui.Text(line, 9, Forge.Ink2, wrap: true));
-            col.Children.Add(notes.Pad(4, 8, 4, 0));
+            foreach (var line in MyRuns.Footnotes(h)) col.Children.Add(D.Caption(line, 12, D.Ink2));
         }
-        body.Content = col;
-    }
-
-    // ── BEST · LATEST · RUNS ──
-
-    private static FrameworkElement Summary(MyRuns.History h)
-    {
-        static FrameworkElement Cell(string label, string value, string sub, Color color) => Ui.VStack(2,
-            Ui.Text(label, 8, Forge.Ink0.WithAlpha(0.4), Forge.W.Black), Ui.Text(value, 17, color, Forge.W.Black),
-            Ui.Text(sub, 8, Forge.Ink0.WithAlpha(0.4))).Grow();
-        var row = Ui.HStack(8,
-            h.Best is { } b ? Cell("BEST", b.Score.N0(), DateText(b.Timestamp), Forge.PhaseMeasured) : null,
-            h.Latest is { } l ? Cell("LATEST", l.Score.N0(), DateText(l.Timestamp), Forge.Ink0) : null,
-            Cell("RUNS", h.Rows.Count.ToString(CultureInfo.InvariantCulture), $"{h.Verified} verified", Forge.Ink0));
-        row.Stretch = false;
-        return Ui.Box(row, Colors.White.WithAlpha(0.03), 16, 14);
+        var page = D.Page(col, 760);
+        Content = page;
+        if (offset > 0) page.Loaded += (_, _) => page.ScrollToVerticalOffset(offset);
     }
 
     // ── the score over time ──
@@ -96,55 +86,27 @@ public sealed class MyRunsView : Grid, IDisposable
     private static FrameworkElement Chart(MyRuns.History h)
     {
         var runs = h.Chronological;
-        int hi = runs.Max(r => r.Record.Score), lo = runs.Min(r => r.Record.Score);
-        var title = Ui.HStack(8, Ui.Text("SCORE OVER TIME", 8, Forge.Ink0.WithAlpha(0.4), Forge.W.Black).Grow(),
-            Ui.Text($"{lo.N0()} – {hi.N0()}", 8, Forge.Ink0.WithAlpha(0.4)));
-        var dates = Ui.HStack(8, Ui.Text(DateText(runs[0].Record.Timestamp), 8, Forge.Ink0.WithAlpha(0.4)).Grow(),
-            Ui.Text(DateText(runs[^1].Record.Timestamp), 8, Forge.Ink0.WithAlpha(0.4)));
-        return Ui.Box(Ui.VStack(6, title, new ScoreChart(runs) { Height = 110 }, dates,
-            Ui.Text("● verified   ○ unverified   ◎ best", 8, Forge.Ink0.WithAlpha(0.3))), Colors.White.WithAlpha(0.03), 16, 14);
+        var points = runs.Select(r => new TotalsChart.Point_(r.Record.Score, (r.Record.ValidityFlags & BenchFlag.EnvCapped) != 0, r.Record.OsVersion, r.Record.Timestamp)).ToList();
+        var legend = D.Row(16,
+            D.Row(6, D.Dot(D.Teal), D.Caption("Normal settings", 12, D.Ink1)),
+            points.Any(p => p.PowerSaving) ? D.Row(6, new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Stroke = D.Amber.Brush(), StrokeThickness = 2 }, D.Caption("Power saving on", 12, D.Ink1)) : null,
+            Enumerable.Range(1, Math.Max(0, points.Count - 1)).Any(i => points[i].Os != null && points[i - 1].Os != null && points[i].Os != points[i - 1].Os)
+                ? D.Row(6, D.Mono("┆", 13, D.Amber), D.Caption("Windows changed", 12, D.Ink1)) : null);
+        return D.Card(Ui.VStack(12, D.Eyebrow("Score over time"), new TotalsChart(points), legend));
     }
 
-    /// <summary>Total score per run, oldest to newest, evenly spaced: filled dots are verified runs, hollow ones unverified, the ring the best.</summary>
-    private sealed class ScoreChart(IReadOnlyList<MyRuns.Row> runs) : FrameworkElement
+    // ── best · latest · runs ──
+
+    private static FrameworkElement Summary(MyRuns.History h)
     {
-        protected override void OnRender(DrawingContext dc)
-        {
-            double w = ActualWidth, ht = ActualHeight, pad = 8;
-            if (runs.Count < 2 || w <= 2 * pad) return;
-            int hi = runs.Max(r => r.Record.Score), lo = runs.Min(r => r.Record.Score);
-            double span = hi - lo;
-            // a flat history sits mid-height; otherwise the lowest run near the bottom, the highest near the top
-            double Y(int score) => span <= 0 ? ht / 2 : pad + (ht - 2 * pad) * (1 - (score - lo) / span);
-            double X(int i) => pad + (w - 2 * pad) * i / (runs.Count - 1);
-            var grid = Colors.White.WithAlpha(0.05).Pen(1);
-            for (int g = 0; g <= 2; g++)
-            {
-                double gy = pad + (ht - 2 * pad) * g / 2;
-                dc.DrawLine(grid, new Point(0, gy), new Point(w, gy));
-            }
-            var path = new StreamGeometry();
-            using (var ctx = path.Open())
-            {
-                ctx.BeginFigure(new Point(X(0), Y(runs[0].Record.Score)), false, false);
-                for (int i = 1; i < runs.Count; i++) ctx.LineTo(new Point(X(i), Y(runs[i].Record.Score)), true, true);
-            }
-            path.Freeze();
-            var line = new Pen(Forge.PhaseMeasured.WithAlpha(0.6).Brush(), 2)
-                { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            line.Freeze();
-            dc.DrawGeometry(null, line, path);
-            const double dot = 3.5;
-            var ring = Forge.PhaseMeasured.Pen(1.5);
-            var hollow = Forge.Ink2.Pen(1.5);
-            for (int i = 0; i < runs.Count; i++)
-            {
-                var c = new Point(X(i), Y(runs[i].Record.Score));
-                if (runs[i].IsBest) dc.DrawEllipse(null, ring, c, dot * 2, dot * 2);
-                if (runs[i].Record.ValidityFlags == 0) dc.DrawEllipse(Forge.PhaseMeasured.Brush(), null, c, dot, dot);
-                else dc.DrawEllipse(Forge.Raised.Brush(), hollow, c, dot, dot);
-            }
-        }
+        static FrameworkElement Cell(string label, string value, string sub, Color color) => Ui.VStack(4,
+            D.Eyebrow(label), D.Mono(value, 22, color, Forge.W.Bold), D.Caption(sub, 12, D.Ink2)).Grow();
+        var row = Ui.HStack(12,
+            h.Best is { } b ? Cell("Best", b.Score.N0(), b.Timestamp.ToString("d MMM yyyy", CultureInfo.InvariantCulture), D.Teal) : null,
+            h.Latest is { } l ? Cell("Latest", l.Score.N0(), l.Timestamp.ToString("d MMM yyyy", CultureInfo.InvariantCulture), D.Ink0) : null,
+            Cell("Runs", h.Rows.Count.ToString(CultureInfo.InvariantCulture), $"{h.Verified} verified", D.Ink0));
+        row.Stretch = false;
+        return D.Card(row);
     }
 
     // ── one run ──
@@ -153,90 +115,62 @@ public sealed class MyRunsView : Grid, IDisposable
     {
         var r = row.Record;
         bool isOpen = open == r.Id;
-        var score = Ui.HStack(0, Ui.Text(r.Score.N0(), 15, Forge.Ink0, Forge.W.Black),
-            row.IsBest ? Ui.Text("  BEST", 8, Forge.PhaseMeasured, Forge.W.Black).Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(0, 0, 0, 2) : null);
-        score.Stretch = false;
-        var meta = Ui.Text(string.Join(" · ", new[] { DateTimeText(r.Timestamp), Os(r.OsVersion) }.Where(s => s != null)), 8, Forge.Ink0.WithAlpha(0.4));
-        var top = Ui.HStack(8, Ui.VStack(2, score, meta).Grow(),
-            row.ChangePct is { } pct ? Ui.Text(MyRuns.ChangeText(pct), 10, pct >= 0.05 ? Forge.PhaseMeasured : pct <= -0.05 ? Ramp.At(0.85) : Forge.Ink2, Forge.W.Bold) : null,
-            Chip(row.Status));
-        top.Stretch = false;
-        foreach (FrameworkElement c in top.Children) c.VerticalAlignment = VerticalAlignment.Center;
+        var score = D.Row(8, D.Mono(r.Score.N0(), 18, D.Ink0, Forge.W.Bold), row.IsBest ? D.Chip("Best", D.Teal).Also(c => c.Margin = new Thickness(0)) : null);
+        var meta = D.Caption(string.Join(" · ", new[] { DateTimeText(r.Timestamp), Os(r.OsVersion) }.Where(s => s != null)), 12, D.Ink2);
+        var top = D.Row(10, Ui.VStack(4, score, meta).Grow(),
+            row.ChangePct is { } pct ? D.Mono(MyRuns.ChangeText(pct), 13, pct >= 0.05 ? D.Teal : pct <= -0.05 ? D.Amber : D.Ink2, Forge.W.Bold) : null,
+            Status(row.Status), Ui.Text(isOpen ? "⌃" : "⌄", 16, D.Ink2));
         var col = Ui.VStack(0, top);
         if (isOpen)
         {
-            col.Children.Add(Sections(r.Sections()).Pad(0, 10, 0, 0));
-            col.Children.Add(Ui.Text(string.Join(" · ", new[] { Os(r.OsVersion), r.OsBuild, r.GpuName }.Where(s => !string.IsNullOrEmpty(s))),
-                8, Forge.Ink0.WithAlpha(0.4), wrap: true).Pad(0, 8, 0, 0));
+            col.Children.Add(Sections(r.Sections()).Pad(0, 14, 0, 0));
+            col.Children.Add(D.Caption(string.Join(" · ", new[] { Os(r.OsVersion), r.OsBuild, r.GpuName }.Where(s => !string.IsNullOrEmpty(s))), 12, D.Ink2).Pad(0, 10, 0, 0));
             if (r.ValidityFlags != 0)
-                col.Children.Add(Ui.Text(BenchmarkResultView.ValidityNote(r.ValidityFlags) + " Only verified runs can go to the leaderboard.", 9,
-                    Ramp.At(0.5), wrap: true).Pad(0, 6, 0, 0));
-            // Windows sends complete runs only, as the result screen and the home card do
+                col.Children.Add(D.Caption(BenchmarkResultView.ValidityNote(r.ValidityFlags) + " Only verified runs can go to the rankings.", 13, D.Amber).Pad(0, 8, 0, 0));
+            var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            void Add(Button b) { b.Margin = new Thickness(0, 0, 8, 8); actions.Children.Add(b); }
+            Add(D.Small("Open its result", () => Nav.OpenRun(r)));
+            // Windows sends complete runs only, as the result screen does
             bool sendable = row.CanSubmit && r.Complete;
             if (row.CanSubmit && !r.Complete)
-                col.Children.Add(Ui.Text("Not every section ran — this run can't go to the leaderboard.", 9, Ramp.At(0.5), wrap: true).Pad(0, 8, 0, 0));
+                col.Children.Add(D.Caption("Not every section ran — this run can't go to the rankings.", 13, D.Amber).Pad(0, 8, 0, 0));
             else if (sendable && submittingId == r.Id)
-                col.Children.Add(new Spinner(Forge.PhasePreFlight, 18).Align(HorizontalAlignment.Left).Pad(0, 10, 0, 0));
+                Add(D.Small("Adding…", () => { }, D.Teal, enabled: false));
             else if (sendable && NetworkMonitor.Shared.IsConnected)
-                col.Children.Add(Pill("SUBMIT ↑", Forge.PhasePreFlight, () => _ = Submit(r), submittingId == null).Pad(0, 10, 0, 0));
+                Add(D.Small("Add to rankings", () => _ = Submit(r), D.Teal, enabled: submittingId == null));
             else if (sendable)
-                col.Children.Add(Ui.Text("Not on the leaderboard yet. Turn on the internet to submit it.", 9, Ramp.At(0.5), wrap: true).Pad(0, 8, 0, 0));
+                col.Children.Add(D.Caption("Not in the rankings yet. Turn on the internet to add it.", 13, D.Amber).Pad(0, 8, 0, 0));
             else if (r.Submitted && r.ServerId is { } id)
-                col.Children.Add(Pill("↗ OPEN ITS PAGE", Forge.PhaseMeasured, () => OpenPage(id)).Pad(0, 10, 0, 0));
+                Add(D.Small("Open its page ↗", () => D.Open(ShareLinks.Run(id)), D.Teal));
+            col.Children.Add(actions);
             if (note is { } n && n.id == r.Id)
-                col.Children.Add(Ui.Text(n.text, 9, Forge.Ink1, wrap: true).Pad(0, 6, 0, 0));
+                col.Children.Add(D.Caption(n.text, 13, D.Ink1));
         }
-        var b = Ui.Box(col, Forge.Surface, 14, 12, row.IsBest ? Forge.PhaseMeasured.WithAlpha(0.6) : Forge.Ink0.WithAlpha(0.06));
+        var b = D.Card(col, 16, row.IsBest ? D.Teal.WithAlpha(0.45) : null);
         b.Cursor = Cursors.Hand;
-        // a click on SUBMIT or OPEN is the button's (it marks the release handled), so it doesn't fold the run as well
-        b.MouseLeftButtonUp += (_, _) => { open = isOpen ? null : r.Id; Render(); };
+        // a click on a button is the button's (it marks the release handled), so it doesn't fold the run as well
+        b.MouseLeftButtonUp += (_, _) => { open = isOpen ? null : r.Id; Refresh(); };
         return b;
     }
 
-    private static FrameworkElement Chip(MyRuns.RunStatus status)
+    private static FrameworkElement Status(MyRuns.RunStatus status) => status switch
     {
-        var (label, color) = status switch
-        {
-            MyRuns.RunStatus.Submitted => ("SUBMITTED", Forge.PhaseMeasured),
-            MyRuns.RunStatus.NotSubmitted => ("NOT SUBMITTED", Ramp.At(0.5)),
-            _ => ("UNVERIFIED", Forge.Ink2),
-        };
-        var b = Ui.Box(Ui.Text(label, 7, color, Forge.W.Black), color.WithAlpha(0.12), 6);
-        b.Padding = new Thickness(6, 4, 6, 4);
-        return b;
-    }
+        MyRuns.RunStatus.Submitted => D.Chip("In the rankings", D.Teal).Also(c => c.Margin = new Thickness(0)),
+        MyRuns.RunStatus.NotSubmitted => D.Chip("Not sent", D.Amber).Also(c => c.Margin = new Thickness(0)),
+        _ => D.Chip("Unverified").Also(c => c.Margin = new Thickness(0)),
+    };
 
-    /// <summary>The five section scores, three above two, each in its section's colour.</summary>
+    /// <summary>The five section scores, each in its section's colour.</summary>
     private static FrameworkElement Sections(SectionScores s)
     {
-        (string label, int score, Color color)[] cells =
-        [
-            ("CPU", s.Cpu, BenchColor.Cpu), ("MEM", s.Mem, BenchColor.Mem), ("GPU", s.Gpu, Forge.PhaseCalibration),
-            ("UX", s.Ux, Forge.PhaseMeasured), ("AI", s.Ai, BenchColor.Ai),
-        ];
-        var col = Ui.VStack(6);
-        foreach (var line in cells.Chunk(3))
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5 };
+        foreach (var key in SectionScores.Keys)
         {
-            var row = Ui.HStack(6);
-            foreach (var (label, score, color) in line)
-            {
-                var cell = Ui.Box(Ui.VStack(2, Ui.Text(label, 8, color, Forge.W.Black), Ui.Text(score.N0(), 12, Forge.Ink0, Forge.W.Black)),
-                    color.WithAlpha(0.08), 8);
-                cell.Padding = new Thickness(8, 6, 8, 6);
-                row.Children.Add(cell.Grow());
-            }
-            col.Children.Add(row);
+            var cell = Ui.VStack(4, D.Row(6, D.Dot(D.Section(key), 7), D.Mono(SectionScores.Label(key), 11, D.Ink2)), D.Mono(s[key].N0(), 15, D.Ink0, Forge.W.Bold));
+            cell.Margin = new Thickness(0, 0, 8, 0);
+            g.Children.Add(cell);
         }
-        return col;
-    }
-
-    private static Button Pill(string label, Color color, Action act, bool enabled = true) =>
-        Ui.Button(label, act, color.WithAlpha(0.1), color, 9, Forge.W.Black, 8, 9, enabled, stroke: color.WithAlpha(0.5));
-
-    private static void OpenPage(int serverId)
-    {
-        try { Process.Start(new ProcessStartInfo(ShareLinks.Run(serverId)) { UseShellExecute = true }); }
-        catch (Exception) { /* no browser to open it with */ }
+        return g;
     }
 
     private async Task Submit(BenchmarkRecord r)
@@ -244,16 +178,15 @@ public sealed class MyRunsView : Grid, IDisposable
         if (submittingId != null) return;
         submittingId = r.Id;
         note = null;
-        Render();
+        Refresh();
         try
         {
             var res = await BenchmarkUpload.Submit(r);
             BenchmarkHistoryStore.Shared.MarkSubmitted(r.Id, res.Id);
-            note = (r.Id, Challenges.WithDuel($"Submitted · rank #{res.Rank}", res.Duel));   // the duel, when it answered a challenge
-            changed?.Invoke();
+            note = (r.Id, Challenges.WithDuel($"Added · #{res.Rank} in the rankings", res.Duel));   // the duel, when it answered a challenge
         }
-        catch (Exception e) { note = (r.Id, $"Submit failed: {e.Message}"); }
+        catch (Exception e) { note = (r.Id, $"Couldn't add it: {e.Message}"); }
         submittingId = null;
-        Render();
+        Refresh();
     }
 }

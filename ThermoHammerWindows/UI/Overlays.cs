@@ -1,16 +1,17 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
 using ThermoHammer.Engine;
 
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// FORGE OVERLAYS — preflight checklist · verdict seal · abort · connection
+// OVERLAYS — Before we start (the launch check as a checklist), the stress test's
+// result (Stress.dc.html), hold to stop, and the short questions: stopped, no
+// connection, quit while running.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public static class Overlays
@@ -30,55 +31,58 @@ public static class Overlays
         }
     }
 
-    /// <summary>The raised glass card of every overlay.</summary>
-    public static FrameworkElement Card(UIElement content, double width)
-    {
-        var g = new Grid { Width = width };
-        g.Children.Add(new Border
-        {
-            Background = Forge.Raised.Brush(), CornerRadius = new CornerRadius(16), Padding = new Thickness(20), Child = content,
-            Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 48, ShadowDepth = 0, Opacity = 0.6 },
-        });
-        g.Children.Add(new CornerTicks { Color = Forge.Ink2.WithAlpha(0.8) });
-        return g;
-    }
+    /// <summary>The raised card of every overlay and sheet.</summary>
+    public static FrameworkElement Card(UIElement content, double width) => D.Sheet(content, width);
 
     /// <summary>The dark scrim the card sits on (blocks the window under it).</summary>
     public static Grid Scrim(UIElement card)
     {
-        var g = new Grid { Background = Color.FromArgb(184, 0, 0, 0).Brush() };
+        var g = new Grid { Background = Color.FromArgb(200, 0, 0, 0).Brush() };
         if (card is FrameworkElement fe) { fe.HorizontalAlignment = HorizontalAlignment.Center; fe.VerticalAlignment = VerticalAlignment.Center; }
         g.Children.Add(card);
         return g;
     }
 
-    public static Grid Message(string title, string text, Action onDismiss) => Scrim(Card(Ui.VStack(12,
-        Ui.Text(title, 12, Ramp.At(0.85), Forge.W.Black),
-        Ui.Text(text, 10, Forge.Ink1, wrap: true),
-        Ui.Button("DISMISS", onDismiss, Forge.Interact, Forge.Ink1, 11)), 380));
+    /// <summary>A short message with one button, on a scrim.</summary>
+    public static Grid Message(string title, string text, Action onDismiss, string button = "OK") => Scrim(Card(Ui.VStack(14,
+        D.Title(title, 20), D.Body(text), D.Primary(button, onDismiss, height: 48).Pad(0, 6, 0, 0)), 420));
 }
 
-/// <summary>Pre-flight — the launch check, re-verifying its gates every 1.5 s while open.</summary>
+/// <summary>
+/// Before we start (Preflight.dc.html): the launch check as a checklist — each check the app makes, passed (teal), worth knowing (amber,
+/// with a fix where the app can act) or blocking (the start stays off until it clears) — re-checked every 1.5 s while open; what the run
+/// costs; Start.
+/// </summary>
 public sealed class PreflightOverlay : Grid, IDisposable
 {
-    private readonly Flex gates = Ui.VStack(10);
-    private readonly Button proceed;
-    private readonly EngravedText arming = new() { Label = "ARMING…", Color = Forge.PhasePreFlight, Size = 8 };
+    private readonly ContentControl list = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly ContentControl start = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly CancellationTokenSource cancel = new();
+    private readonly bool benchmark;
+    private readonly Action onProceed;
 
-    public PreflightOverlay(Action onProceed, Action onCancel)
+    /// <summary>[benchmark]: the benchmark (else the stress test); [cost]: how long it takes, for the cost line.</summary>
+    public PreflightOverlay(bool benchmark, string cost, Action onProceed, Action onCancel)
     {
-        for (int i = 0; i < 5; i++) gates.Children.Add(new Border { Height = 26, CornerRadius = new CornerRadius(4), Background = Forge.Ink2.WithAlpha(0.15).Brush() });
-        proceed = Ui.Button("PROCEED", onProceed, Forge.Ink2.WithAlpha(0.4), Forge.Bg, 11, Forge.W.Black, 10, 11, enabled: false);
-        var head = Ui.HStack(0, Ui.Engraved("LAUNCH CHECK", Forge.PhasePreFlight, 10), Ui.Spacer(), arming);
-        var buttons = Ui.HStack(10, Ui.Button("ABORT", onCancel, Forge.Interact, Forge.Ink1, 11, radius: 10, padV: 11).Grow(), proceed.Grow());
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var card = Overlays.Card(Ui.VStack(14, head, gates, buttons), 360);
-        card.HorizontalAlignment = HorizontalAlignment.Center;
-        card.VerticalAlignment = VerticalAlignment.Center;
-        Children.Add(card);
+        this.benchmark = benchmark;
+        this.onProceed = onProceed;
+        Background = D.Bg.Brush();
+        list.Content = D.Card(Ui.VStack(12, D.Row(10, new Spinner(D.Teal, 20), D.Caption("Checking this PC…", 14))));
+        ShowStart(false);
+        var col = Ui.VStack(18,
+            D.Header(onCancel, benchmark ? "Benchmark" : "Stress test"),
+            D.H1("Before we start"),
+            D.Body($"A fair result needs a cool {ShareLinks.Device} on its normal settings. Here is what we see."),
+            list,
+            D.Mono($"{cost} · Keep the app open and in front", 13, D.Ink1),
+            start,
+            D.Link("Not now", onCancel, D.Ink1).Align(HorizontalAlignment.Center));
+        Children.Add(D.Page(col, 640));
         _ = Poll();
     }
+
+    private void ShowStart(bool canRun) =>
+        start.Content = D.Primary(benchmark ? "Start benchmark" : "Start stress test", onProceed, enabled: canRun, height: 64);
 
     private async Task Poll()
     {
@@ -91,39 +95,82 @@ public sealed class PreflightOverlay : Grid, IDisposable
         }
     }
 
+    private enum Mark { Ok, Warn, Block, Note }
+
     private void Show(PreflightReport r)
     {
-        arming.Visibility = Visibility.Collapsed;
-        gates.Children.Clear();
-        foreach (var g in r.Gates)
+        var t = Telemetry.Shared.Current;
+        var rows = r.Gates.Select(g => Row(Words(g, t))).ToList();
+        list.Content = D.Card(D.Rows(rows), 20);
+        ShowStart(r.CanRun);
+    }
+
+    /// <summary>A gate in plain words: its title, one line why, how it stands, and the fix the app can make.</summary>
+    private static (string title, string reason, Mark mark, (string label, Action act)? fix) Words(GateResult g, TelemetrySample t)
+    {
+        string pct = t.BatteryPct is { } b ? $" · battery {b}%" : "";
+        switch (g.Id)
         {
-            var c = g.Advisory ? Forge.PhasePreFlight : g.Passed ? Ramp.At(0.05) : g.Blocking ? Ramp.At(0.85) : Ramp.At(0.5);
-            var text = Ui.VStack(1, Ui.Text(g.Title, 10, g.Advisory || g.Passed ? Forge.Ink0 : Ramp.At(0.5), Forge.W.Bold), Ui.Text(g.Detail, 8, Forge.Ink2, wrap: true));
-            var row = Ui.HStack(10, new StatusLed(c), text.Grow(), Ui.Text(g.Advisory ? "NOTE" : g.Passed ? "PASS" : g.Blocking ? "BLOCK" : "WARN", 8, c, Forge.W.Bold));
-            row.Stretch = false;
-            foreach (FrameworkElement e in row.Children) e.VerticalAlignment = VerticalAlignment.Center;
-            gates.Children.Add(row);
+            case "charger":
+                if (g.Blocking && !g.Passed) return ($"Battery {t.BatteryPct}%", "Plug in the charger first — the run would drain it.", Mark.Block, null);
+                if (!t.HasBattery) return ("Mains power", "A desktop runs at full speed.", Mark.Ok, null);
+                if (t.OnAc) return ("On the charger" + pct, "That's how a laptop is normally used.", Mark.Ok, null);
+                return ("On battery" + pct, "A laptop runs slower unplugged. Plug in for a full-speed result.", Mark.Warn, null);
+            case "thermal":
+                return t.Thermal == ThermalLevel.Nominal
+                    ? ("Cool enough", "It starts at full speed.", Mark.Ok, null)
+                    : ($"{D.ThermalWord(t.Thermal)} now", "We let it cool before measuring.", Mark.Warn, null);
+            case "lowpower":
+                if (g.Passed) return ($"Power mode: {Sentence(t.PowerMode)}", "Its normal settings.", Mark.Ok, null);
+                return (t.BatterySaver ? "Battery saver is on" : "Best power efficiency is on",
+                    "It slows the processor. The result is marked unverified and kept out of the rankings.", Mark.Warn,
+                    ("Power settings", () => D.Open(SpeedMath.PowerSettingsUri)));
+            case "clocks":
+                return g.Passed ? ("Clock speed readable", Sentence(g.Detail) + ".", Mark.Ok, null)
+                    : ("No clock readings", "Windows reports no clock speeds on this PC. The run still counts.", Mark.Note, null);
+            case "front":
+                return ("Keep this window in front", "Leaving it while it measures makes the run unverified.", Mark.Note, null);
+            case "bgload":
+                return g.Passed ? ("Quiet in the background", Sentence(g.Detail) + ".", Mark.Ok, null)
+                    : ("Other apps are busy", Sentence(g.Detail) + ". Start unlocks once the processor is quiet.", Mark.Block, null);
+            default:
+                return (RunWords.Nice(g.Title), Sentence(g.Detail), g.Advisory ? Mark.Note : g.Passed ? Mark.Ok : g.Blocking ? Mark.Block : Mark.Warn, null);
         }
-        gates.Children.Add(Ui.Engraved("◇ live — gates re-verify continuously while open", size: 7).Pad(0, 2, 0, 0));
-        proceed.IsEnabled = r.CanRun;
-        proceed.Background = (r.CanRun ? Forge.PhaseMeasured : Forge.Ink2.WithAlpha(0.4)).Brush();
+    }
+
+    /// <summary>The engine's wording with a capital first letter (the rest as it is: "GHz", "Windows").</summary>
+    private static string Sentence(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    private static FrameworkElement Row((string title, string reason, Mark mark, (string label, Action act)? fix) w)
+    {
+        var (color, glyph, word) = w.mark switch
+        {
+            Mark.Ok => (D.Teal, "✓", "Passed"), Mark.Warn => (D.Amber, "!", "Worth fixing"), Mark.Block => (D.EmberText, "✕", "Blocks the start"),
+            _ => (D.Ink1, "i", "Note"),
+        };
+        var circle = Ui.Box(Ui.Text(glyph, 13, color, Forge.W.Bold).Align(HorizontalAlignment.Center, VerticalAlignment.Center), color.WithAlpha(0.14), 999, 0,
+            color.WithAlpha(0.5)).Size(28, 28);
+        AutomationProperties.SetName(circle, word);
+        var words = Ui.VStack(3, D.Title(w.title, 15, w.mark is Mark.Warn or Mark.Block ? color : D.Ink0), D.Caption(w.reason, 13));
+        return D.Row(14, circle, words.Grow(), w.fix is { } f ? D.Small(f.label, f.act, color) : null);
     }
 
     public void Dispose() => cancel.Cancel();
 }
 
-/// <summary>Hold to abort: a ring fills over 0.6 s while the button is held; let go early and nothing happens.</summary>
+/// <summary>Hold to stop: a ring fills over 0.6 s while the button is held; let go early and nothing happens.</summary>
 public sealed class HoldToAbort : Instrument
 {
     private readonly Action onAbort;
     private DateTime? since;
 
-    public HoldToAbort(Action onAbort)
+    public HoldToAbort(Action onAbort, double size = 46)
     {
         this.onAbort = onAbort;
-        Width = Height = 46;
+        Width = Height = size;
         Cursor = Cursors.Hand;
-        ToolTip = "Hold to abort";
+        ToolTip = "Hold to stop";
+        AutomationProperties.SetName(this, "Hold to stop the test");
     }
 
     protected override bool Animating => since != null;
@@ -134,124 +181,125 @@ public sealed class HoldToAbort : Instrument
     protected override void OnRender(DrawingContext dc)
     {
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
+        double r = Math.Min(ActualWidth, ActualHeight) / 2;
         double p = since is { } t ? Math.Min(1, (DateTime.UtcNow - t).TotalSeconds / 0.6) : 0;
         if (p >= 1) { since = null; ReleaseMouseCapture(); onAbort(); p = 0; }
-        dc.DrawEllipse(Brushes.Transparent, null, c, 23, 23);
-        if (p > 0) dc.DrawGeometry(null, Ramp.At(0.68).Pen(3, cap: PenLineCap.Round), Arc(c, 21, -90, 360 * p));
+        dc.DrawEllipse(Brushes.Transparent, null, c, r, r);
+        if (p > 0) dc.DrawGeometry(null, D.Ember.Pen(3, cap: PenLineCap.Round), Arc(c, r - 2, -90, 360 * p));
         bool holding = since != null;
-        dc.DrawEllipse((holding ? Ramp.At(0.68).WithAlpha(0.25) : Forge.Interact).Brush(), null, c, 18, 18);
-        dc.DrawRoundedRectangle((holding ? Ramp.At(0.68) : Forge.Ink1).Brush(), null, new Rect(c.X - 5, c.Y - 5, 10, 10), 2, 2);
+        double inner = r * 0.78, sq = r * 0.22;
+        dc.DrawEllipse((holding ? D.Ember.WithAlpha(0.25) : D.Interact).Brush(), null, c, inner, inner);
+        dc.DrawRoundedRectangle((holding ? D.Ember : D.Ink1).Brush(), null, new Rect(c.X - sq, c.Y - sq, sq * 2, sq * 2), 2, 2);
     }
 }
 
 /// <summary>
-/// Verdict — the scorecard seal after a stress run, and its submission; the run shared as a card, presented full screen or exported
-/// as CSV; and, when it lost speed while it was still cool, the way to FIND MY LOST SPEED.
+/// The stress test's result (Stress.dc.html): how much of its speed it kept, the speed over time with the first slowdown, the tiles the
+/// run can truthfully fill, what it recorded, the submit; share, present, export, and Compare on the rankings' stress board. When it lost
+/// speed while it was still cool, the way to Find my lost speed.
 /// </summary>
 public sealed class VerdictOverlay : Grid
 {
-    private readonly ContentControl status = new();
+    private readonly ContentControl status = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Func<Task> onSubmit;
-    private readonly bool canSubmit;
+    private readonly bool canSubmit, verified;
 
-    /// <summary>[onFindSpeed] non-null: the run slowed down while cool (SpeedMath.SlowedWhileCool) — show the banner that leads to the check.</summary>
+    /// <summary>
+    /// [stamps]/[minutes]: the run's samples and its length; [onFindSpeed] non-null: it slowed down while cool (SpeedMath.SlowedWhileCool);
+    /// [onCompare]: the rankings' stress board.
+    /// </summary>
     public VerdictOverlay(Scorecard sc, bool canSubmit, Func<Task> onSubmit, Action onDismiss, Action? onShare = null, Action? onPresent = null,
-        Action? onExport = null, Action? onFindSpeed = null)
+        Action? onExport = null, Action? onFindSpeed = null, IReadOnlyList<StampV2>? stamps = null, int minutes = 5, string? threading = null,
+        Action? onCompare = null)
     {
         this.onSubmit = onSubmit;
         this.canSubmit = canSubmit;
         verified = sc.IsVerified;
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var seal = sc.IsVerified ? Ramp.At(0.05) : Ramp.At(0.5);
-        var sealView = new Seal(seal, sc.IsVerified).Align(HorizontalAlignment.Center);
-        var capacity = Ui.Text($"{sc.DeliveredCapacity.F(1)}%", 44, Ramp.ForCapacity(sc.DeliveredCapacity), Forge.W.Bold, display: true).Align(HorizontalAlignment.Center);
-        var rows = Ui.VStack(5,
-            Row("BASELINE", $"{(int)(sc.BaselineIps / 1000)}K it/s"),
-            Row("SUSTAINED", $"{sc.SustainedRatio.F(1)}%"),
-            Row("MIN SUSTAINED", sc.MinSustained is { } m ? $"{m.F(1)}%" : "—"),
-            Row("ONSET", sc.ThrottleOnsetSec is { } o ? $"{o / 60}:{o % 60:00}" : "none"),
-            Row("IN THROTTLE", $"{sc.TimeInThrottlePct:0}%"),
-            Row("CONFIDENCE", $"{sc.Confidence}/100"));
-        var flags = Ui.VStack(3);
+        Background = D.Bg.Brush();
+        stamps ??= [];
+        int kept = (int)Math.Round(sc.DeliveredCapacity);
+        var curve = StressCurve.Downsample(StressCurve.OfBaseline(stamps.Select(s => (s.ElapsedMs, (double)s.IpsTotal)), sc.BaselineIps))
+            .Select(p => (p.Seconds, p.Percent)).ToList();
+        int? slowdown = StressSlowdown.FirstSec(stamps.Select(s => (s.ElapsedMs, (double)s.IpsTotal)).ToList());
+        int ranMin = stamps.Count > 0 ? Math.Max(1, (int)Math.Round(stamps[^1].ElapsedMs / 60000.0)) : minutes;
+
+        var header = D.Header(onDismiss, "Stress test", onShare != null ? D.Small("Share", onShare) : new FrameworkElement());
+        var col = Ui.VStack(18, header,
+            D.Eyebrow($"{minutes} min · CPU · {threading ?? "multi-thread"} · {PcHealth.Name()}"),
+            D.H1($"Keeps {kept}% of its speed after {ranMin} minute{(ranMin == 1 ? "" : "s")}", 31));
+        var chips = new List<UIElement>();
         foreach (var f in ValidityFlag.Names(sc.ValidityFlags))
-        {
-            var b = Ui.Box(Ui.Text(f, 8, Ramp.At(0.5), Forge.W.Bold), null, 4, 0, Ramp.At(0.5).WithAlpha(0.5));
-            b.Padding = new Thickness(8, 2, 8, 2);
-            b.HorizontalAlignment = HorizontalAlignment.Center;
-            flags.Children.Add(b);
-        }
-        ShowSubmit();
-        var col = Ui.VStack(14, sealView, capacity, Ui.Engraved("DELIVERED CAPACITY", size: 8).Align(HorizontalAlignment.Center), rows, flags);
+            chips.Add(D.Chip(char.ToUpperInvariant(f[0]) + f[1..].ToLowerInvariant(), f == "NO CLOCK DATA" ? null : D.Amber));
+        chips.Add(D.Chip(sc.IsVerified ? "Verified" : "Unverified", sc.IsVerified ? null : D.Amber));
+        chips.Add(D.Chip(DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion)));
+        col.Children.Add(D.Chips(chips));
         if (onFindSpeed != null)
-        {
-            var amber = Ramp.At(0.5);
-            var banner = Ui.Box(Ui.VStack(8,
-                Ui.Text("It slowed down while cool — likely a power setting.", 9, Forge.Ink0, Forge.W.Bold, wrap: true),
-                Ui.Button("FIND MY LOST SPEED", onFindSpeed, amber.WithAlpha(0.14), amber, 9, Forge.W.Black, 8, 8, stroke: amber.WithAlpha(0.5))),
-                amber.WithAlpha(0.06), 10, 10, amber.WithAlpha(0.35));
-            col.Children.Add(banner);
-        }
-        var tools = Ui.HStack(8);
-        if (onShare != null) tools.Children.Add(Ui.Button("SHARE", onShare, Forge.Interact, Forge.Ink0, 9, Forge.W.Black, 8, 9).Grow());
-        if (onPresent != null) tools.Children.Add(Ui.Button("PRESENT", onPresent, Forge.Interact, Forge.Ink0, 9, Forge.W.Black, 8, 9).Grow());
-        if (onExport != null) tools.Children.Add(Ui.Button("EXPORT CSV", onExport, Forge.Interact, Forge.Ink0, 9, Forge.W.Black, 8, 9).Grow());
-        if (tools.Children.Count > 0) col.Children.Add(tools);
+            col.Children.Add(D.Card(D.Row(14, Ui.VStack(4, D.Title("It slowed down while it was still cool"),
+                D.Caption("That's usually a power setting, not heat.", 13)).Grow(), D.Small("Find my lost speed", onFindSpeed, D.Amber)), 18, D.Amber.WithAlpha(0.4)));
+        col.Children.Add(D.Card(Ui.VStack(12, new SpeedChart(curve, ranMin, slowdown),
+            D.Row(16, D.Row(6, D.Dot(D.Teal), D.Caption("Speed, % of its starting speed", 12, D.Ink1)),
+                slowdown != null ? D.Row(6, D.Mono("┆", 13, D.Amber), D.Caption("First slowdown", 12, D.Ink1)) : null))));
+        // the tiles it can fill truthfully: Windows records no temperature or battery use in a stress run
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = slowdown != null ? 2 : 1 };
+        tiles.Children.Add(D.Tile("Stability", $"{sc.DeliveredCapacity:0.0}%", "average speed ÷ starting speed", Ramp.ForCapacity(sc.DeliveredCapacity)).Pad(0, 0, slowdown != null ? 6 : 0, 0));
+        if (slowdown is { } s) tiles.Children.Add(D.Tile("First slowdown", StressSlowdown.Clock(s), "min:sec in · below 90% for 10 s").Pad(6, 0, 0, 0));
+        col.Children.Add(tiles);
+        col.Children.Add(Details(sc));
+        ShowSubmit();
         col.Children.Add(status);
-        col.Children.Add(Ui.Button("DISMISS", onDismiss, Forge.Interact, Forge.Ink1, 10, radius: 10, padV: 10));
-        var card = Overlays.Card(col, 340);
-        card.HorizontalAlignment = HorizontalAlignment.Center;
-        card.VerticalAlignment = VerticalAlignment.Center;
-        card.Margin = new Thickness(0, 16, 0, 16);
-        // a laptop's window is short: the card scrolls rather than lose its buttons
-        Children.Add(Ui.Scroll(card).Align(HorizontalAlignment.Stretch, VerticalAlignment.Center));
+        var tools = new WrapPanel();
+        if (onPresent != null) tools.Children.Add(D.Small("Present", onPresent).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        if (tools.Children.Count > 0) col.Children.Add(tools);
+        var actions = Ui.HStack(12);
+        if (onExport != null) actions.Children.Add(D.Secondary("Export CSV", onExport).Grow());
+        actions.Children.Add(D.Primary("Compare", () => { onDismiss(); onCompare?.Invoke(); }).Grow());
+        col.Children.Add(actions);
+        Children.Add(D.Page(col, 760));
     }
 
-    /// <summary>Submits the run, as if the button was pressed (the connection overlay's RETRY).</summary>
+    /// <summary>The scorecard's other numbers, as before: starting speed, the end of the run, the lowest, the old onset, time throttled, confidence.</summary>
+    private static FrameworkElement Details(Scorecard sc)
+    {
+        FrameworkElement Line(string label, string value) => D.Row(8, D.Caption(label, 13).Grow(), D.Mono(value, 13, D.Ink0, Forge.W.Bold));
+        return D.Card(Ui.VStack(10, D.Eyebrow("The numbers"),
+            D.Rows(
+            [
+                Line("Starting speed (calibrated)", $"{(int)(sc.BaselineIps / 1000)}K it/s"),
+                Line("Speed over the last quarter", $"{sc.SustainedRatio.F(1)}%"),
+                Line("Lowest held speed", sc.MinSustained is { } m ? $"{m.F(1)}%" : "—"),
+                Line("Throttling began", sc.ThrottleOnsetSec is { } o ? $"{o / 60}:{o % 60:00}" : "never"),
+                Line("Time throttled", $"{sc.TimeInThrottlePct:0}%"),
+                Line("Confidence", $"{sc.Confidence} of 100"),
+            ], 10)));
+    }
+
+    /// <summary>Submits the run, as if the button was pressed (the connection overlay's Retry).</summary>
     public void Submit() => _ = onSubmit();
 
-    private static FrameworkElement Row(string label, string value) =>
-        Ui.HStack(0, Ui.Text(label, 8, Forge.Ink2, Forge.W.Bold), Ui.Spacer(), Ui.Text(value, 10, Forge.Ink0, Forge.W.Bold));
-
-    private readonly bool verified;
-
     private void ShowSubmit() => status.Content = !verified
-        ? Ui.Text("Only verified runs go to the leaderboard. This one is kept on this PC for your own comparisons.", 8, Forge.Ink1,
-            wrap: true, align: TextAlignment.Center)
+        ? D.Caption($"Only verified runs go to the rankings. This one is kept on this {ShareLinks.Device} for your own comparisons.", 13)
         : canSubmit
-        ? Ui.Button("SUBMIT TO LEADERBOARD", () => _ = onSubmit(), Forge.PhaseMeasured, Forge.Bg, 10, Forge.W.Black, 10, 11)
-        : Ui.VStack(4, Ui.Text("NO INTERNET CONNECTION", 9, Ramp.At(0.5), Forge.W.Bold, align: TextAlignment.Center),
-            Ui.Text("Turn on Wi-Fi or Ethernet to submit this result. Until then it's saved on this PC — submit it from the leaderboard when you're online.",
-                8, Forge.Ink1, wrap: true, align: TextAlignment.Center));
+        ? D.Row(12, D.Small("Add to rankings", () => _ = onSubmit(), D.Teal),
+            D.Caption($"Adds this run to the public rankings: the {ShareLinks.Device}'s model and its curve, nothing about you.", 12, D.Ink2).Grow())
+        : D.Caption($"No internet connection. The run is saved on this {ShareLinks.Device} — add it from Rankings › Stress test when you're online.", 13, D.Amber);
 
-    public void SetSubmitting() => status.Content = Ui.Text("SUBMITTING…", 9, Forge.Ink1, Forge.W.Bold, align: TextAlignment.Center);
-    public void SetSubmitted(string msg) => status.Content = Ui.Text(msg, 9, Ramp.At(0.05), Forge.W.Bold, align: TextAlignment.Center);
-    public void SetError(string err) => status.Content = Ui.VStack(6, Ui.Text(err, 8, Ramp.At(0.85), wrap: true, align: TextAlignment.Center),
-        Ui.Button("RETRY", () => _ = onSubmit(), Forge.Interact, Forge.Ink0, 9));
-
-    private sealed class Seal(Color color, bool verified) : FrameworkElement
-    {
-        protected override Size MeasureOverride(Size s) => new(84, 84);
-        protected override void OnRender(DrawingContext dc)
-        {
-            var c = new Point(42, 42);
-            dc.DrawEllipse(null, color.WithAlpha(0.5).Pen(1), c, 41.5, 41.5);
-            dc.DrawEllipse(color.WithAlpha(0.12).Brush(), color.Pen(2), c, 35, 35);
-            dc.DrawText(verified ? "✓" : "⚑", 20, color, new Point(42, 36), 0.5, 0.5, Forge.W.Bold);
-            dc.DrawText(verified ? "VERIFIED" : "FLAGGED", 7, color, new Point(42, 54), 0.5, 0.5, Forge.W.Black);
-        }
-    }
+    public void SetSubmitting() => status.Content = D.Row(10, new Spinner(D.Teal, 20), D.Caption("Adding to the rankings…", 13));
+    public void SetSubmitted(string msg) => status.Content = D.Row(10, Ui.Text("✓", 16, D.Teal, Forge.W.Bold), D.Title(msg, 16, D.Teal));
+    public void SetError(string err) => status.Content = Ui.VStack(8, D.Caption("⚠ " + err, 13, D.EmberText),
+        D.Small("Try again", () => _ = onSubmit(), D.Teal).Align(HorizontalAlignment.Left));
 }
 
+/// <summary>A stress test stopped by hand before it measured anything.</summary>
 public sealed class AbortOverlay : Grid
 {
     public AbortOverlay(double elapsed, Action onDismiss)
     {
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var card = Overlays.Card(Ui.VStack(12,
-            Ui.Engraved("RUN ABORTED", Ramp.At(0.5), 11).Align(HorizontalAlignment.Center),
-            Ui.Text($"{(int)elapsed / 60}:{(int)elapsed % 60:00} recorded", 22, Forge.Ink0, Forge.W.Bold, display: true).Align(HorizontalAlignment.Center),
-            Ui.Engraved("partial data is kept but flagged SHORT RUN", size: 8).Align(HorizontalAlignment.Center),
-            Ui.Button("DISMISS", onDismiss, Forge.Interact, Forge.Ink1, 10, radius: 10, padV: 10)), 300);
+        Background = Color.FromArgb(200, 0, 0, 0).Brush();
+        var card = Overlays.Card(Ui.VStack(14,
+            D.Title("Stress test stopped", 20),
+            D.Mono($"{(int)elapsed / 60}:{(int)elapsed % 60:00} recorded", 22, D.Ink0, Forge.W.Bold),
+            D.Body("Partial data is kept but marked as a short run."),
+            D.Primary("OK", onDismiss, height: 48)), 380);
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(card);
@@ -263,13 +311,11 @@ public sealed class ConnectionOverlay : Grid
 {
     public ConnectionOverlay(Action onRetry, Action onDismiss)
     {
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var card = Overlays.Card(Ui.VStack(12,
-            Ui.Engraved("NO INTERNET CONNECTION", Ramp.At(0.5), 11).Align(HorizontalAlignment.Center),
-            Ui.Text("Turn on Wi-Fi or connect a network cable to submit this result. Until then it's saved on this PC — submit it from the leaderboard when you're online.",
-                8, Forge.Ink1, wrap: true, align: TextAlignment.Center),
-            Ui.HStack(10, Ui.Button("LATER", onDismiss, Forge.Interact, Forge.Ink1, 10, radius: 10, padV: 10).Grow(),
-                Ui.Button("RETRY", onRetry, Forge.PhaseMeasured, Forge.Bg, 10, Forge.W.Black, 10, 10).Grow())), 300);
+        Background = Color.FromArgb(200, 0, 0, 0).Brush();
+        var card = Overlays.Card(Ui.VStack(14,
+            D.Title("No internet connection", 20),
+            D.Body($"Turn on Wi-Fi or connect a network cable to add this result to the rankings. Until then it's saved on this {ShareLinks.Device} — add it from Rankings when you're online."),
+            Ui.HStack(10, D.Secondary("Later", onDismiss, height: 48).Grow(), D.Primary("Retry", onRetry, height: 48).Grow())), 420);
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(card);
@@ -281,12 +327,11 @@ public sealed class QuitOverlay : Grid
 {
     public QuitOverlay(Action onKeepRunning, Action onQuit)
     {
-        Background = Color.FromArgb(184, 0, 0, 0).Brush();
-        var card = Overlays.Card(Ui.VStack(12,
-            Ui.Engraved("RUN IN PROGRESS", Ramp.At(0.5), 11).Align(HorizontalAlignment.Center),
-            Ui.Text("Closing ThermoHammer now ends the run and its results are lost.", 9, Forge.Ink1, wrap: true, align: TextAlignment.Center),
-            Ui.HStack(10, Ui.Button("QUIT", onQuit, Forge.Interact, Forge.Ink1, 10, radius: 10, padV: 10).Grow(),
-                Ui.Button("KEEP RUNNING", onKeepRunning, Forge.PhaseMeasured, Forge.Bg, 10, Forge.W.Black, 10, 10).Grow())), 300);
+        Background = Color.FromArgb(200, 0, 0, 0).Brush();
+        var card = Overlays.Card(Ui.VStack(14,
+            D.Title("A test is running", 20),
+            D.Body("Closing ThermoHammer now ends the run and its results are lost."),
+            Ui.HStack(10, D.Secondary("Quit", onQuit, height: 48).Grow(), D.Primary("Keep running", onKeepRunning, height: 48).Grow())), 420);
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(card);

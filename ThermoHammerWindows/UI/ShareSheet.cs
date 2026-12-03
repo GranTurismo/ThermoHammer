@@ -30,7 +30,7 @@ public static class ShareSheet
         BitmapSource image;
         string path;
         try { (image, path) = ShareCard.Save(run); }
-        catch (Exception e) { Sheets.Message("COULDN'T MAKE THE IMAGE", e.Message); return; }
+        catch (Exception e) { Sheets.Message("Couldn't make the image", e.Message); return; }
         if (run.Mine) AppTelemetry.LogResultShared(run.Stress ? "stress" : "benchmark", run.ServerId != null);
         Menu(text ?? run.Text, run.Url, image, path);
     }
@@ -85,26 +85,27 @@ public static class ShareSheet
     /// <summary>The share menu: SHARE… (Windows' share sheet) first, then SAVE IMAGE… / COPY IMAGE (with an image) and COPY LINK.</summary>
     private static void Menu(string text, string url, BitmapSource? image, string? imagePath)
     {
-        var status = Ui.Text("", 9, Forge.PhaseMeasured, Forge.W.Bold, wrap: true, align: TextAlignment.Center);
-        void Done(string what) { status.Foreground = Forge.PhaseMeasured.Brush(); status.Text = what; }
-        void Failed(string why) { status.Foreground = Ramp.At(0.85).Brush(); status.Text = why; }
-        FrameworkElement Item(string label, Action act) => Ui.Button(label, () =>
+        var status = D.Caption("", 13, D.Teal);
+        status.TextAlignment = TextAlignment.Center;
+        void Done(string what) { status.Foreground = D.Teal.Brush(); status.Text = what; }
+        void Failed(string why) { status.Foreground = D.EmberText.Brush(); status.Text = why; }
+        FrameworkElement Item(string label, Action act, bool primary = false)
         {
-            try { act(); }
-            catch (Exception e) { Failed(e.Message); }
-        }, Forge.Interact, Forge.Ink0, 10, Forge.W.Black, 10, 11);
+            void Run() { try { act(); } catch (Exception e) { Failed(e.Message); } }
+            return primary ? D.Primary(label, Run, height: 48) : D.Secondary(label, Run, height: 48);
+        }
         var col = Ui.VStack(10,
-            Ui.Engraved("SHARE", Forge.PhaseMeasured, 11),
-            Ui.Text(text, 9, Forge.Ink1, wrap: true));
-        col.Children.Add(Item("SHARE…", async () =>
+            D.Title("Share", 20),
+            D.Caption(text, 13));
+        col.Children.Add(Item("Share…", async () =>
         {
             status.Text = "";
             if (!await SystemShare(text, url, imagePath, linkOnly: image == null))
                 Failed("Windows couldn't open the share panel — use one of the options below");
-        }));
+        }, primary: true));
         if (image != null && imagePath != null)
         {
-            col.Children.Add(Item("SAVE IMAGE…", () =>
+            col.Children.Add(Item("Save image…", () =>
             {
                 var dlg = new Microsoft.Win32.SaveFileDialog
                 {
@@ -112,15 +113,15 @@ public static class ShareSheet
                 };
                 if (dlg.ShowDialog(Application.Current.MainWindow) != true) return;
                 File.Copy(imagePath, dlg.FileName, true);
-                Done("SAVED");
+                Done("Saved");
             }));
-            col.Children.Add(Item("COPY IMAGE", () => { System.Windows.Clipboard.SetImage(image); Done("IMAGE COPIED"); }));
+            col.Children.Add(Item("Copy image", () => { System.Windows.Clipboard.SetImage(image); Done("Image copied"); }));
         }
-        col.Children.Add(Item("COPY LINK", () => { System.Windows.Clipboard.SetText(url); Done("LINK COPIED"); }));
+        col.Children.Add(Item("Copy link", () => { System.Windows.Clipboard.SetText(url); Done("Link copied"); }));
         col.Children.Add(status);
         Action close = () => { };
-        col.Children.Add(Ui.Button("CLOSE", () => close(), Colors.Transparent, Forge.Ink1, 10, padV: 8));
-        close = Sheets.Show(Overlays.Card(col, 340), dismissOnScrim: true);
+        col.Children.Add(D.Link("Close", () => close(), D.Ink1).Align(HorizontalAlignment.Center));
+        close = Sheets.Show(Overlays.Card(col, 380), dismissOnScrim: true);
     }
 
     /// <summary>EXPORT CSV: the Save dialog, then the file as UTF-8 (no byte-order mark).</summary>
@@ -132,6 +133,6 @@ public static class ShareSheet
             if (dlg.ShowDialog(Application.Current.MainWindow) != true) return;
             File.WriteAllText(dlg.FileName, csv, new UTF8Encoding(false));
         }
-        catch (Exception e) { Sheets.Message("COULDN'T SAVE THE FILE", e.Message); }
+        catch (Exception e) { Sheets.Message("Couldn't save the file", e.Message); }
     }
 }

@@ -79,6 +79,19 @@ public sealed class ShowcaseRun
         };
     }
 
+    /// <summary>One of this PC's earlier runs, from its record (My PC, Home's last check): the sections it kept.</summary>
+    public static ShowcaseRun ForRecord(BenchmarkRecord rec, int? rank = null)
+    {
+        var s = rec.Sections();
+        return new ShowcaseRun
+        {
+            Mine = true, Device = PcHealth.Name(), Os = DeviceInfo.OsLabel(DeviceInfo.OsPlatform, rec.OsVersion ?? DeviceInfo.OsVersion),
+            Date = rec.Timestamp, Chip = DeviceInfo.ShortCpu(DeviceInfo.CpuName), Verified = rec.ValidityFlags == 0 && rec.Complete,
+            ServerId = rec.ServerId, Total = rec.Score, Rank = rank,
+            Sections = SectionScores.Keys.Where(k => s[k] > 0).Select(k => (k, s[k])).ToList(),
+        };
+    }
+
     /// <summary>This PC's stress run, just finished: the curve from its stamps against its calibration baseline.</summary>
     public static ShowcaseRun ForStress(Scorecard sc, IReadOnlyList<StampV2> stamps, PendingTestResult p, int? serverId) => new()
     {
