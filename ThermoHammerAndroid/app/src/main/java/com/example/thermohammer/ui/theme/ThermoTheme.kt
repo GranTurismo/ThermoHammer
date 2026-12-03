@@ -30,7 +30,6 @@ import com.example.thermohammer.engine.Attribution
 import com.example.thermohammer.engine.BenchmarkTest
 import com.example.thermohammer.engine.RunPhase
 import com.example.thermohammer.engine.ThermalState
-import com.example.thermohammer.engine.ValidityFlag
 import kotlin.random.Random
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -46,7 +45,14 @@ object Forge {
     val hairline  = Color.White.copy(alpha = 0.08f)
     val ink0      = Color(0xFFEAF4F4)  // primary data text
     val ink1      = Color(0xFF9FB4BC)  // secondary text
-    val ink2      = Color(0xFF5A6B73)  // engraved labels / annotations
+    val ink2      = Color(0xFF7D919A)  // eyebrows, captions — passes 4.5:1 on bg and surface (redesign)
+    val divider   = Color.White.copy(alpha = 0.06f)  // rows inside cards
+    val hair2     = Color.White.copy(alpha = 0.15f)  // secondary buttons, chips
+    val teal      = Color(0xFF3DE8C2)  // primary action, good verdict, active tab
+    val amber     = Color(0xFFFFB545)  // below typical / attention
+    val ember     = Color(0xFFFF6A3D)  // heat
+    val emberText = Color(0xFFFF8A63)  // heat, as text
+    val ice       = Color(0xFF5BC8FF)  // phone check
 
     // Phase accents
     val phasePreFlight   = Color(0xFF4A9EFF)  // signal blue
@@ -151,28 +157,6 @@ fun attributionColor(a: Attribution): Color = when (a) {
     Attribution.HOTPLUG    -> Ramp.at(0.85f)
     Attribution.CONTENTION -> Forge.phasePreFlight
     Attribution.UNKNOWN    -> Forge.ink2
-}
-
-fun attributionLabel(a: Attribution): String = when (a) {
-    Attribution.NONE       -> "CLEAN RUN"
-    Attribution.DVFS_CAP   -> "FREQ CAP"
-    Attribution.GOVERNOR   -> "GOVERNOR CLOCK"
-    Attribution.MIGRATION  -> "CORE MIGRATION"
-    Attribution.HOTPLUG    -> "CORE OFFLINE"
-    Attribution.CONTENTION -> "EXTERNAL LOAD"
-    Attribution.UNKNOWN    -> "TELEMETRY LIMITED"
-}
-
-fun validityFlagNames(flags: Int): List<String> = buildList {
-    if (flags and ValidityFlag.WARM_STARTED     != 0) add("WARM START")
-    if (flags and ValidityFlag.INTERFERENCE     != 0) add("INTERFERENCE")
-    if (flags and ValidityFlag.POWER_EVENT      != 0) add("POWER EVENT")
-    if (flags and ValidityFlag.FREQ_MISSING     != 0) add("NO CLOCK DATA")
-    if (flags and ValidityFlag.SHORT_RUN        != 0) add("SHORT RUN")
-    if (flags and ValidityFlag.ENV_CAPPED       != 0) add("ENV CAPPED")
-    if (flags and ValidityFlag.SUSPICIOUS_BOOST != 0) add("BOOST ANOMALY")
-    if (flags and ValidityFlag.COOLDOWN_TIMEOUT != 0) add("COOLDOWN TIMEOUT")
-    if (flags and ValidityFlag.BASELINE_EXCEEDED != 0) add("BASELINE EXCEEDED")
 }
 
 // ── Typography ─────────────────────────────────────────────────────────────────

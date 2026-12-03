@@ -75,9 +75,6 @@ fun GpuStage(
     val mem = if (bench) state.memTest else null
     val accent = if (ai != null) aiColor() else if (cpu != null) cpuColor() else if (mem != null) memColor() else if (ux != null) uxColor(ux)
         else if (bench) benchmarkColor(test) else Forge.phaseCalibration
-    val fps = state.gpuFps.coerceAtLeast(0.0)
-    val capPct = if (state.gpuBaselineFps > 0)
-        (fps / state.gpuBaselineFps * 100.0).toFloat() else 100f
 
     val activity = LocalContext.current as? android.app.Activity
     DisposableEffect(activity) {
@@ -109,15 +106,15 @@ fun GpuStage(
         // ── vignette — thin readability bands top and bottom, the scene stays clear ──
         Box(Modifier.fillMaxSize().background(
             Brush.verticalGradient(
-                0f to Forge.bg.copy(alpha = 0.7f), 0.22f to Color.Transparent,
-                0.72f to Color.Transparent, 1f to Forge.bg.copy(alpha = 0.8f)
+                0f to Forge.bg.copy(alpha = 0.5f), 0.2f to Color.Transparent,
+                0.85f to Color.Transparent, 1f to Forge.bg.copy(alpha = 0.4f)
             )
         ))
 
         // ── UX 5: the player's bar, above the run progress · UX 6: the export dialog over the dimmed render ──
         if (ux == UxTest.VIDEO) state.videoOsd?.let { osd ->
             VideoOsdBar(osd, accent, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().displayCutoutPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 78.dp))
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp))
         }
         if (ux == UxTest.EXPORT) state.exportStage?.let { st ->
             Box(Modifier.fillMaxSize().background(Forge.bg.copy(alpha = 0.55f)))
@@ -125,255 +122,8 @@ fun GpuStage(
                 .displayCutoutPadding().padding(horizontal = 24.dp, vertical = 64.dp))
         }
 
-        // ── HUD top bar ──
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(if (ai != null) "AI BENCHMARK" else if (cpu != null) "CPU BENCHMARK" else if (mem != null) "MEM BENCHMARK"
-                    else if (ux != null) "UX BENCHMARK"
-                    else if (bench) "GPU BENCHMARK" else "GPU CHANNEL", style = TextStyle(
-                    color = accent, fontSize = 9.sp, fontFamily = InstrumentMono,
-                    fontWeight = FontWeight.Bold, letterSpacing = 2.sp))
-                Spacer(Modifier.height(4.dp))
-                if (ai != null) {
-                    Text(
-                        "AI TEST ${ai.number}/${AiTest.entries.size} · ${ai.title}",
-                        style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono,
-                            fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(state.aiDetail, style = TextStyle(color = Forge.ink1, fontSize = 10.sp, fontFamily = InstrumentMono),
-                        maxLines = 1)
-                } else if (cpu != null) {
-                    Text(
-                        "CPU TEST ${cpu.number}/${com.example.thermohammer.engine.cpu.CpuTest.entries.size} · ${cpu.title}",
-                        style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono,
-                            fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(state.cpuKernel, style = TextStyle(color = Forge.ink1, fontSize = 10.sp, fontFamily = InstrumentMono),
-                        maxLines = 1)
-                } else if (mem != null) {
-                    Text(
-                        "MEM TEST ${mem.number}/${MemTest.entries.size} · ${mem.title}",
-                        style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono,
-                            fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(state.memMeasure, style = TextStyle(color = Forge.ink1, fontSize = 10.sp, fontFamily = InstrumentMono),
-                        maxLines = 1)
-                } else if (ux != null) {
-                    Text(
-                        "UX TEST ${ux.number}/${UxTest.entries.size} · ${ux.title}",
-                        style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono,
-                            fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(state.uxDetail, style = TextStyle(color = Forge.ink1, fontSize = 10.sp, fontFamily = InstrumentMono),
-                        maxLines = 1)
-                } else if (bench && test != null) {
-                    Text(
-                        "TEST ${test.number}/${BenchmarkTest.entries.size} · ${test.title}" +
-                            if (test.rayTracing) " · VULKAN RAY TRACING" else "",
-                        style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono,
-                            fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                }
-                if ((ux == null || ux == UxTest.PHOTO) && cpu == null && ai == null && mem == null) Text(
-                    "${state.gpuName.ifEmpty { "GPU" }} · 1920×1080 offscreen",
-                    style = TextStyle(color = Forge.ink1, fontSize = 10.sp, fontFamily = InstrumentMono),
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-                if (!bench) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        state.phase.displayName,
-                        style = TextStyle(color = phaseColor(state.phase), fontSize = 9.sp,
-                            fontFamily = InstrumentMono, letterSpacing = 1.5.sp)
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    val shown = if (ai != null) state.aiRate.coerceAtLeast(0.0) else if (cpu != null) state.cpuRate.coerceAtLeast(0.0)
-                        else if (mem != null) state.memRate.coerceAtLeast(0.0)
-                        else if (ux != null) state.uxValue.coerceAtLeast(0.0) else fps
-                    TickerText(
-                        value = shown.toFloat(),
-                        format = {
-                            val fine = ux == UxTest.QR || ((cpu != null || mem != null || ai != null || ux == UxTest.GALLERY || ux == UxTest.PHOTO) && it < 100f)
-                            if (fine) "%.1f".format(it) else "%,.0f".format(it)
-                        },
-                        color = if (bench) Forge.ink0 else Ramp.forCapacity(capPct),
-                        size = 36f
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (ai != null) "INF/S" else if (cpu != null) "OPS/S" else if (mem != null) state.memUnit else if (ux != null) state.uxUnit else "FPS", style = TextStyle(color = Forge.ink2, fontSize = 11.sp,
-                        fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                }
-                if (!bench) Spacer(Modifier.height(2.dp))
-                if (!bench) Text(
-                    "DELIVERED %.0f%%".format(capPct),
-                    style = TextStyle(color = Ramp.forCapacity(capPct), fontSize = 10.sp,
-                        fontFamily = InstrumentMono, letterSpacing = 1.sp)
-                )
-                if (!bench && state.gpuBaselineFps > 0) {
-                    Text(
-                        "BASELINE %.0f FPS".format(state.gpuBaselineFps),
-                        style = TextStyle(color = Forge.ink2, fontSize = 9.sp,
-                            fontFamily = InstrumentMono)
-                    )
-                }
-            }
-        }
-
-        // ── HUD bottom bar — run progress beside hold-to-abort ──
-        Row(
-            Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                .navigationBarsPadding().displayCutoutPadding().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.weight(1f)) { if (bench) BenchProgress(state) else RunProgress(state) }
-            Spacer(Modifier.width(20.dp))
-            StageHoldAbort(onStop, Modifier.width(190.dp))
-        }
-    }
-}
-
-// ── Run progress — warm-up ▸ calibrate ▸ measured, with the expected finish ──
-//   The stage is only up once the renderer runs (after cooldown), so the
-//   timeline is fixed: WARMUP_MS + CALIBRATION_MS + the chosen duration.
-
-@Composable
-private fun RunProgress(state: StressState) {
-    val warm = StressEngine.WARMUP_MS / 1000f
-    val cal = StressEngine.CALIBRATION_MS / 1000f
-    val measured = (state.testDuration.seconds ?: 300).toFloat()
-    val total = warm + cal + measured
-    val elapsed = when (state.phase) {
-        RunPhase.WARMUP, RunPhase.CALIBRATION ->            // one pre-run sample per SAMPLE_MS
-            (state.preRunIps.size * StressEngine.SAMPLE_MS / 1000f).coerceAtMost(warm + cal)
-        RunPhase.MEASURED -> warm + cal + state.elapsedSeconds
-        else -> if (state.wasCompleted) total else 0f
-    }.coerceIn(0f, total)
-    // samples land every 0.25–1 s — glide between them so the bar never jumps
-    val shown by animateFloatAsState(elapsed, tween(1000, easing = LinearEasing), label = "runProgress")
-
-    val remaining = ceil(total - elapsed).toInt().coerceAtLeast(0)
-    val context = LocalContext.current
-    val endsAt = DateFormat.getTimeFormat(context).format(Date(System.currentTimeMillis() + remaining * 1000L))
-    val step = when (state.phase) {
-        RunPhase.WARMUP -> 1
-        RunPhase.CALIBRATION -> 2
-        else -> 3
-    }
-    val label = TextStyle(fontSize = 9.sp, fontFamily = InstrumentMono, letterSpacing = 1.5.sp)
-
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text("${state.phase.displayName} · $step/3",
-                style = label.copy(color = phaseColor(state.phase), fontWeight = FontWeight.Bold))
-            Spacer(Modifier.weight(1f))
-            Text("%d%%".format((shown / total * 100).toInt()), style = label.copy(color = Forge.ink1))
-        }
-        Spacer(Modifier.height(6.dp))
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            val gap = 3.dp.toPx()
-            val radius = CornerRadius(size.height / 2)
-            var x = 0f
-            var segStart = 0f
-            for ((len, color) in listOf(warm to Forge.phaseWarmup, cal to Forge.phaseCalibration,
-                    measured to Forge.phaseMeasured)) {
-                val w = (size.width - 2 * gap) * len / total
-                drawRoundRect(color.copy(alpha = 0.2f), Offset(x, 0f), Size(w, size.height), radius)
-                val fill = ((shown - segStart) / len).coerceIn(0f, 1f)
-                if (fill > 0f) drawRoundRect(color, Offset(x, 0f), Size(w * fill, size.height), radius)
-                x += w + gap
-                segStart += len
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Text("ENDS IN %02d:%02d".format(remaining / 60, remaining % 60),
-                style = label.copy(color = Forge.ink0, fontWeight = FontWeight.Bold))
-            Spacer(Modifier.weight(1f))
-            Text("≈ $endsAt", style = label.copy(color = Forge.ink1))
-        }
-    }
-}
-
-// ── Benchmark progress — one segment per test (GPU, then UX), sized by its length ─
-
-@Composable
-private fun BenchProgress(state: StressState) {
-    val gpu = state.benchPlan.ifEmpty { BenchmarkTest.entries }
-    // (seconds, colour) per segment
-    val cpuTests = com.example.thermohammer.engine.cpu.CpuTest.entries
-    val segments = cpuTests.map { it.seconds to cpuColor() } + MemTest.entries.map { it.seconds to memColor() } +
-        gpu.map { it.seconds to benchmarkColor(it) } +
-        UxTest.entries.map { it.seconds to uxColor(it) } + AiTest.entries.map { it.seconds to aiColor() }
-    val total = segments.sumOf { it.first }.toFloat()
-    val cpuTotal = cpuTests.sumOf { it.seconds }.toFloat() + MemTest.entries.sumOf { it.seconds }   // CPU, then MEM
-    val gpuTotal = gpu.sumOf { it.seconds }.toFloat()
-    val current = state.benchTest
-    val ux = state.uxTest
-    val cpu = state.cpuTest
-    val ai = state.aiTest
-    val mem = state.memTest
-    val uxTotal = UxTest.entries.sumOf { it.seconds }.toFloat()
-    val elapsed = when {
-        ai != null -> cpuTotal + gpuTotal + uxTotal + AiTest.entries.filter { it.number < ai.number }.sumOf { it.seconds } +
-            state.aiProgress * ai.seconds
-        cpu != null -> cpuTests.filter { it.number < cpu.number }.sumOf { it.seconds } + state.cpuProgress * cpu.seconds
-        mem != null -> cpuTests.sumOf { it.seconds } + MemTest.entries.filter { it.number < mem.number }.sumOf { it.seconds } +
-            state.memProgress * mem.seconds
-        ux != null -> cpuTotal + gpuTotal + UxTest.entries.filter { it.number < ux.number }.sumOf { it.seconds } +
-            state.uxProgress * ux.seconds
-        current != null -> cpuTotal + gpu.filter { it.number < current.number }.sumOf { it.seconds }.toFloat() +
-            state.benchProgress * current.seconds
-        else -> 0f
-    }
-    val shown by animateFloatAsState(elapsed, tween(300, easing = LinearEasing), label = "benchProgress")
-    val remaining = ceil(total - elapsed).toInt().coerceAtLeast(0)
-    val label = TextStyle(fontSize = 9.sp, fontFamily = InstrumentMono, letterSpacing = 1.5.sp)
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text(when {
-                    ai != null -> "AI TEST ${ai.number} · ${ai.title}"
-                    cpu != null -> "CPU TEST ${cpu.number} · ${cpu.title}"
-                    mem != null -> "MEM TEST ${mem.number} · ${mem.title}"
-                    ux != null -> "UX TEST ${ux.number} · ${ux.title}"
-                    current != null -> "GPU TEST ${current.number} · ${current.title}"
-                    else -> "PREPARING"
-                },
-                style = label.copy(color = Forge.ink0, fontWeight = FontWeight.Bold))
-            Spacer(Modifier.weight(1f))
-            Text("%d%%".format((shown / total * 100).toInt()), style = label.copy(color = Forge.ink1))
-        }
-        Spacer(Modifier.height(6.dp))
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            val gap = 3.dp.toPx()
-            val radius = CornerRadius(size.height / 2)
-            var x = 0f
-            var segStart = 0f
-            for ((secs, color) in segments) {
-                val w = (size.width - gap * (segments.size - 1)) * secs / total
-                drawRoundRect(color.copy(alpha = 0.2f), Offset(x, 0f), Size(w, size.height), radius)
-                val fill = ((shown - segStart) / secs).coerceIn(0f, 1f)
-                if (fill > 0f) drawRoundRect(color, Offset(x, 0f), Size(w * fill, size.height), radius)
-                x += w + gap
-                segStart += secs
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text("ENDS IN %02d:%02d".format(remaining / 60, remaining % 60),
-            style = label.copy(color = Forge.ink0, fontWeight = FontWeight.Bold))
+        // ── the testing strip: section, "{i} of 5", the five-segment bar, temperature and Stop (redesign) ──
+        TestingStrip(state, onStop, Modifier.align(Alignment.TopCenter).statusBarsPadding().displayCutoutPadding())
     }
 }
 
@@ -529,49 +279,6 @@ internal fun ExportDialog(st: com.example.thermohammer.engine.ExportStage, accen
                     }, style = body.copy(fontSize = 8.sp, color = Forge.ink2), maxLines = 1)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StageHoldAbort(onStop: () -> Unit, modifier: Modifier = Modifier) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val holdProgress = remember { Animatable(0f) }
-    var holdFired by remember { mutableStateOf(false) }
-
-    LaunchedEffect(pressed) {
-        if (pressed && !holdFired) {
-            holdProgress.animateTo(1f, animationSpec = tween(600, easing = LinearEasing))
-            if (!holdFired) { holdFired = true; onStop() }
-        } else if (!pressed) {
-            holdProgress.snapTo(0f)
-            if (holdFired) holdFired = false
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.raised.copy(alpha = 0.8f))
-            .border(1.dp, Ramp.at(0.85f).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-            .clickable(interactionSource = interactionSource, indication = null) {}
-            .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(16.dp)) {
-                    drawCircle(Ramp.at(0.85f).copy(alpha = 0.25f), style = Stroke(2.5f))
-                    drawArc(Ramp.at(0.85f), -90f, 360f * holdProgress.value, false,
-                        style = Stroke(2.5f, cap = StrokeCap.Round))
-                }
-            }
-            Text(
-                if (pressed && !holdFired) "HOLDING…" else "HOLD TO ABORT",
-                style = TextStyle(color = Ramp.at(0.85f), fontSize = 11.sp,
-                    fontFamily = InstrumentMono, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            )
         }
     }
 }

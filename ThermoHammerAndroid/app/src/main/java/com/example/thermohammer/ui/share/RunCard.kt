@@ -82,6 +82,14 @@ sealed interface RunCard {
             sections = sections(result.cpuScore, result.memScore, result.gpuScore, result.uxScore, result.aiScore),
             rank = rank.takeIf { serverId != null }, highlight = highlight.takeIf { serverId != null })
 
+        /** A saved run of this phone (My phone, Home's last check): the numbers its history keeps. */
+        fun ownRecord(record: com.example.thermohammer.data.BenchmarkRecord, device: String, osVersion: String, chip: String?,
+                      rank: Int? = null, highlight: String? = null): Benchmark = Benchmark(
+            device = device, os = "Android ${record.osVersion ?: osVersion}", date = ShareLinks.date(record.timestamp), chip = chip,
+            verified = record.validityFlags == 0, url = ShareLinks.runUrl(record.serverId), mine = true, total = record.score,
+            sections = sections(record.cpuScore, record.memScore, record.gpuScore, record.uxScore, record.aiScore),
+            rank = rank.takeIf { record.serverId != null }, highlight = highlight.takeIf { record.serverId != null })
+
         /** A leaderboard run: only verified runs are on the board. [detail] adds the date when it has loaded. */
         fun leaderboardBenchmark(entry: BenchmarkDto, detail: BenchmarkDetailDto?): Benchmark = Benchmark(
             device = deviceDisplayName(entry.deviceManufacturer, entry.deviceModel),

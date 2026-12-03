@@ -8,13 +8,8 @@ import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,23 +23,26 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.thermohammer.data.SpeedCheckSession
 import com.example.thermohammer.data.SpeedCheckStore
+import com.example.thermohammer.data.Verdict
 import com.example.thermohammer.engine.SpeedCheck
 import com.example.thermohammer.engine.SpeedCheckRunner
 import com.example.thermohammer.engine.SpeedMeasurement
-import com.example.thermohammer.ui.theme.*
+import com.example.thermohammer.ui.kit.*
+import com.example.thermohammer.ui.theme.Forge
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // ─────────────────────────────────────────────────────────────────────────────
-// FIND MY LOST SPEED
+// FIND MY LOST SPEED — a pushed screen in the redesign's kit
 //
 //   intro → a 30-second check (live work/s and a sparkline) → what is holding
 //   the phone back, with the way to its setting → "I changed it — check again"
@@ -108,150 +106,168 @@ fun SpeedCheckOverlay(busy: Boolean, health: SpeedCheck.HealthNote?, onClose: ()
         onDispose { if (running) view.keepScreenOn = false }
     }
 
-    OverlayContainer {
-        OverlayCard(width = 340) {
-            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                MonoLabel("THERMOHAMMER", size = 9f)
-                Spacer(Modifier.height(6.dp))
-                MonoTitle("FIND MY LOST SPEED", size = 14f)
-                Spacer(Modifier.height(16.dp))
-                when (phase) {
-                    SpeedPhase.INTRO -> Intro(busy, error, onStart = { start(false) }, onClose = onClose)
-                    SpeedPhase.RUNNING -> Running(checkingAgain, progress, rateNow, windows, onStop = { job?.cancel() })
-                    SpeedPhase.DIAGNOSIS -> first?.let { m ->
-                        Diagnosis(m, SpeedCheck.diagnose(m, android.os.Build.MANUFACTURER, health), busy, error,
-                            onOpenSettings = { openBatterySettings(context) },
-                            onCheckAgain = { start(true) },
-                            onStartOver = { if (!busy) { store.clear(); first = null; second = null; start(false) } },
-                            onDone = onClose)
-                    }
-                    SpeedPhase.COMPARISON -> {
-                        val a = first
-                        val b = second
-                        if (a != null && b != null) Comparison(a, b, onDone = { store.clear(); onClose() })
+    val title = when (phase) {
+        SpeedPhase.INTRO -> ""                                  // the page's H1 says it
+        SpeedPhase.RUNNING -> if (checkingAgain) "Checking again" else "Checking"
+        SpeedPhase.DIAGNOSIS -> "Find my lost speed"
+        SpeedPhase.COMPARISON -> "Before and after"
+    }
+    val diagnosis = if (phase == SpeedPhase.DIAGNOSIS) first?.let { SpeedCheck.diagnose(it, android.os.Build.MANUFACTURER, health) } else null
+    KitScreen(
+        title = title, onClose = onClose, closeIcon = KitIcons.close, closeLabel = "Close",
+        bottom = {
+            when (phase) {
+                SpeedPhase.INTRO -> PrimaryAction("Start 30-second check", { start(false) }, sub = "Keep the app open", enabled = !busy)
+                SpeedPhase.RUNNING -> SecondaryAction("Stop", { job?.cancel() })
+                SpeedPhase.DIAGNOSIS -> if (diagnosis == null || diagnosis.causes.all { it.kind == SpeedCheck.Kind.NO_LOST_SPEED }) {
+                    // nothing is holding it back: no setting to change — Done leads, Check again is a fresh first check
+                    PrimaryAction("Done", onClose)
+                    SecondaryAction("Check again", { if (!busy) { store.clear(); first = null; second = null; start(false) } },
+                        enabled = !busy)
+                } else {
+                    PrimaryAction("I changed it — check again", { start(true) }, enabled = !busy)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SecondaryAction("Done", onClose, Modifier.weight(1f))
+                        SecondaryAction("Start over", { if (!busy) { store.clear(); first = null; second = null; start(false) } },
+                            Modifier.weight(1f), enabled = !busy)
                     }
                 }
+                SpeedPhase.COMPARISON -> PrimaryAction("Done", { store.clear(); onClose() })
+            }
+        }
+    ) {
+        when (phase) {
+            SpeedPhase.INTRO -> Intro(busy, error)
+            SpeedPhase.RUNNING -> Running(checkingAgain, progress, rateNow, windows)
+            SpeedPhase.DIAGNOSIS -> first?.let { m ->
+                if (diagnosis != null) Diagnosis(m, diagnosis, busy, error, onOpenSettings = { openBatterySettings(context) })
+            }
+            SpeedPhase.COMPARISON -> {
+                val a = first
+                val b = second
+                if (a != null && b != null) Comparison(a, b)
             }
         }
     }
 }
 
+/** "POWER SAVING IS ON" → "Power saving is on"; "1.42× FASTER" → "1.42× faster". */
+private fun sentence(s: String): String = s.lowercase(Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) }
+
 @Composable
-private fun Intro(busy: Boolean, error: String?, onStart: () -> Unit, onClose: () -> Unit) {
-    Text("A 30-second check of how fast your phone really runs, then what's slowing it down.",
-        style = ThermoType.data(11f, Forge.ink1), textAlign = TextAlign.Center)
-    Spacer(Modifier.height(8.dp))
-    Text("Every core works flat out for 30 seconds — keep the app open.", style = ThermoType.annotation(8f, Forge.ink2),
-        textAlign = TextAlign.Center)
+private fun Intro(busy: Boolean, error: String?) {
+    H1("Find my lost speed", modifier = Modifier.semantics { heading() })
+    Text("A 30-second check of how fast your phone really runs, then what's slowing it down.", style = Kit.body())
+    KitCard(padding = 0.dp, gap = 0.dp) {
+        Eyebrow("What it can find", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp))
+        FindRow(KitIcons.battery, Forge.amber, "Battery saver", "It caps the processor's speed")
+        RowDivider()
+        FindRow(KitIcons.bolt, Forge.amber, "A power setting", "Some phones slow down after a short burst, even when cool")
+        RowDivider()
+        FindRow(KitIcons.thermometer, Forge.emberText, "Heat", "A hot phone slows itself down to cool off")
+    }
+    Text(listOf("30 seconds", "Every core flat out", "Keep the app open").joinToString("  ·  "), style = Kit.mono(12f, Forge.ink1))
     Notices(busy, error)
-    Spacer(Modifier.height(18.dp))
-    CheckButton("START 30-SECOND CHECK", enabled = !busy, onClick = onStart)
-    Spacer(Modifier.height(8.dp))
-    SecondaryButton("CLOSE", onClose)
 }
 
 @Composable
-private fun Running(again: Boolean, progress: Float, rateNow: Double, windows: List<Double>, onStop: () -> Unit) {
-    Text(if (again) "CHECKING AGAIN" else "CHECKING", style = ThermoType.label(9f, Forge.phaseMeasured))
-    Spacer(Modifier.height(10.dp))
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Forge.ink0.copy(alpha = 0.07f))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0.01f, 1f)).fillMaxHeight().clip(RoundedCornerShape(3.dp))
-            .background(Forge.phaseMeasured))
+private fun FindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        KitIcon(icon, tint, 22.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Kit.title(15f))
+            Text(sub, style = Kit.body(13f))
+        }
     }
-    Spacer(Modifier.height(6.dp))
-    Text("SECOND %d / %d".format((progress * SpeedCheck.SECONDS).toInt().coerceAtMost(SpeedCheck.SECONDS), SpeedCheck.SECONDS),
-        style = ThermoType.annotation(8f, Forge.ink2))
-    Spacer(Modifier.height(14.dp))
-    Text(if (rateNow > 0) "%,.0f".format(rateNow) else "—", style = ThermoType.hero(46f))
-    Text("WORK UNITS / S", style = ThermoType.label(8f))
-    Spacer(Modifier.height(12.dp))
-    Sparkline(windows, Modifier.fillMaxWidth().height(70.dp))
-    Spacer(Modifier.height(8.dp))
-    Text("Burst: seconds 1–5. Sustained: seconds 11–30.", style = ThermoType.annotation(8f, Forge.ink2))
-    Spacer(Modifier.height(16.dp))
-    SecondaryButton("STOP", onStop)
 }
 
 @Composable
-private fun Diagnosis(m: SpeedMeasurement, d: SpeedCheck.Diagnosis, busy: Boolean, error: String?, onOpenSettings: () -> Unit,
-                      onCheckAgain: () -> Unit, onStartOver: () -> Unit, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Stat("BURST /S", "%,.0f".format(m.burst), Forge.ink0)
-        Stat("SUSTAINED /S", "%,.0f".format(m.sustained), Forge.ink0)
-        Stat("KEPT", "${SpeedCheck.kept(m)}%", Ramp.forCapacity(SpeedCheck.kept(m).toFloat()))
+private fun Running(again: Boolean, progress: Float, rateNow: Double, windows: List<Double>) {
+    val second = (progress * SpeedCheck.SECONDS).toInt().coerceAtMost(SpeedCheck.SECONDS)
+    Eyebrow(if (again) "Second check · after your change" else "First check")
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(if (rateNow > 0) "%,.0f".format(rateNow) else "—", style = Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+        Spacer(Modifier.width(8.dp))
+        Text("work units a second", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
     }
-    Spacer(Modifier.height(10.dp))
-    Sparkline(m.perSecond, Modifier.fillMaxWidth().height(54.dp))
-    Spacer(Modifier.height(14.dp))
-    for (c in d.causes) {
-        CauseCard(c)
-        Spacer(Modifier.height(8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionProgressBar(listOf(Forge.teal), listOf(progress.coerceIn(0f, 1f)))
+        Text("Second %d of %d".format(second, SpeedCheck.SECONDS), style = Kit.mono(12f, Forge.ink1))
     }
-    d.note?.let {
-        Text(it, style = ThermoType.annotation(9f, Forge.ink1), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    KitCard(padding = 14.dp, gap = 8.dp) {
+        Sparkline(windows, Modifier.fillMaxWidth().height(90.dp))
+        Text("Burst: seconds 1–5. Sustained: seconds 11–30.", style = Kit.body(12f))
     }
+    Text("Every core works flat out, so the phone gets a little warm. Keep the app open.", style = Kit.body(13f))
+}
+
+@Composable
+private fun Diagnosis(m: SpeedMeasurement, d: SpeedCheck.Diagnosis, busy: Boolean, error: String?, onOpenSettings: () -> Unit) {
+    val kept = SpeedCheck.kept(m)
+    val lead = d.causes.firstOrNull()?.kind ?: SpeedCheck.Kind.NO_LOST_SPEED
+    H1(when (lead) {
+        SpeedCheck.Kind.POWER_SAVING -> "Battery saver is holding it back"
+        SpeedCheck.Kind.HELD_BACK_WHILE_COOL -> "A power setting is holding it back"
+        SpeedCheck.Kind.HEAT -> "It slowed down from heat"
+        SpeedCheck.Kind.NO_LOST_SPEED -> "No lost speed found"
+    }, modifier = Modifier.semantics { heading() })
+    KitCard(padding = 16.dp, gap = 10.dp) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("$kept%", style = Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+            Spacer(Modifier.width(8.dp))
+            Text("of its burst speed kept", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
+        }
+        Sparkline(m.perSecond, Modifier.fillMaxWidth().height(64.dp))
+        Text("Burst %,.0f a second · sustained %,.0f a second".format(m.burst, m.sustained), style = Kit.mono(12f, Forge.ink1))
+    }
+    for (c in d.causes) CauseCard(c, onOpenSettings.takeIf {
+        c.kind == SpeedCheck.Kind.POWER_SAVING || c.kind == SpeedCheck.Kind.HELD_BACK_WHILE_COOL })
+    d.note?.let { Text(it, style = Kit.body(13f)) }
     Notices(busy, error)
-    Spacer(Modifier.height(12.dp))
-    if (d.causes.all { it.kind == SpeedCheck.Kind.NO_LOST_SPEED }) {
-        // nothing is holding it back: no setting to change — DONE leads, CHECK AGAIN is a fresh first check
-        PrimaryButton("DONE", onDone, accent = Forge.phaseMeasured)
-        Spacer(Modifier.height(8.dp))
-        SecondaryButton("CHECK AGAIN", onStartOver)
-    } else {
-        SecondaryButton("OPEN BATTERY SETTINGS", onOpenSettings)
-        Spacer(Modifier.height(8.dp))
-        CheckButton("I CHANGED IT — CHECK AGAIN", enabled = !busy, onClick = onCheckAgain)
-        Spacer(Modifier.height(8.dp))
-        SecondaryButton("DONE", onDone)
-        Spacer(Modifier.height(8.dp))
-        Text("START OVER", style = ThermoType.label(8f, Forge.ink2),
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !busy, onClick = onStartOver)
-                .padding(horizontal = 10.dp, vertical = 6.dp))
-    }
 }
 
 @Composable
-private fun Comparison(a: SpeedMeasurement, b: SpeedMeasurement, onDone: () -> Unit) {
+private fun Comparison(a: SpeedMeasurement, b: SpeedMeasurement) {
     val cmp = SpeedCheck.compare(a, b)
-    val color = when (cmp.change) {
-        SpeedCheck.Change.FASTER -> Forge.phaseMeasured
-        SpeedCheck.Change.SLOWER -> Ramp.at(0.68f)
-        SpeedCheck.Change.NO_CHANGE -> Forge.ink1
+    val (color, tone) = when (cmp.change) {
+        SpeedCheck.Change.FASTER -> Forge.teal to Verdict.Tone.TEAL
+        SpeedCheck.Change.SLOWER -> Forge.amber to Verdict.Tone.AMBER
+        SpeedCheck.Change.NO_CHANGE -> Forge.ink1 to Verdict.Tone.NEUTRAL
     }
-    Text(cmp.title(), style = ThermoType.hero(38f).copy(color = color), textAlign = TextAlign.Center)
-    Spacer(Modifier.height(6.dp))
-    Text(cmp.text, style = ThermoType.data(11f, Forge.ink0), textAlign = TextAlign.Center)
-    Spacer(Modifier.height(18.dp))
+    VerdictPill(sentence(cmp.title()), tone)
+    H1(cmp.text, modifier = Modifier.semantics { heading() })
     val top = maxOf(a.burst, a.sustained, b.burst, b.sustained, 1.0)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RunBars("FIRST CHECK", a, top, Forge.ink2, Modifier.weight(1f))
-        RunBars("SECOND CHECK", b, top, color, Modifier.weight(1f))
+        RunBars("First check", a, top, Forge.ink2, Modifier.weight(1f))
+        RunBars("Second check", b, top, color, Modifier.weight(1f))
     }
-    Spacer(Modifier.height(8.dp))
-    Text("Work units per second. Burst: seconds 1–5 · sustained: seconds 11–30.", style = ThermoType.annotation(8f, Forge.ink2),
-        textAlign = TextAlign.Center)
-    Spacer(Modifier.height(18.dp))
-    PrimaryButton("DONE", onDone, accent = Forge.phaseMeasured)
+    Text("Work units a second. Burst: seconds 1–5 · sustained: seconds 11–30.", style = Kit.body(12f))
 }
 
 /** One check's burst and sustained as two bars on a scale shared with the other check. */
 @Composable
 private fun RunBars(title: String, m: SpeedMeasurement, top: Double, accent: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Forge.surface).border(1.dp, Forge.hairline, RoundedCornerShape(12.dp))
-        .padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = ThermoType.label(8f))
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.height(120.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for ((label, v) in listOf("BURST" to m.burst, "SUST." to m.sustained)) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(Forge.surface).border(1.dp, Forge.hairline, RoundedCornerShape(16.dp))
+            .padding(14.dp)
+            .semantics { contentDescription = "$title: burst %,.0f, sustained %,.0f work units a second".format(m.burst, m.sustained) },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Eyebrow(title)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.height(130.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            for ((label, v) in listOf("Burst" to m.burst, "Sustained" to m.sustained)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom,
                     modifier = Modifier.fillMaxHeight()) {
-                    Text("%,.0f".format(v), style = ThermoType.data(9f, Forge.ink0, FontWeight.Bold), maxLines = 1)
-                    Spacer(Modifier.height(3.dp))
-                    Box(Modifier.width(26.dp).fillMaxHeight((v / top).toFloat().coerceIn(0.02f, 0.82f))
-                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                        .background(if (label == "BURST") accent.copy(alpha = 0.45f) else accent))
-                    Spacer(Modifier.height(3.dp))
-                    Text(label, style = ThermoType.annotation(7f, Forge.ink2), maxLines = 1)
+                    Text("%,.0f".format(v), style = Kit.mono(11f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.width(28.dp).fillMaxHeight((v / top).toFloat().coerceIn(0.02f, 0.78f))
+                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                        .background(if (label == "Burst") accent.copy(alpha = 0.45f) else accent))
+                    Spacer(Modifier.height(4.dp))
+                    Text(label, style = Kit.mono(10f, Forge.ink2), maxLines = 1)
                 }
             }
         }
@@ -259,71 +275,49 @@ private fun RunBars(title: String, m: SpeedMeasurement, top: Double, accent: Col
 }
 
 @Composable
-private fun CauseCard(c: SpeedCheck.Cause) {
-    val accent = when (c.kind) {
-        SpeedCheck.Kind.POWER_SAVING, SpeedCheck.Kind.HELD_BACK_WHILE_COOL -> Ramp.at(0.5f)
-        SpeedCheck.Kind.HEAT -> Ramp.at(0.68f)
-        SpeedCheck.Kind.NO_LOST_SPEED -> Forge.phaseMeasured
+private fun CauseCard(c: SpeedCheck.Cause, onOpenSettings: (() -> Unit)?) {
+    val (accent, icon) = when (c.kind) {
+        SpeedCheck.Kind.POWER_SAVING -> Forge.amber to KitIcons.battery
+        SpeedCheck.Kind.HELD_BACK_WHILE_COOL -> Forge.amber to KitIcons.bolt
+        SpeedCheck.Kind.HEAT -> Forge.emberText to KitIcons.thermometer
+        SpeedCheck.Kind.NO_LOST_SPEED -> Forge.teal to KitIcons.check
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.surface)
-        .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)).padding(12.dp)) {
-        Text(c.title, style = ThermoType.title(10f, accent))
-        Spacer(Modifier.height(4.dp))
-        Text(c.text, style = ThermoType.data(10f, Forge.ink0))
-        for (step in c.steps) {
-            Spacer(Modifier.height(6.dp))
-            Row {
-                Text("› ", style = ThermoType.annotation(9f, accent))
-                Text(step, style = ThermoType.annotation(9f, Forge.ink1))
-            }
+    KitCard(border = accent.copy(alpha = 0.40f), background = accent.copy(alpha = 0.05f), padding = 16.dp, gap = 8.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            KitIcon(icon, accent, 22.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(sentence(c.title), style = Kit.title(15f), modifier = Modifier.weight(1f))
         }
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: String, color: Color) {
-    Column {
-        Text(value, style = ThermoType.data(15f, color, FontWeight.Black))
-        Text(label, style = ThermoType.annotation(7f, Forge.ink2))
+        Text(c.text, style = Kit.body(14f))
+        for (step in c.steps) Row {
+            Text("›", style = Kit.title(14f, accent), modifier = Modifier.width(14.dp))
+            Text(step, style = Kit.body(13f))
+        }
+        if (onOpenSettings != null) SmallAction("Open battery settings", onOpenSettings, accent)
     }
 }
 
 @Composable
 private fun Notices(busy: Boolean, error: String?) {
-    if (busy) {
-        Spacer(Modifier.height(10.dp))
-        Text("A benchmark or stress run is active — the check can start when it has finished.",
-            style = ThermoType.annotation(9f, Ramp.at(0.5f)), textAlign = TextAlign.Center)
-    }
-    if (error != null) {
-        Spacer(Modifier.height(10.dp))
-        Text("⚠ $error", style = ThermoType.annotation(9f, Ramp.at(0.85f)), textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun CheckButton(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Forge.phaseMeasured, disabledContainerColor = Forge.ink0.copy(alpha = 0.12f))
-    ) {
-        Text(text, style = TextStyle(color = if (enabled) Forge.bg else Forge.ink0.copy(alpha = 0.4f), fontSize = 12.sp,
-            fontFamily = InstrumentMono, fontWeight = FontWeight.Bold), modifier = Modifier.padding(vertical = 4.dp))
-    }
+    if (busy) Text("A benchmark or stress test is running. The check can start when it has finished.",
+        style = Kit.body(13f, Forge.amber))
+    if (error != null) Text("The check didn't finish: $error", style = Kit.body(13f, Forge.amber))
 }
 
 /** Work units per second, one point a second, from 0 up — the check's shape at a glance. */
 @Composable
 private fun Sparkline(values: List<Double>, modifier: Modifier) {
-    Canvas(modifier.clip(RoundedCornerShape(8.dp)).background(Forge.surface)) {
+    val description = if (values.isEmpty()) "Work per second: no samples yet"
+        else "Work per second over %d seconds, from %,.0f to %,.0f".format(values.size, values.first(), values.last())
+    Canvas(modifier.clip(RoundedCornerShape(10.dp)).background(Forge.raised).semantics { contentDescription = description }) {
         if (values.size < 2) return@Canvas
         val top = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.1
         val stepX = size.width / (SpeedCheck.SECONDS - 1)
         fun pt(i: Int) = Offset(i * stepX, (size.height - (values[i] / top).toFloat() * size.height))
         val line = Path().apply { moveTo(pt(0).x, pt(0).y); for (i in 1 until values.size) lineTo(pt(i).x, pt(i).y) }
         val area = Path().apply { addPath(line); lineTo(pt(values.size - 1).x, size.height); lineTo(0f, size.height); close() }
-        drawPath(area, Brush.verticalGradient(listOf(Forge.phaseMeasured.copy(alpha = 0.3f), Color.Transparent)))
-        drawPath(line, Forge.phaseMeasured, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(area, Brush.verticalGradient(listOf(Forge.teal.copy(alpha = 0.3f), Color.Transparent)))
+        drawPath(line, Forge.teal, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
     }
 }
 

@@ -3,11 +3,10 @@ package com.example.thermohammer.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +33,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -42,6 +47,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.thermohammer.R
+import com.example.thermohammer.ui.kit.Eyebrow
+import com.example.thermohammer.ui.kit.H1
+import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.PrimaryAction
 import com.example.thermohammer.ui.theme.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -57,11 +67,11 @@ import kotlin.math.sin
 // scoring that can't be gamed, Phone Health and the heat test. Every picture
 // is drawn live (one frame clock, read only while drawing, so the pages
 // redraw without recomposing); each page plays its entrance as it slides in.
-// Shown on first launch; the "?" in the header opens it again. iOS repeats it
-// (WelcomeView.swift).
+// Shown on first launch; Home's help button opens it again. iOS repeats it
+// (WelcomeView.swift). The words, buttons and top bar follow the redesign's kit.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Opens the welcome again (the "?" in the header). */
+/** Opens the welcome again (Home's help button). */
 val LocalShowIntro = staticCompositionLocalOf<() -> Unit> { {} }
 
 private data class Page(val kicker: String, val title: String, val body: String, val accent: Color,
@@ -71,26 +81,26 @@ private data class Page(val kicker: String, val title: String, val body: String,
 fun WelcomeScreen(onDone: () -> Unit) {
     val pages = remember {
         listOf(
-            Page("THERMOHAMMER", "The benchmark that tells the truth",
+            Page("Welcome to ThermoHammer", "The benchmark that tells the truth",
                 "Five sections, scored on our server, the same test on every phone — and the only one that also tells you " +
                     "when your phone gets too hot to keep up.", Forge.phaseMeasured) { t, a -> ReactorArt(t, a) },
-            Page("01 · FIVE SECTIONS", "One honest score",
+            Page("1 of 5 · Five sections", "One honest score",
                 "Processor, memory and storage, 3D graphics with ray tracing, everyday apps, and AI image models running " +
-                    "right on your phone. Each test is 9,000 points on a Snapdragon 8 Elite.",
+                    "right on your phone. Each section is 9,000 points on a Snapdragon 8 Elite.",
                 Ramp.at(0.25f)) { t, a -> SectionsArt(t, a) },
-            Page("02 · SAME WORK EVERYWHERE", "Byte-identical on every platform",
+            Page("2 of 5 · Same work everywhere", "The same test on every device",
                 "Android, iPhone and Mac run the very same C++, the same 3D scenes and the same AI models. A score means " +
                     "the same thing on every device.", Forge.phaseCooldown) { t, a -> SameWorkArt(t, a) },
-            Page("03 · CAN'T BE GAMED", "Scored where no one can tune for it",
+            Page("3 of 5 · Fair scoring", "Scored where no one can tune for it",
                 "Phone makers have been caught boosting known benchmarks. Your raw results are signed and scored on our " +
                     "server, and only clean runs — cool, unplugged, nothing else running — reach the leaderboard.",
                 Forge.phaseCalibration) { t, a -> ServerArt(t, a) },
-            Page("04 · PHONE HEALTH", "Is your phone as fast as it should be?",
+            Page("4 of 5 · Compared with your model", "Is your phone as fast as it should be?",
                 "Every run is compared with other units of your model and with your own past runs. If it's slower, you " +
                     "find out why: heat, background apps, full storage or an update.", Ramp.at(0.5f)) { t, a -> HealthArt(t, a) },
-            Page("05 · THE HEAT TEST", "See when it starts to throttle",
-                "The stress test hammers the chip for 5 to 30 minutes and charts every second: when it slows down, how " +
-                    "far, and what caused it.", Ramp.at(0.68f)) { t, a -> HeatArt(t, a) },
+            Page("5 of 5 · Stress test", "See when it starts to slow down",
+                "The stress test runs the chip flat out for 5 to 30 minutes and charts every second: when it slows down, " +
+                    "how far, and what caused it.", Ramp.at(0.68f)) { t, a -> HeatArt(t, a) },
         )
     }
     val pager = rememberPagerState { pages.size }
@@ -110,28 +120,31 @@ fun WelcomeScreen(onDone: () -> Unit) {
                 center = Offset(size.width / 2, size.height * 0.32f), radius = size.width * 0.95f))
         }
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("⌖ THERMOHAMMER", style = ThermoType.label(10f, Forge.ink1))
-                Spacer(Modifier.weight(1f))
-                if (!last) Text("SKIP", style = ThermoType.label(10f, Forge.ink1),
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDone).padding(8.dp))
+            // top bar: the app's mark and name (as on Home), Skip until the last page
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF0D0F14))) {
+                    Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = 1.5f, scaleY = 1.5f))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("ThermoHammer", style = Kit.title(17f), modifier = Modifier.weight(1f))
+                if (!last) Box(
+                    Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onDone)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text("Skip", style = Kit.title(15f, Forge.ink1)) }
             }
             HorizontalPager(pager, Modifier.weight(1f)) { i ->
                 PageView(pages[i], i, pager, time)
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dots(pages.size, pager, pages.map { it.accent })
-                Spacer(Modifier.weight(1f))
-                val accent = pages[pager.currentPage].accent
-                val w by animateDpAsState(if (last) 168.dp else 116.dp, spring(dampingRatio = 0.8f, stiffness = 300f), label = "cta")
-                Box(
-                    Modifier.width(w).height(48.dp).clip(RoundedCornerShape(14.dp))
-                        .background(Brush.horizontalGradient(listOf(accent, lerpColor(accent, Forge.ink0, 0.25f))))
-                        .clickable { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(if (last) "GET STARTED" else "NEXT  →", style = ThermoType.title(12f, Forge.bg))
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.fillMaxWidth().semantics { contentDescription = "Page ${pager.currentPage + 1} of ${pages.size}" },
+                    contentAlignment = Alignment.Center) {
+                    Dots(pages.size, pager, pages.map { it.accent })
                 }
+                PrimaryAction(if (last) "Get started" else "Next",
+                    { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } })
             }
         }
     }
@@ -163,7 +176,7 @@ private fun PageView(page: Page, index: Int, pager: PagerState, time: State<Floa
     }
     // the picture lags its page by less than the page's margin and is gone by the time it gets there: nothing of the
     // old page shows over the new one, and no edge has to cut it off
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.Start) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.Start) {
         Box(
             Modifier.fillMaxWidth().weight(1f).graphicsLayer {
                 val o = abs(offset()).coerceAtMost(1f)
@@ -178,12 +191,11 @@ private fun PageView(page: Page, index: Int, pager: PagerState, time: State<Floa
             translationX = o * 24.dp.toPx()
             alpha = 1f - abs(o).coerceAtMost(1f)
         }) {
-            Text(page.kicker, style = ThermoType.label(10f, page.accent))
-            Spacer(Modifier.height(8.dp))
-            Text(page.title, style = TextStyle(color = Forge.ink0, fontSize = 27.sp, lineHeight = 32.sp, fontFamily = DisplayFont,
-                fontWeight = FontWeight.Medium))
+            Eyebrow(page.kicker, color = page.accent)
             Spacer(Modifier.height(10.dp))
-            Text(page.body, style = TextStyle(color = Forge.ink1, fontSize = 13.sp, lineHeight = 19.sp, fontFamily = InstrumentMono))
+            H1(page.title, size = 28f, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(10.dp))
+            Text(page.body, style = Kit.body(15f))
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -292,7 +304,7 @@ private fun SectionsArt(time: State<Float>, entrance: State<Float>) {
         // the total
         val total = (30026 * stage(appear, 0.45f, 0.55f)).toInt()
         val totalY = size.height * 0.80f
-        drawLabel(tm, "TOTAL", Offset(0f, totalY), Forge.ink2, 10f)
+        drawLabel(tm, "Total", Offset(0f, totalY), Forge.ink2, 10f)
         drawLabel(tm, "%,d".format(total), Offset(0f, totalY + 14.dp.toPx()), Forge.ink0, 30f, bold = true)
         drawLabel(tm, "CPU + MEM + GPU + UX + AI", Offset(size.width * 0.42f, totalY + 26.dp.toPx()), Forge.ink2, 9f)
     }
@@ -313,10 +325,10 @@ private fun SameWorkArt(time: State<Float>, entrance: State<Float>) {
             CornerRadius(10.dp.toPx()))
         drawRoundRect(Forge.phaseCooldown.copy(alpha = 0.6f), Offset(src.x - 62.dp.toPx(), src.y - 16.dp.toPx()),
             Size(124.dp.toPx(), 32.dp.toPx()), CornerRadius(10.dp.toPx()), style = Stroke(1.dp.toPx()))
-        drawLabelCentered(tm, "ONE TEST · ONE SEED", src, Forge.phaseCooldown, 9f)
+        drawLabelCentered(tm, "One test · one seed", src, Forge.phaseCooldown, 9f)
         val devY = size.height * 0.62f
         val xs = listOf(size.width * 0.17f, size.width * 0.5f, size.width * 0.83f)
-        val labels = listOf("ANDROID", "iPHONE", "MAC")
+        val labels = listOf("Android", "iPhone", "Mac")
         for ((k, x) in xs.withIndex()) {
             val p = stage(appear, 0.1f + k * 0.12f, 0.45f)
             val top = Offset(x, devY - 58.dp.toPx())
@@ -409,9 +421,9 @@ private fun ServerArt(time: State<Float>, entrance: State<Float>) {
             Size(14.dp.toPx(), 16.dp.toPx()), style = Stroke(2.dp.toPx()))
         drawRoundRect(Forge.phaseCalibration.copy(alpha = a), Offset(lc.x - 10.dp.toPx(), lc.y - 4.dp.toPx()),
             Size(20.dp.toPx(), 15.dp.toPx()), CornerRadius(3.dp.toPx()))
-        drawLabelCentered(tm, "SIGNED · SCORED ON THE SERVER", Offset(size.width / 2, y + 22.dp.toPx()), Forge.ink2.copy(alpha = a), 9f)
+        drawLabelCentered(tm, "Signed · scored on our server", Offset(size.width / 2, y + 22.dp.toPx()), Forge.ink2.copy(alpha = a), 9f)
         // the checks, ticking green one by one
-        val checks = listOf("UNPLUGGED", "STARTED COOL", "NOTHING ELSE RUNNING", "NO POWER SAVING")
+        val checks = listOf("Unplugged", "Started cool", "Nothing else running", "No power saving")
         for ((i, label) in checks.withIndex()) {
             val p = stage(appear, 0.3f + i * 0.13f, 0.3f)
             val cy = size.height * 0.62f + i * 26.dp.toPx()
@@ -461,7 +473,7 @@ private fun HealthArt(time: State<Float>, entrance: State<Float>) {
         val p25 = 0.47f; val p75 = 0.63f
         drawRect(Ramp.at(0.25f).copy(alpha = 0.12f * grow), Offset(p25 * size.width, base - h), Size((p75 - p25) * size.width, h))
         drawLine(Forge.ink0.copy(alpha = 0.6f * grow), Offset(0.55f * size.width, base - h * 1.05f), Offset(0.55f * size.width, base), 1.5f.dp.toPx())
-        drawLabelCentered(tm, "TYPICAL", Offset(0.55f * size.width, base - h * 1.12f), Forge.ink1.copy(alpha = grow), 9f)
+        drawLabelCentered(tm, "Typical", Offset(0.55f * size.width, base - h * 1.12f), Forge.ink1.copy(alpha = grow), 9f)
         drawLine(Forge.ink2, Offset(0f, base), Offset(size.width, base), 1.dp.toPx())
         // you: sliding in from the left
         val you = 0.08f + (0.36f - 0.08f) * stage(appear, 0.45f, 0.4f) + 0.004f * sin(t * 2f)
@@ -469,14 +481,14 @@ private fun HealthArt(time: State<Float>, entrance: State<Float>) {
         val accent = Ramp.at(0.5f)
         drawLine(accent, Offset(ux, base - h * 0.6f), Offset(ux, base), 2.dp.toPx())
         drawCircle(accent, 6.dp.toPx(), Offset(ux, base - h * 0.6f))
-        drawLabelCentered(tm, "YOU · 86%", Offset(ux, base - h * 0.6f - 16.dp.toPx()), accent, 10f, bold = true)
+        drawLabelCentered(tm, "You · 86%", Offset(ux, base - h * 0.6f - 16.dp.toPx()), accent, 10f, bold = true)
         // the reason
         val r = stage(appear, 0.8f, 0.25f)
         val boxY = base + 18.dp.toPx() + (1 - r) * 12.dp.toPx()
         drawRoundRect(Forge.surface.copy(alpha = r), Offset(0f, boxY), Size(size.width, 54.dp.toPx()), CornerRadius(10.dp.toPx()))
         drawRoundRect(accent.copy(alpha = 0.5f * r), Offset(0f, boxY), Size(size.width, 54.dp.toPx()), CornerRadius(10.dp.toPx()),
             style = Stroke(1.dp.toPx()))
-        drawLabel(tm, "▲ GPU 18% BELOW OTHER UNITS", Offset(12.dp.toPx(), boxY + 9.dp.toPx()), Ramp.at(0.85f).copy(alpha = r), 10f, bold = true)
+        drawLabel(tm, "GPU 18% below other units", Offset(12.dp.toPx(), boxY + 9.dp.toPx()), Ramp.at(0.85f).copy(alpha = r), 10f, bold = true)
         drawLabel(tm, "It throttled. Let it cool and take the case off.", Offset(12.dp.toPx(), boxY + 28.dp.toPx()),
             Forge.ink1.copy(alpha = r), 10f)
     }
@@ -515,10 +527,10 @@ private fun HeatArt(time: State<Float>, entrance: State<Float>) {
             val ox = left + onset * (right - left)
             drawLine(Ramp.at(0.85f).copy(alpha = 0.8f), Offset(ox, top), Offset(ox, bottom), 1.5f.dp.toPx(),
                 pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
-            drawLabel(tm, "THROTTLING STARTS · 4:12", Offset(ox + 6.dp.toPx(), top + 2.dp.toPx()), Ramp.at(0.85f), 9f, bold = true)
+            drawLabel(tm, "Slows down at 4:12", Offset(ox + 6.dp.toPx(), top + 2.dp.toPx()), Ramp.at(0.85f), 9f, bold = true)
         }
-        drawLabel(tm, "PERFORMANCE", Offset(left, bottom + 12.dp.toPx()), Forge.phaseMeasured, 10f, bold = true)
-        drawLabel(tm, "TEMPERATURE", Offset(size.width * 0.5f, bottom + 12.dp.toPx()), Ramp.at(0.6f), 10f, bold = true)
+        drawLabel(tm, "Speed", Offset(left, bottom + 12.dp.toPx()), Forge.phaseMeasured, 10f, bold = true)
+        drawLabel(tm, "Temperature", Offset(size.width * 0.5f, bottom + 12.dp.toPx()), Ramp.at(0.6f), 10f, bold = true)
     }
 }
 

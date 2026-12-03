@@ -77,27 +77,26 @@ object ComparisonEngine {
         val nameA = deviceDisplayName(runA.deviceManufacturer, runA.deviceModel)
         val nameB = deviceDisplayName(runB.deviceManufacturer, runB.deviceModel)
 
+        // plain words (the redesign): what each run kept, then when each first dropped below 90 % of its peak
         val summary = buildString {
-            if (winner == ComparisonWinner.RUN_A) {
-                append("$nameA demonstrated superior thermal stability (${String.format(Locale.US, "%.1f", runA.finalStability)}% vs ${String.format(Locale.US, "%.1f", runB.finalStability)}%). ")
-            } else if (winner == ComparisonWinner.RUN_B) {
-                append("$nameB demonstrated superior thermal stability (${String.format(Locale.US, "%.1f", runB.finalStability)}% vs ${String.format(Locale.US, "%.1f", runA.finalStability)}%). ")
-            } else {
-                append("Both runs demonstrated equivalent thermal performance. ")
+            val pctA = String.format(Locale.US, "%.1f%%", runA.finalStability)
+            val pctB = String.format(Locale.US, "%.1f%%", runB.finalStability)
+            when {
+                kotlin.math.abs(runA.finalStability - runB.finalStability) < 1f ->
+                    append("Both kept about the same share of their speed ($pctA and $pctB). ")
+                winner == ComparisonWinner.RUN_A -> append("$nameA kept more of its speed: $pctA against $pctB. ")
+                winner == ComparisonWinner.RUN_B -> append("$nameB kept more of its speed: $pctB against $pctA. ")
+                else -> append("Both kept the same share of their speed ($pctA). ")
             }
-
-            if (onsetA != null && onsetB != null) {
-                if (onsetA > onsetB) {
-                    append("Run A delayed thermal throttling by ${onsetA - onsetB}s longer than Run B. ")
-                } else if (onsetB > onsetA) {
-                    append("Run B delayed thermal throttling by ${onsetB - onsetA}s longer than Run A. ")
-                }
-            } else if (onsetA == null && onsetB != null) {
-                append("Run A maintained sustained performance without significant throttling, whereas Run B throttled at ${onsetB}s. ")
-            } else if (onsetB == null && onsetA != null) {
-                append("Run B maintained sustained performance without significant throttling, whereas Run A throttled at ${onsetA}s. ")
+            when {
+                onsetA != null && onsetB != null && onsetA > onsetB ->
+                    append("Run A first dropped below 90% of its peak ${onsetA - onsetB} s later than run B.")
+                onsetA != null && onsetB != null && onsetB > onsetA ->
+                    append("Run B first dropped below 90% of its peak ${onsetB - onsetA} s later than run A.")
+                onsetA == null && onsetB != null -> append("Run A never dropped below 90% of its peak; run B did after $onsetB s.")
+                onsetB == null && onsetA != null -> append("Run B never dropped below 90% of its peak; run A did after $onsetA s.")
             }
-        }
+        }.trim()
 
         return ComparisonAnalysis(
             runA = runA,

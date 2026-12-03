@@ -1,8 +1,9 @@
 package com.example.thermohammer.ui.overlays
 
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -12,15 +13,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.thermohammer.data.ComparisonEngine
 import com.example.thermohammer.data.PendingResultStore
 import com.example.thermohammer.data.PendingTestResult
@@ -28,13 +30,12 @@ import com.example.thermohammer.data.deviceDisplayName
 import com.example.thermohammer.engine.StabilityPoint
 import com.example.thermohammer.engine.StampV2
 import com.example.thermohammer.network.ApiClient
-import com.example.thermohammer.network.DeviceHammerStamp
 import com.example.thermohammer.network.HammerDto
 import com.example.thermohammer.network.toStampV2
 import com.example.thermohammer.ui.components.DualStabilityChart
-import com.example.thermohammer.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.*
+import com.example.thermohammer.ui.kit.*
+import com.example.thermohammer.ui.theme.Forge
+import java.util.Locale
 
 fun HammerDto.toPendingTestResult(): PendingTestResult {
     val durationSec = when (type) {
@@ -133,450 +134,282 @@ fun ComparisonOverlay(
                 val idx = allComparableRuns.indexOfFirst { (preB.sessionId > 0 && it.sessionId == preB.sessionId) || it.id == preB.id }
                 if (idx >= 0) selectedIndexB = idx
             }
+            // the rankings arrived after the first pick: don't open on one run compared with itself
+            if (selectedIndexA == selectedIndexB && allComparableRuns.size > 1) selectedIndexB = if (selectedIndexA == 0) 1 else 0
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Forge.bg.copy(alpha = 0.92f))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Forge.bg)
-                .border(1.dp, Forge.ink0.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
-                .clickable(enabled = false) {}
-                .padding(18.dp)
-        ) {
-            if (allComparableRuns.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("⚖️", fontSize = 40.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "UNIVERSAL RUN COMPARISON",
-                        style = TextStyle(color = Forge.ink0, fontSize = 16.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "No matching test runs available to compare. Single Thread tests can only be compared with Single Thread tests, and Multi Thread with Multi Thread.",
-                        style = TextStyle(color = Forge.ink0.copy(alpha = 0.5f), fontSize = 11.sp, fontFamily = InstrumentMono),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Forge.ink0.copy(alpha = 0.1f))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 24.dp, vertical = 10.dp)
-                    ) {
-                        Text("CLOSE", style = TextStyle(color = Forge.ink0, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                    }
+    KitScreen(title = "Compare stress tests", onClose = onDismiss, closeIcon = KitIcons.close, closeLabel = "Close") {
+        if (allComparableRuns.isEmpty()) {
+            H1("Nothing to compare yet", size = 26f)
+            Text(
+                "There are no matching stress tests to compare. A one-core test compares only with one-core tests, and an " +
+                    "all-core test with all-core tests.",
+                style = Kit.body()
+            )
+            if (isLoadingOnline) Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = Forge.teal, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Loading the rankings…", style = Kit.body(13f))
+            }
+            SecondaryAction("Close", onDismiss)
+        } else {
+            val rawRunA = allComparableRuns.getOrNull(selectedIndexA) ?: allComparableRuns.first()
+            val rawRunB = allComparableRuns.getOrNull(selectedIndexB) ?: allComparableRuns.first()
+
+            // Fetch online stamps from API if missing for Run A
+            LaunchedEffect(rawRunA.sessionId) {
+                if (rawRunA.stamps.isEmpty() && rawRunA.sessionId > 0 && !fetchedStampsMap.containsKey(rawRunA.sessionId)) {
+                    try {
+                        val stamps = ApiClient.api.fetchStamps(rawRunA.sessionId)
+                        fetchedStampsMap[rawRunA.sessionId] = stamps.map { it.toStampV2() }
+                    } catch (_: Exception) {}
                 }
-            } else {
-                val rawRunA = allComparableRuns.getOrNull(selectedIndexA) ?: allComparableRuns.first()
-                val rawRunB = allComparableRuns.getOrNull(selectedIndexB) ?: allComparableRuns.first()
+            }
 
-                // Fetch online stamps from API if missing for Run A
-                LaunchedEffect(rawRunA.sessionId) {
-                    if (rawRunA.stamps.isEmpty() && rawRunA.sessionId > 0 && !fetchedStampsMap.containsKey(rawRunA.sessionId)) {
-                        try {
-                            val stamps = ApiClient.api.fetchStamps(rawRunA.sessionId)
-                            fetchedStampsMap[rawRunA.sessionId] = stamps.map { it.toStampV2() }
-                        } catch (_: Exception) {}
-                    }
+            // Fetch online stamps from API if missing for Run B
+            LaunchedEffect(rawRunB.sessionId) {
+                if (rawRunB.stamps.isEmpty() && rawRunB.sessionId > 0 && !fetchedStampsMap.containsKey(rawRunB.sessionId)) {
+                    try {
+                        val stamps = ApiClient.api.fetchStamps(rawRunB.sessionId)
+                        fetchedStampsMap[rawRunB.sessionId] = stamps.map { it.toStampV2() }
+                    } catch (_: Exception) {}
                 }
+            }
 
-                // Fetch online stamps from API if missing for Run B
-                LaunchedEffect(rawRunB.sessionId) {
-                    if (rawRunB.stamps.isEmpty() && rawRunB.sessionId > 0 && !fetchedStampsMap.containsKey(rawRunB.sessionId)) {
-                        try {
-                            val stamps = ApiClient.api.fetchStamps(rawRunB.sessionId)
-                            fetchedStampsMap[rawRunB.sessionId] = stamps.map { it.toStampV2() }
-                        } catch (_: Exception) {}
-                    }
+            val stampsA = fetchedStampsMap[rawRunA.sessionId] ?: rawRunA.stamps
+            val stampsB = fetchedStampsMap[rawRunB.sessionId] ?: rawRunB.stamps
+
+            val runA = remember(rawRunA, stampsA) { rawRunA.copy(stamps = stampsA) }
+            val runB = remember(rawRunB, stampsB) { rawRunB.copy(stamps = stampsB) }
+
+            val analysis = remember(runA, runB) { ComparisonEngine.analyze(runA, runB) }
+
+            val pointsA = remember(runA, stampsA) {
+                if (stampsA.isNotEmpty()) {
+                    val maxVal = stampsA.maxOfOrNull { it.score.toDouble() } ?: 1.0
+                    stampsA.map { StabilityPoint((it.elapsedMs / 1000).toFloat(), ((it.score.toDouble() / maxVal) * 100.0).toFloat()) }
+                } else {
+                    listOf(StabilityPoint(0f, runA.finalStability), StabilityPoint(runA.durationSeconds.toFloat(), runA.finalStability))
                 }
-
-                val stampsA = fetchedStampsMap[rawRunA.sessionId] ?: rawRunA.stamps
-                val stampsB = fetchedStampsMap[rawRunB.sessionId] ?: rawRunB.stamps
-
-                val runA = remember(rawRunA, stampsA) { rawRunA.copy(stamps = stampsA) }
-                val runB = remember(rawRunB, stampsB) { rawRunB.copy(stamps = stampsB) }
-
-                val analysis = remember(runA, runB) { ComparisonEngine.analyze(runA, runB) }
-
-                val pointsA = remember(runA, stampsA) {
-                    if (stampsA.isNotEmpty()) {
-                        val maxVal = stampsA.maxOfOrNull { it.score.toDouble() } ?: 1.0
-                        stampsA.map { StabilityPoint((it.elapsedMs / 1000).toFloat(), ((it.score.toDouble() / maxVal) * 100.0).toFloat()) }
-                    } else {
-                        listOf(StabilityPoint(0f, runA.finalStability), StabilityPoint(runA.durationSeconds.toFloat(), runA.finalStability))
-                    }
+            }
+            val pointsB = remember(runB, stampsB) {
+                if (stampsB.isNotEmpty()) {
+                    val maxVal = stampsB.maxOfOrNull { it.score.toDouble() } ?: 1.0
+                    stampsB.map { StabilityPoint((it.elapsedMs / 1000).toFloat(), ((it.score.toDouble() / maxVal) * 100.0).toFloat()) }
+                } else {
+                    listOf(StabilityPoint(0f, runB.finalStability), StabilityPoint(runB.durationSeconds.toFloat(), runB.finalStability))
                 }
-                val pointsB = remember(runB, stampsB) {
-                    if (stampsB.isNotEmpty()) {
-                        val maxVal = stampsB.maxOfOrNull { it.score.toDouble() } ?: 1.0
-                        stampsB.map { StabilityPoint((it.elapsedMs / 1000).toFloat(), ((it.score.toDouble() / maxVal) * 100.0).toFloat()) }
-                    } else {
-                        listOf(StabilityPoint(0f, runB.finalStability), StabilityPoint(runB.durationSeconds.toFloat(), runB.finalStability))
-                    }
+            }
+
+            val nameA = deviceDisplayName(runA.deviceManufacturer, runA.deviceModel)
+            val nameB = deviceDisplayName(runB.deviceManufacturer, runB.deviceModel)
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Eyebrow("Stress test · " + if (targetThreadingType == 0) "one core" else "all cores")
+                Text("Pick two runs: your own, or any on the rankings.", style = Kit.body(14f))
+            }
+
+            // the two runs (Run A, Run B), each a menu of every comparable run
+            RunPicker(
+                label = "Run A",
+                accentColor = RunAColor,
+                selectedIndex = selectedIndexA,
+                runs = allComparableRuns,
+                onSelectIndex = { selectedIndexA = it },
+                isLoadingStamps = stampsA.isEmpty() && rawRunA.sessionId > 0
+            )
+            RunPicker(
+                label = "Run B",
+                accentColor = RunBColor,
+                selectedIndex = selectedIndexB,
+                runs = allComparableRuns,
+                onSelectIndex = { selectedIndexB = it },
+                isLoadingStamps = stampsB.isEmpty() && rawRunB.sessionId > 0
+            )
+
+            // speed over time, both runs on one chart
+            DualStabilityChart(
+                pointsA = pointsA,
+                labelA = runA.deviceModel,
+                pointsB = pointsB,
+                labelB = runB.deviceModel,
+                modifier = Modifier.semantics {
+                    val endA = "%.0f%%".format(Locale.US, pointsA.lastOrNull()?.score ?: 0f)
+                    val endB = "%.0f%%".format(Locale.US, pointsB.lastOrNull()?.score ?: 0f)
+                    contentDescription = "Speed over time, as a share of each run's peak. Run A, $nameA, ends at $endA; " +
+                        "run B, $nameB, ends at $endB."
                 }
+            )
 
-                val modeText = if (targetThreadingType == 0) "1 THREAD" else "MULTI THREAD"
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // Top Header Bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    "⚖️ COMPARISON ENGINE",
-                                    style = TextStyle(color = Forge.ink0, fontSize = 16.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Forge.phaseMeasured.copy(alpha = 0.15f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(modeText, style = TextStyle(color = Forge.phaseMeasured, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                                }
-                            }
-                            Text(
-                                "Side-by-side benchmark comparison",
-                                style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 9.sp, fontFamily = InstrumentMono)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Forge.ink0.copy(alpha = 0.08f))
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("✕", color = Forge.ink0, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                        }
-                    }
-
-                    // Run Selectors with Dropdown Spinners (Run A vs Run B)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RunSpinnerDropdown(
-                            label = "RUN A",
-                            accentColor = Forge.phaseMeasured,
-                            selectedIndex = selectedIndexA,
-                            runs = allComparableRuns,
-                            onSelectIndex = { selectedIndexA = it },
-                            isLoadingStamps = stampsA.isEmpty() && rawRunA.sessionId > 0,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        RunSpinnerDropdown(
-                            label = "RUN B",
-                            accentColor = Forge.phaseCalibration,
-                            selectedIndex = selectedIndexB,
-                            runs = allComparableRuns,
-                            onSelectIndex = { selectedIndexB = it },
-                            isLoadingStamps = stampsB.isEmpty() && rawRunB.sessionId > 0,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // Dual Stability Chart Overlay
-                    DualStabilityChart(
-                        pointsA = pointsA,
-                        labelA = runA.deviceModel,
-                        pointsB = pointsB,
-                        labelB = runB.deviceModel
-                    )
-
-                    // Key Metric Analytical Comparison Grid
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Forge.surface)
-                            .border(1.dp, Forge.ink0.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("⚡ DIAGNOSTIC METRICS COMPARISON", style = TextStyle(color = Forge.ink0.copy(alpha = 0.5f), fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricCompareCard(
-                                title = "FINAL STABILITY",
-                                valA = "%.1f%%".format(Locale.US, runA.finalStability),
-                                valB = "%.1f%%".format(Locale.US, runB.finalStability),
-                                deltaText = null,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricCompareCard(
-                                title = "PEAK SCORE (IPS)",
-                                valA = "%,d".format(Locale.US, analysis.peakScoreA.toLong()),
-                                valB = "%,d".format(Locale.US, analysis.peakScoreB.toLong()),
-                                deltaText = "%+.1f%%".format(Locale.US, analysis.peakScoreDeltaPct),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricCompareCard(
-                                title = "THROTTLE ONSET",
-                                valA = analysis.throttleOnsetTimeA?.let { "${it}s" } ?: "No Throttle",
-                                valB = analysis.throttleOnsetTimeB?.let { "${it}s" } ?: "No Throttle",
-                                deltaText = null,
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricCompareCard(
-                                title = "AVG SCORE (IPS)",
-                                valA = "%,d".format(Locale.US, analysis.avgScoreA.toLong()),
-                                valB = "%,d".format(Locale.US, analysis.avgScoreB.toLong()),
-                                deltaText = "%+.1f%%".format(Locale.US, analysis.avgScoreDeltaPct),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    // Automated Analytical Summary Card
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Forge.surface, Forge.raised)
-                                )
-                            )
-                            .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
-                            .padding(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("🤖", fontSize = 16.sp)
-                            Text(
-                                "ANALYTICAL ENGINE INSIGHTS",
-                                style = TextStyle(color = Forge.phaseMeasured, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            analysis.summaryText,
-                            style = TextStyle(color = Forge.ink0.copy(alpha = 0.9f), fontSize = 11.sp, lineHeight = 16.sp)
-                        )
-                    }
-
-                    Spacer(Modifier.height(16.dp))
+            // the numbers side by side
+            KitCard(padding = 16.dp, gap = 0.dp) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1.1f))
+                    SideLabel("Run A", RunAColor, Modifier.weight(1f))
+                    SideLabel("Run B", RunBColor, Modifier.weight(1f))
                 }
+                MetricRow(
+                    title = "Stability",
+                    caption = "speed kept",
+                    valA = "%.1f%%".format(Locale.US, runA.finalStability),
+                    valB = "%.1f%%".format(Locale.US, runB.finalStability),
+                    deltaPct = null
+                )
+                RowDivider()
+                MetricRow(
+                    title = "Peak speed",
+                    caption = "work units/s",
+                    valA = workUnits(analysis.peakScoreA.toDouble()),
+                    valB = workUnits(analysis.peakScoreB.toDouble()),
+                    deltaPct = analysis.peakScoreDeltaPct
+                )
+                RowDivider()
+                MetricRow(
+                    title = "Average speed",
+                    caption = "work units/s",
+                    valA = workUnits(analysis.avgScoreA.toDouble()),
+                    valB = workUnits(analysis.avgScoreB.toDouble()),
+                    deltaPct = analysis.avgScoreDeltaPct
+                )
+                RowDivider()
+                MetricRow(
+                    title = "First drop under 90%",
+                    caption = "of its peak",
+                    valA = analysis.throttleOnsetTimeA?.let { "$it s" } ?: "Never",
+                    valB = analysis.throttleOnsetTimeB?.let { "$it s" } ?: "Never",
+                    deltaPct = null
+                )
+            }
+
+            // what the comparison finds, in words
+            KitCard {
+                Text("What we see", style = Kit.title(15f))
+                Text(analysis.summaryText.trim(), style = Kit.body(14f))
             }
         }
     }
 }
 
+/** The two sides' colours: the same pair the speed chart draws them in. */
+private val RunAColor get() = Forge.phaseMeasured
+private val RunBColor get() = Forge.phaseCalibration
+
+/** "Run A" with its colour dot, so the colour never stands alone. */
 @Composable
-private fun RunSpinnerDropdown(
+private fun SideLabel(text: String, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        SectionDot(color)
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = Kit.title(13f, Forge.ink1), maxLines = 1)
+    }
+}
+
+/** One run picker: "Run A", the run's phone and where it comes from, and a menu of every comparable run. */
+@Composable
+private fun RunPicker(
     label: String,
     accentColor: Color,
     selectedIndex: Int,
     runs: List<PendingTestResult>,
     onSelectIndex: (Int) -> Unit,
-    isLoadingStamps: Boolean,
-    modifier: Modifier = Modifier
+    isLoadingStamps: Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
     val currentRun = runs.getOrNull(selectedIndex) ?: runs.firstOrNull()
+    val shape = RoundedCornerShape(16.dp)
 
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(accentColor.copy(alpha = 0.06f))
-            .border(1.dp, accentColor.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
-            .padding(10.dp)
-    ) {
+    Box(Modifier.fillMaxWidth()) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(Forge.surface)
+                .border(1.dp, accentColor.copy(alpha = 0.45f), shape)
+                .clickable(role = Role.Button, onClickLabel = "Choose $label") { expanded = true }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, style = TextStyle(color = accentColor, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
+            SectionDot(accentColor, 10.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Eyebrow(label)
+                Text(
+                    currentRun?.let { deviceDisplayName(it.deviceManufacturer, it.deviceModel) } ?: "Choose a run",
+                    style = Kit.title(15f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                currentRun?.let {
+                    Text(runSource(it) + " · stability %.1f%%".format(Locale.US, it.finalStability), style = Kit.mono(11f, Forge.ink2),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (isLoadingStamps) {
-                CircularProgressIndicator(Modifier.size(10.dp), color = accentColor, strokeWidth = 1.5.dp)
+                CircularProgressIndicator(Modifier.size(14.dp).semantics { contentDescription = "Loading the run" },
+                    color = accentColor, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
             }
+            KitIcon(KitIcons.chevron, Forge.ink2, 18.dp, Modifier.graphicsLayer { rotationZ = 90f })
         }
-        Spacer(Modifier.height(6.dp))
 
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Forge.ink0.copy(alpha = 0.06f))
-                    .border(1.dp, Forge.ink0.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-                    .clickable { expanded = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = currentRun?.let { deviceDisplayName(it.deviceManufacturer, it.deviceModel) } ?: "Select Device",
-                        style = TextStyle(color = Forge.ink0, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (currentRun?.id?.startsWith("online_") == true) "Global Leaderboard" else "Local Run",
-                        style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 8.sp, fontFamily = InstrumentMono)
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-                Text("▼", color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier
-                    .background(Forge.raised)
-                    .border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-            ) {
-                runs.forEachIndexed { idx, item ->
-                    val isOnline = item.id.startsWith("online_")
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    if (isOnline) "🌐 ${deviceDisplayName(item.deviceManufacturer, item.deviceModel)}" else "📱 ${deviceDisplayName(item.deviceManufacturer, item.deviceModel)}",
-                                    style = TextStyle(
-                                        color = if (idx == selectedIndex) accentColor else Forge.ink0,
-                                        fontSize = 11.sp,
-                                        fontFamily = InstrumentMono,
-                                        fontWeight = if (idx == selectedIndex) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                )
-                                Text(
-                                    "Stability: %.1f%%".format(Locale.US, item.finalStability),
-                                    style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 9.sp, fontFamily = InstrumentMono)
-                                )
-                            }
-                        },
-                        onClick = {
-                            onSelectIndex(idx)
-                            expanded = false
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Forge.raised)
+        ) {
+            runs.forEachIndexed { idx, item ->
+                val selected = idx == selectedIndex
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                deviceDisplayName(item.deviceManufacturer, item.deviceModel),
+                                style = Kit.title(14f, if (selected) accentColor else Forge.ink0)
+                            )
+                            Text(
+                                runSource(item) + " · stability %.1f%%".format(Locale.US, item.finalStability) +
+                                    if (selected) " · chosen" else "",
+                                style = Kit.mono(11f, Forge.ink2)
+                            )
                         }
-                    )
-                }
+                    },
+                    onClick = {
+                        onSelectIndex(idx)
+                        expanded = false
+                    },
+                    modifier = Modifier.heightIn(min = 52.dp)
+                )
             }
         }
     }
 }
 
+/** Work units per second, whole up to a million, then "1.74 M" / "1.74 B" so both columns fit (iPhones count in billions). */
+private fun workUnits(v: Double): String = when {
+    v >= 1e9 -> "%.2f B".format(Locale.US, v / 1e9)
+    v >= 1e6 -> "%.2f M".format(Locale.US, v / 1e6)
+    else -> "%,d".format(Locale.US, v.toLong())
+}
+
+/** Where a run comes from: this phone's own saved runs, or the rankings. */
+private fun runSource(run: PendingTestResult): String =
+    if (run.id.startsWith("online_")) "From the rankings" else "Saved on this phone"
+
+/** One number for both runs; [deltaPct] (B against A, %) in words under B. */
 @Composable
-private fun MetricCompareCard(
-    title: String,
-    valA: String,
-    valB: String,
-    deltaText: String?,
-    modifier: Modifier = Modifier
-) {
-    val cyan  = Forge.phaseMeasured
-    val amber = Forge.phaseCalibration
-    val green = Forge.phaseMeasured
-    val red   = Ramp.at(0.85f)
-
-    val deltaColor = deltaText?.let { d ->
-        if (d.startsWith("+")) green else red
-    }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.ink0.copy(alpha = 0.03f))
-            .border(1.dp, Forge.ink0.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // Title
-        Text(
-            title,
-            style = TextStyle(
-                color = Forge.ink0.copy(alpha = 0.4f),
-                fontSize = 8.sp,
-                fontFamily = InstrumentMono,
-                fontWeight = FontWeight.Bold
-            )
-        )
-
-        // RUN A
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                "RUN A",
-                style = TextStyle(color = cyan, fontSize = 7.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.SemiBold)
-            )
-            Text(
-                valA,
-                style = TextStyle(color = Forge.ink0, fontSize = 12.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold),
-                maxLines = 1
-            )
+private fun MetricRow(title: String, caption: String, valA: String, valB: String, deltaPct: Float?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1.1f)) {
+            Text(title, style = Kit.title(14f))
+            Text(caption, style = Kit.body(12f))
         }
-
-        // Divider
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(Forge.ink0.copy(alpha = 0.06f))
-        )
-
-        // RUN B
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(
-                    "RUN B",
-                    style = TextStyle(color = amber, fontSize = 7.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.SemiBold)
-                )
-                if (deltaText != null && deltaColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(deltaColor.copy(alpha = 0.15f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            deltaText,
-                            style = TextStyle(
-                                color = deltaColor,
-                                fontSize = 7.sp,
-                                fontFamily = InstrumentMono,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                }
-            }
-            Text(
-                valB,
-                style = TextStyle(color = Forge.ink0, fontSize = 12.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold),
-                maxLines = 1
+        Text(valA, style = Kit.mono(14f, Forge.ink0, FontWeight.Bold), textAlign = TextAlign.End, maxLines = 1,
+            modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text(valB, style = Kit.mono(14f, Forge.ink0, FontWeight.Bold), textAlign = TextAlign.End, maxLines = 1)
+            if (deltaPct != null) Text(
+                when {
+                    deltaPct > 0.05f -> "%.1f%% higher".format(Locale.US, deltaPct)
+                    deltaPct < -0.05f -> "%.1f%% lower".format(Locale.US, -deltaPct)
+                    else -> "same"
+                },
+                style = Kit.mono(11f, Forge.ink1), textAlign = TextAlign.End, maxLines = 1
             )
         }
     }

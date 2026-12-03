@@ -15,21 +15,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.thermohammer.engine.ClusterTopology
 import com.example.thermohammer.engine.CpuCoreFreq
+import com.example.thermohammer.ui.kit.Eyebrow
+import com.example.thermohammer.ui.kit.Kit
 import com.example.thermohammer.ui.theme.*
 import kotlin.math.min
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CORE CONSTELLATION — worker throughput grouped over the real CPU topology.
+// PROCESSOR CORES — each core's clock speed, grouped the way the chip groups them,
+// and each worker thread's work against its own start.
 //
-//   · per-cluster cards named LITTLE / MID / BIG / PRIME by clock ceiling
-//   · per-core radial gauges show scaling_cur_freq ratio (real telemetry)
-//   · worker-throughput gauges remain separate + honest "not pinned" footnote
+//   · one card per cluster, named by its top clock: efficiency / middle / performance / fastest
+//   · per-core rings show scaling_cur_freq ÷ the core's top clock (real readings), and a cap when one is imposed
+//   · the worker threads' rings stay separate, with the honest note that Android moves them between cores
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -42,27 +46,26 @@ fun CoreStatusView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(Forge.surface)
-            .cornerTicks(Forge.ink2.copy(alpha = 0.5f))
-            .border(1.dp, Forge.hairline, RoundedCornerShape(20.dp))
+            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
-        Text("⬡  CPU CONSTELLATION", style = ThermoType.title(10f))
+        Eyebrow("Processor cores")
         Spacer(Modifier.height(4.dp))
-        Text("core clocks grouped by real cluster topology", style = ThermoType.annotation(7.5f))
+        Text("How fast each core runs now, against its top speed, grouped as the chip groups them.", style = Kit.body(12f))
         Spacer(Modifier.height(12.dp))
 
-        // ── Cluster constellation ────────────────────────────────────────────
+        // ── One card per cluster ─────────────────────────────────────────────
         if (topology != null && cpuFrequencies.isNotEmpty()) {
             val order = topology.maxKHzPerCluster.indices.sortedBy { topology.maxKHzPerCluster[it] }
             order.forEachIndexed { rank, ci ->
                 val cores = topology.clusters[ci]
                 val maxGHz = topology.maxKHzPerCluster[ci] / 1_000_000.0
-                val name = clusterName(rank, order.size)
+                val name = clusterName(rank, order.size, cores.size)
                 ClusterCard(
                     name = name,
-                    ghzLabel = "%.2f GHZ".format(maxGHz),
+                    ghzLabel = "up to %.2f GHz".format(maxGHz),
                     cores = cores,
                     freqs = cpuFrequencies,
                     accent = clusterAccent(rank, order.size)
@@ -71,10 +74,10 @@ fun CoreStatusView(
             }
         }
 
-        // ── Worker throughput gauges ─────────────────────────────────────────
+        // ── The worker threads ───────────────────────────────────────────────
         if (coreImpacts.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
-            Text("WORKER THROUGHPUT", style = ThermoType.label(8.5f))
+            Eyebrow("Each thread's work")
             Spacer(Modifier.height(8.dp))
             val rows = coreImpacts.chunked(4)
             rows.forEachIndexed { rowIdx, row ->
@@ -91,26 +94,29 @@ fun CoreStatusView(
                 Spacer(Modifier.height(10.dp))
             }
             Text(
-                "workers are scheduler-managed — not pinned to cores",
-                style = ThermoType.annotation(7.5f)
+                "Against each thread's own starting speed. Android moves the threads between cores; they aren't tied to one.",
+                style = Kit.body(12f, Forge.ink2)
             )
         }
     }
 }
 
-private fun clusterName(rank: Int, total: Int): String = when {
-    total <= 1 -> "UNIFIED"
-    total == 2 -> if (rank == 0) "LITTLE" else "BIG"
-    rank == 0 -> "LITTLE"
-    rank == total - 1 -> "PRIME"
-    else -> "MID"
+private fun clusterName(rank: Int, total: Int, cores: Int): String {
+    val plural = cores != 1
+    return when {
+        total <= 1 -> "All cores"
+        total == 2 -> if (rank == 0) "Efficiency " + (if (plural) "cores" else "core") else "Performance " + (if (plural) "cores" else "core")
+        rank == 0 -> "Efficiency " + (if (plural) "cores" else "core")
+        rank == total - 1 -> "Fastest " + (if (plural) "cores" else "core")
+        else -> "Middle " + (if (plural) "cores" else "core")
+    }
 }
 
 private fun clusterAccent(rank: Int, total: Int): Color = when {
     total <= 1 -> Forge.phaseMeasured
-    rank == 0 -> Forge.phasePreFlight        // little = cool
-    rank == total - 1 -> Ramp.at(0.62f)      // prime = ember
-    else -> Forge.phaseCalibration           // mid = violet
+    rank == 0 -> Forge.phasePreFlight        // efficiency = cool blue
+    rank == total - 1 -> Ramp.at(0.62f)      // fastest = ember
+    else -> Forge.phaseCalibration           // middle = violet
 }
 
 @Composable
@@ -126,23 +132,16 @@ private fun ClusterCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(Forge.raised)
-            .border(1.dp, accent.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
+            .border(1.dp, Forge.hairline, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                name,
-                style = TextStyle(
-                    color = accent, fontSize = 9.sp, fontFamily = InstrumentMono,
-                    fontWeight = FontWeight.Black, letterSpacing = 1.5.sp
-                )
-            )
-            Text(
-                "  ×${cores.size}",
-                style = ThermoType.data(9f, Forge.ink1, FontWeight.Bold)
-            )
+            Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(accent))
+            Spacer(Modifier.width(8.dp))
+            Text(name, style = Kit.title(13f, Forge.ink0))
+            Text("  ×${cores.size}", style = Kit.mono(12f, Forge.ink1))
             Spacer(Modifier.weight(1f))
-            Text(ghzLabel, style = ThermoType.annotation(8f, accent.copy(alpha = 0.8f)))
+            Text(ghzLabel, style = Kit.mono(11f, Forge.ink2))
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -154,7 +153,7 @@ private fun ClusterCard(
     }
 }
 
-/** Per-core radial gauge — arc = scaling_cur / hw max; wireframe when offline. */
+/** Per-core ring — arc = scaling_cur ÷ the core's top clock; empty when the core is switched off. */
 @Composable
 private fun CoreFreqGauge(core: Int, freq: CpuCoreFreq?, accent: Color, modifier: Modifier = Modifier) {
     val ratio = ((freq?.percentOfMax ?: 0) / 100f).coerceIn(0f, 1f)
@@ -162,8 +161,13 @@ private fun CoreFreqGauge(core: Int, freq: CpuCoreFreq?, accent: Color, modifier
     val online = freq?.isOnline == true
 
     val animRatio by animateFloatAsState(ratio, tween(400, easing = FastOutSlowInEasing), label = "core_freq_$core")
+    val description = when {
+        !online -> "Core $core: switched off"
+        cap != null && cap < 100 -> "Core $core: ${(ratio * 100).toInt()}% of its top speed, capped at $cap%"
+        else -> "Core $core: ${(ratio * 100).toInt()}% of its top speed"
+    }
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.semantics { contentDescription = description }) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(46.dp)) {
                 val stroke = 4.dp.toPx()
@@ -176,47 +180,49 @@ private fun CoreFreqGauge(core: Int, freq: CpuCoreFreq?, accent: Color, modifier
                 drawArc(Forge.hairline, -90f, 360f, false, tl, sz, style = Stroke(stroke))
 
                 if (online) {
-                    // cap limit arc — the imposed ceiling marker (throttle evidence)
+                    // the imposed ceiling, when there is one (a sign of throttling)
                     if (cap != null && cap < 100) {
                         drawArc(
                             Ramp.at(0.85f).copy(alpha = 0.5f), -90f, 360f * cap / 100f, false,
                             tl, sz, style = Stroke(stroke + 2f)
                         )
                     }
-                    // current freq arc
+                    // current clock
                     drawArc(
                         Ramp.at(1f - animRatio), -90f, 360f * animRatio, false,
                         tl, sz, style = Stroke(stroke, cap = StrokeCap.Round)
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    if (online) "%d%%".format((animRatio * 100).toInt()) else "OFF",
-                    style = TextStyle(
-                        color = if (online) Forge.ink0 else Forge.ink2.copy(alpha = 0.5f),
-                        fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold
-                    )
-                )
-            }
+            Text(
+                if (online) "%d%%".format((animRatio * 100).toInt()) else "Off",
+                style = Kit.mono(10f, if (online) Forge.ink0 else Forge.ink2, FontWeight.Bold)
+            )
         }
         Spacer(Modifier.height(3.dp))
-        Text("C$core", style = ThermoType.annotation(7f, accent.copy(alpha = 0.8f)))
+        Text("Core $core", style = Kit.mono(10f, Forge.ink1), maxLines = 1, overflow = TextOverflow.Clip)
         if (cap != null && cap < 100 && online) {
-            Text("CAP $cap%", style = TextStyle(
-                color = Ramp.at(0.85f), fontSize = 6.5.sp,
-                fontFamily = InstrumentMono, fontWeight = FontWeight.Bold
-            ))
+            Text("Max $cap%", style = Kit.mono(10f, Forge.emberText, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Clip)
         }
     }
 }
 
-/** Worker throughput ring — throughput vs the worker's own calibration baseline. */
+/** A worker thread's ring — its work against its own starting speed. */
 @Composable
 fun WorkerGauge(index: Int, impact: Float, modifier: Modifier = Modifier) {
     val anim by animateFloatAsState(impact, tween(500, easing = FastOutSlowInEasing), label = "worker_$index")
     val isIdle = anim <= 0.5f
     val ringColor = if (isIdle) Forge.ink2.copy(alpha = 0.4f) else Ramp.forCapacity(anim)
+    val valueText = when {
+        isIdle -> "Idle"
+        anim >= 99.5f -> "100%"
+        else -> "−${(100f - anim).toInt()}%"
+    }
+    val description = when {
+        isIdle -> "Thread $index: idle"
+        anim >= 99.5f -> "Thread $index: at its starting speed"
+        else -> "Thread $index: ${(100f - anim).toInt()}% below its starting speed"
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -225,9 +231,10 @@ fun WorkerGauge(index: Int, impact: Float, modifier: Modifier = Modifier) {
             .background(Forge.raised)
             .border(1.dp, Forge.hairline, RoundedCornerShape(14.dp))
             .padding(vertical = 10.dp)
+            .semantics { contentDescription = description }
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(60.dp)) {
-            Canvas(Modifier.size(60.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(56.dp)) {
+            Canvas(Modifier.size(56.dp)) {
                 val stroke = 5.dp.toPx()
                 val r = (min(size.width, size.height) - stroke) / 2f
                 val c = Offset(size.width / 2, size.height / 2)
@@ -241,20 +248,9 @@ fun WorkerGauge(index: Int, impact: Float, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("W$index", style = ThermoType.annotation(7f))
-                Text(
-                    when {
-                        isIdle -> "IDLE"
-                        anim >= 99.5f -> "100%"
-                        else -> "-${(100f - anim).toInt()}%"
-                    },
-                    style = TextStyle(
-                        color = if (isIdle) Forge.ink2.copy(alpha = 0.6f) else ringColor,
-                        fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold
-                    )
-                )
-            }
+            Text(valueText, style = Kit.mono(12f, if (isIdle) Forge.ink2 else Forge.ink0, FontWeight.Bold))
         }
+        Spacer(Modifier.height(4.dp))
+        Text("Thread $index", style = Kit.mono(10f, Forge.ink1), maxLines = 1)
     }
 }

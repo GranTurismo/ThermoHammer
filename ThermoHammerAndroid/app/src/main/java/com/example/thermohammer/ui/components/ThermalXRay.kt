@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.thermohammer.engine.StressState
 import com.example.thermohammer.engine.ThermalState
+import com.example.thermohammer.ui.kit.Eyebrow
+import com.example.thermohammer.ui.kit.Kit
 import com.example.thermohammer.ui.theme.*
 import com.example.thermohammer.ui.xray.XRayFrame
 import com.example.thermohammer.ui.xray.XRayMapper
@@ -47,10 +50,10 @@ import com.example.thermohammer.ui.xray.XRayUnit
 import kotlin.math.max
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THERMAL X-RAY
+// WHERE IT'S WARM (was "Thermal X-ray")
 //
 //   A schematic phone, seen from the back, with every part we can actually read
-//   lit by its own sensor. Rules of the instrument:
+//   lit by its own sensor. Rules:
 //     · a region glows ONLY when a real thermal zone backs it — no interpolation
 //       across the body, no invented temperatures
 //     · a region with no sensor is hatched and says so
@@ -61,7 +64,7 @@ import kotlin.math.max
 
 private const val BODY_ASPECT = 0.47f          // width / height of the schematic body
 private val GUTTER = 88.dp                      // callout column on each side
-private val CALLOUT_H = 36.dp
+private val CALLOUT_H = 38.dp
 private val BODY_PAD = 16.dp                    // room for the skin-rim bloom
 
 // ── Schematic geometry — everything is a function of the body rect ───────────
@@ -95,6 +98,20 @@ private class XRayNode(
     val slot: Float,                // callout centre as a fraction of body height
     val anchor: (Rect) -> Offset    // where the leader line lands on the body
 )
+
+/** The part's name for people (the mapper's labels are capitals: "CPU / SOC", "LOGIC BOARD"). */
+private fun partName(r: XRayRegion): String = when (r) {
+    XRayRegion.CPU -> "Processor"
+    XRayRegion.GPU -> "Graphics"
+    XRayRegion.NPU -> "AI chip"
+    XRayRegion.MEM -> "Memory"
+    XRayRegion.CAMERA -> "Camera"
+    XRayRegion.MODEM -> "Modem"
+    XRayRegion.BOARD -> "Board"
+    XRayRegion.BATTERY -> "Battery"
+    XRayRegion.CHARGER -> "USB port"
+    XRayRegion.SKIN -> "Surface"
+}
 
 private val NODES = listOf(
     XRayNode(XRayRegion.CAMERA, true, 0.07f) { cameraRect(it).center },
@@ -151,42 +168,36 @@ fun ThermalXRayCard(state: StressState, modifier: Modifier = Modifier) {
 
     val total = XRayRegion.entries.size
     val live = frame.instrumented
-    val statusColor = when {
-        live == total -> Forge.phaseMeasured
-        live >= total / 2 -> Ramp.at(0.5f)
-        else -> Forge.ink1
-    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(Forge.surface)
-            .cornerTicks(Forge.ink2.copy(alpha = 0.5f))
-            .border(1.dp, Forge.hairline, RoundedCornerShape(20.dp))
+            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
         // ── Header ────────────────────────────────────────────────────────────
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
-                Text("THERMAL X-RAY", style = ThermoType.title(10f))
+                Eyebrow("Where it's warm")
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "$live OF $total REGIONS INSTRUMENTED",
-                    style = ThermoType.annotation(7f, statusColor)
+                    "$live of $total parts have a sensor this app can read",
+                    style = Kit.body(12f)
                 )
             }
-            XRayChip("LIVE", selected = !showPeak) { showPeak = false }
+            XRayChip("Now", selected = !showPeak) { showPeak = false }
             Spacer(Modifier.width(6.dp))
-            XRayChip("PEAK", selected = showPeak) { showPeak = true }
+            XRayChip("Hottest", selected = showPeak) { showPeak = true }
         }
         Spacer(Modifier.height(10.dp))
 
         // ── The body ──────────────────────────────────────────────────────────
         val summary = remember(shown) {
             shown.values.joinToString(", ") {
-                if (it.unit == XRayUnit.HEADROOM) "${it.region.label} headroom ${"%.2f".format(it.value)}"
-                else "${it.region.label} ${"%.0f".format(it.value)} degrees"
+                if (it.unit == XRayUnit.HEADROOM) "${partName(it.region)} heat reserve ${"%.2f".format(it.value)}"
+                else "${partName(it.region)} ${"%.0f".format(it.value)} degrees"
             }
                 .ifEmpty { "No thermal sensors readable" }
         }
@@ -199,7 +210,7 @@ fun ThermalXRayCard(state: StressState, modifier: Modifier = Modifier) {
                 Modifier
                     .fillMaxWidth()
                     .height(canvasH)
-                    .semantics { contentDescription = "Thermal X-ray. $summary" }
+                    .semantics { contentDescription = (if (showPeak) "Where it's warm, hottest so far. " else "Where it's warm. ") + summary }
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     val w = bodyW.toPx()
@@ -254,26 +265,34 @@ private fun XRayCallout(
     ) {
         Text(
             // Headroom is a different quantity from °C — the label says so.
-            if (headroom) "SKIN · HEADROOM" else node.region.label,
-            style = ThermoType.label(6.5f, if (reading != null) Forge.ink1 else Forge.ink2),
+            if (headroom) "Heat reserve" else partName(node.region),
+            style = tight(Kit.title(10f, if (reading != null) Forge.ink1 else Forge.ink2)),
             maxLines = 1
         )
         if (reading != null) {
-            Text(
-                if (headroom) "%.2f".format(value) else "%.1f°".format(value),
-                style = ThermoType.data(13f, Ramp.at(ramp), FontWeight.Bold),
-                maxLines = 1
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (node.left) Text(
+                    if (headroom) "%.2f".format(value) else "%.1f°".format(value),
+                    style = tight(Kit.mono(13f, Forge.ink0, FontWeight.Bold)), maxLines = 1
+                )
+                Spacer(Modifier.width(if (node.left) 4.dp else 0.dp))
+                Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(Ramp.at(ramp)))
+                Spacer(Modifier.width(if (node.left) 0.dp else 4.dp))
+                if (!node.left) Text(
+                    if (headroom) "%.2f".format(value) else "%.1f°".format(value),
+                    style = tight(Kit.mono(13f, Forge.ink0, FontWeight.Bold)), maxLines = 1
+                )
+            }
             Text(
                 reading.sensorName.take(16) + if (reading.sensorCount > 1) " ×${reading.sensorCount}" else "",
-                style = ThermoType.annotation(6f),
+                style = tight(Kit.mono(9f, Forge.ink2)),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         } else {
             Text(
-                "NO SENSOR",
-                style = ThermoType.annotation(7f, Forge.ink2.copy(alpha = 0.75f)),
+                "No sensor",
+                style = tight(Kit.mono(10f, Forge.ink2)),
                 maxLines = 1
             )
         }
@@ -282,19 +301,26 @@ private fun XRayCallout(
 
 // ── Header chip & footer ─────────────────────────────────────────────────────
 
+/** Line height close to the font size, so a callout's three lines fit beside the outline. */
+private fun tight(style: androidx.compose.ui.text.TextStyle) = style.copy(lineHeight = style.fontSize * 1.15f)
+
+/** "Now" / "Hottest": a pill, 44 tall to touch; the selected one teal with its words in teal too. */
 @Composable
 private fun XRayChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val tint = if (selected) Forge.phaseMeasured else Forge.ink2
-    Text(
-        text,
-        style = ThermoType.label(7.5f, tint),
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) Forge.phaseMeasured.copy(alpha = 0.10f) else Color.Transparent)
-            .border(1.dp, tint.copy(alpha = if (selected) 0.4f else 0.25f), RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    )
+    Box(
+        Modifier.heightIn(min = 44.dp).clickable(role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            style = Kit.title(12f, if (selected) Forge.teal else Forge.ink1),
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (selected) Forge.teal.copy(alpha = 0.12f) else Color.Transparent)
+                .border(1.dp, if (selected) Forge.teal.copy(alpha = 0.6f) else Forge.hair2, RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+    }
 }
 
 @Composable
@@ -302,7 +328,7 @@ private fun XRayFooter(frame: XRayFrame, showPeak: Boolean, onResetPeak: () -> U
     Column(Modifier.fillMaxWidth()) {
         // Ramp key — hue is relative to each region's own scale.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("COOL", style = ThermoType.annotation(6.5f))
+            Text("Cool", style = Kit.mono(11f, Forge.ink2))
             Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
@@ -316,40 +342,39 @@ private fun XRayFooter(frame: XRayFrame, showPeak: Boolean, onResetPeak: () -> U
                     )
             )
             Spacer(Modifier.width(6.dp))
-            Text("HOT", style = ThermoType.annotation(6.5f))
+            Text("Hot", style = Kit.mono(11f, Forge.ink2))
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Outline is schematic — part positions are typical, temperatures are measured. " +
-                "Hue is scaled to each part's own range. Hatched = no readable sensor.",
-            style = ThermoType.annotation(6.5f, Forge.ink2),
+            "The outline is a typical phone, not this one; the temperatures are measured. " +
+                "Each part's colour follows its own range. Striped: no sensor this app can read.",
+            style = Kit.body(12f, Forge.ink2),
         )
         if (frame.instrumented <= 2) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "Android restricts most thermal sensors on many devices. Only what this " +
+                "Many phones hide most of their temperature sensors from apps. Only what this " +
                     "phone lets an app read is lit — nothing is estimated.",
-                style = ThermoType.annotation(6.5f, Forge.ink1)
+                style = Kit.body(12f)
             )
         }
         if (frame.unplaced.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "${frame.unplaced.size} more ${if (frame.unplaced.size == 1) "zone" else "zones"} " +
-                    "not placed on the outline — see Thermal Horizon.",
-                style = ThermoType.annotation(6.5f, Forge.ink2)
+                "${frame.unplaced.size} more ${if (frame.unplaced.size == 1) "sensor isn't" else "sensors aren't"} " +
+                    "on the outline — see Temperatures.",
+                style = Kit.body(12f, Forge.ink2)
             )
         }
         if (showPeak) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "PEAK HOLD · TAP TO RESET",
-                style = ThermoType.label(7f, Forge.phaseMeasured),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(onClick = onResetPeak)
-                    .padding(vertical = 3.dp)
-            )
+            Spacer(Modifier.height(2.dp))
+            Box(
+                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button, onClick = onResetPeak),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text("Hottest so far · tap to reset", style = Kit.title(13f, Forge.teal))
+            }
         }
     }
 }

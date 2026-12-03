@@ -17,7 +17,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,6 +30,8 @@ import com.example.thermohammer.engine.StampV2
 import com.example.thermohammer.engine.StabilityPoint
 import com.example.thermohammer.engine.ThermalEvent
 import com.example.thermohammer.engine.ThermalState
+import com.example.thermohammer.ui.kit.Eyebrow
+import com.example.thermohammer.ui.kit.Kit
 import com.example.thermohammer.ui.theme.*
 import java.util.Locale
 
@@ -36,25 +39,40 @@ import java.util.Locale
 
 fun thermalColor(state: ThermalState): Color = thermalStateColor(state)
 
+/** Android's thermal status in plain words (the redesign bans "NOMINAL"). */
 fun thermalName(state: ThermalState): String = when (state) {
-    ThermalState.NOMINAL  -> "NOMINAL"
-    ThermalState.FAIR     -> "FAIR"
-    ThermalState.SERIOUS  -> "SERIOUS (THROTTLED)"
-    ThermalState.CRITICAL -> "CRITICAL"
+    ThermalState.NOMINAL  -> "Normal"
+    ThermalState.FAIR     -> "Warm"
+    ThermalState.SERIOUS  -> "Hot · slowing down"
+    ThermalState.CRITICAL -> "Very hot"
 }
 
 fun stabilityColor(score: Float): Color = Ramp.forCapacity(score)
 
+/** Why the speed dropped, in plain words, for the chart's legend (its line takes [attributionColor]). */
+private fun attributionWords(a: Attribution): String = when (a) {
+    Attribution.NONE       -> "Full speed"
+    Attribution.DVFS_CAP   -> "Clock speed capped by heat"
+    Attribution.GOVERNOR   -> "Clock speed lowered"
+    Attribution.MIGRATION  -> "Work moved to slower cores"
+    Attribution.HOTPLUG    -> "Cores switched off"
+    Attribution.CONTENTION -> "Other apps busy"
+    Attribution.UNKNOWN    -> "Clock speeds not readable"
+}
+
+private fun clock(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
+
 // ─────────────────────────────────────────────────────────────────────────────
-// THE THROUGHPUT RIBBON
+// SPEED OVER TIME (the live stress chart)
 //
 //  · band thickness = per-cluster throughput spread (migration asymmetry)
-//  · dashed "potential" line at 100% — the gap below it IS the throttle loss
-//  · ember underfill + ◇ onset marker once throttling is confirmed (3s <90%)
-//  · ribbon edge tinted by dominant attribution — the *why* without a legend
+//  · dashed line at 100 % = the starting speed — the gap below it is the slowdown
+//  · ember underfill + ◇ marker once a slowdown is confirmed (3 s under 90 %)
+//  · the line is tinted by why it slowed; the legend under the chart says it in words
 //  · thermal events as notches on the axis
 // ─────────────────────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StabilityChart(
     points: List<StabilityPoint>,
@@ -112,42 +130,48 @@ fun StabilityChart(
         idx
     }
 
+    val lastPoint = points.lastOrNull()
+    val nowWhy = stamps.lastOrNull()?.let { Attribution.of(it.attribution) }
+    val description = buildString {
+        append("Speed over time")
+        if (lastPoint != null) append(": now %.0f%% of the starting speed after %s".format(lastPoint.score, clock(lastPoint.time.toInt())))
+        else append(": waiting for the first samples")
+        onsetIdx?.let { append("; first slowdown at ${clock(points[it].time.toInt())}") }
+        if (nowWhy != null && nowWhy != Attribution.NONE) append("; ${attributionWords(nowWhy).lowercase()}")
+        events.lastOrNull()?.let { append("; phone ${thermalName(it.state).lowercase()}") }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(Forge.surface)
-            .cornerTicks(Forge.ink2.copy(alpha = 0.5f))
-            .border(1.dp, Forge.hairline, RoundedCornerShape(20.dp))
+            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
         // Header
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("THROUGHPUT RIBBON", style = ThermoType.title(10f))
+            Eyebrow("Speed over time")
             if (touchX != null && selectedPoint != null) {
                 val pt = selectedPoint
                 val tSec = pt.time.toInt()
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Forge.phaseMeasured.copy(alpha = 0.12f))
-                        .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Forge.raised)
+                        .border(1.dp, Forge.hair2, RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        "%dm:%02ds".format(tSec / 60, tSec % 60),
-                        style = ThermoType.data(10f, Forge.phaseMeasured, FontWeight.Bold)
-                    )
-                    Text(
-                        "%.1f%%".format(Locale.US, pt.score),
-                        style = ThermoType.data(10f, Ramp.forCapacity(pt.score), FontWeight.Black)
-                    )
+                    Text(if (tSec < 0) "−" + clock(-tSec) else clock(tSec), style = Kit.mono(12f, Forge.ink1))
+                    Text("%.1f%%".format(Locale.US, pt.score), style = Kit.mono(12f, Forge.ink0, FontWeight.Bold))
                 }
+            } else if (lastPoint != null) {
+                Text("%.0f%% of start".format(lastPoint.score), style = Kit.mono(12f, Forge.ink0, FontWeight.Bold))
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -157,6 +181,7 @@ fun StabilityChart(
                 .fillMaxWidth()
                 .height(180.dp)
                 .onGloballyPositioned { chartWidthPx = it.size.width.toFloat() }
+                .semantics { contentDescription = description }
         ) {
             Canvas(
                 modifier = Modifier
@@ -187,16 +212,16 @@ fun StabilityChart(
                     drawLine(Forge.hairline.copy(alpha = 0.5f), Offset(0f, h * f), Offset(w, h * f), 1f)
                 }
 
-                // ── Potential line — the baseline the run calibrated ────────
+                fun getX(t: Float) = ((t - domainMinAnim) / domainRange) * w
+                fun getY(score: Float) = h - (score.coerceIn(0f, 110f) / 110f) * h
+
+                // ── The starting speed (100 %) — the gap below it is the slowdown ────────
                 drawLine(
                     color = Forge.ink1.copy(alpha = 0.45f),
-                    start = Offset(0f, 0f), end = Offset(w, 0f),
+                    start = Offset(0f, getY(100f)), end = Offset(w, getY(100f)),
                     strokeWidth = 2f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                 )
-
-                fun getX(t: Float) = ((t - domainMinAnim) / domainRange) * w
-                fun getY(score: Float) = h - (score.coerceIn(0f, 110f) / 110f) * h
 
                 // ── Ghost prefix: warm-up + calibration trace ──────────────
                 // The full honest arc — JIT/scheduler ramp, boost peak, and the
@@ -394,22 +419,62 @@ fun StabilityChart(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (preRunIps.size > 1) "-%ds PRE-RUN".format(preRunSec.toInt()) else "0m:00s",
-                style = ThermoType.annotation(9f, Forge.phaseCalibration.copy(alpha = 0.8f))
+                if (preRunIps.size > 1) "Warm-up %d s".format(preRunSec.toInt()) else "0:00",
+                style = Kit.mono(11f, Forge.ink2)
             )
             Spacer(Modifier.weight(1f))
             if (preRunIps.size > 1) {
-                Text("▸ MEASURED", style = ThermoType.annotation(8f, Forge.phaseMeasured.copy(alpha = 0.7f)))
+                Text("Measured from here", style = Kit.mono(11f, Forge.ink2))
                 Spacer(Modifier.weight(1f))
             }
             val lastTime = points.lastOrNull()?.time?.toInt() ?: 0
-            Text("%dm:%02ds".format(lastTime / 60, lastTime % 60), style = ThermoType.annotation(9f))
+            Text(clock(lastTime), style = Kit.mono(11f, Forge.ink2))
+        }
+
+        // Legend: every colour on the chart, in words
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LegendItem(Ramp.forCapacity(lastPoint?.score ?: 100f), "Speed")
+            LegendItem(Forge.ink1, "Starting speed (100%)", dashed = true)
+            if (gpuBaselineFps > 0 && stamps.any { it.gpuFps >= 0 }) LegendItem(Forge.phaseCalibration, "Graphics", dashed = true)
+            if (preRunIps.size > 1) LegendItem(Forge.phaseCalibration, "Measuring the starting speed")
+            if (onsetIdx != null) LegendItem(Ramp.at(0.68f), "First slowdown · " + clock(points[onsetIdx].time.toInt()), diamond = true)
+        }
+        if (nowWhy != null && nowWhy != Attribution.NONE) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(attributionColor(nowWhy)))
+                Spacer(Modifier.width(6.dp))
+                Text("Now: " + attributionWords(nowWhy), style = Kit.body(12f, Forge.ink0))
+            }
         }
     }
 }
 
-// ── Dual comparison chart — teal vs violet per the design spec ────────────────
+/** One legend entry: a swatch (solid, dashed or a diamond) and its words. */
+@Composable
+private fun LegendItem(color: Color, text: String, dashed: Boolean = false, diamond: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(width = 14.dp, height = 10.dp)) {
+            val y = size.height / 2
+            when {
+                diamond -> drawPath(Path().apply {
+                    moveTo(size.width / 2, 0f); lineTo(size.width / 2 + size.height / 2, y)
+                    lineTo(size.width / 2, size.height); lineTo(size.width / 2 - size.height / 2, y); close()
+                }, color)
+                dashed -> drawLine(color, Offset(0f, y), Offset(size.width, y), 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()), 0f))
+                else -> drawLine(color, Offset(0f, y), Offset(size.width, y), 3.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = Kit.body(12f))
+    }
+}
 
+// ── Two runs on one chart — teal vs violet, each named in the legend ──────────
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DualStabilityChart(
     pointsA: List<StabilityPoint>,
@@ -425,36 +490,33 @@ fun DualStabilityChart(
     val colorA = Forge.phaseMeasured
     val colorB = Forge.phaseCalibration
 
+    val dualDescription = "Speed over time, two runs: $labelA ends at ${"%.0f".format(pointsA.lastOrNull()?.score ?: 0f)}%, " +
+        "$labelB at ${"%.0f".format(pointsB.lastOrNull()?.score ?: 0f)}% of their starting speed"
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(Forge.surface)
-            .cornerTicks(Forge.ink2.copy(alpha = 0.5f))
-            .border(1.dp, Forge.hairline, RoundedCornerShape(20.dp))
+            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("DUAL RUN COMPARISON", style = ThermoType.title(10f))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colorA))
-                    Text(labelA, style = ThermoType.data(9f, colorA, FontWeight.Bold))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colorB))
-                    Text(labelB, style = ThermoType.data(9f, colorB, FontWeight.Bold))
-                }
+        Eyebrow("Speed over time")
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(colorA))
+                Text(labelA, style = Kit.title(13f, Forge.ink0))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(colorB))
+                Text(labelB, style = Kit.title(13f, Forge.ink0))
             }
         }
 
         Spacer(Modifier.height(12.dp))
 
-        Box(Modifier.fillMaxWidth().height(200.dp)) {
+        Box(Modifier.fillMaxWidth().height(200.dp).semantics { contentDescription = dualDescription }) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -483,15 +545,15 @@ fun DualStabilityChart(
                     drawLine(Forge.hairline.copy(alpha = 0.5f), Offset(0f, h * f), Offset(w, h * f), 1f)
                 }
 
-                // Shared potential line
-                drawLine(
-                    Forge.ink1.copy(alpha = 0.35f), Offset(0f, 0f), Offset(w, 0f), 2f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                )
-
                 val maxTime = maxOf(1f, maxOf(pointsA.lastOrNull()?.time ?: 1f, pointsB.lastOrNull()?.time ?: 1f))
                 fun getX(t: Float) = (t / maxTime) * w
                 fun getY(s: Float) = h - (s.coerceIn(0f, 110f) / 110f) * h
+
+                // Shared starting speed (100 %)
+                drawLine(
+                    Forge.ink1.copy(alpha = 0.35f), Offset(0f, getY(100f)), Offset(w, getY(100f)), 2f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                )
 
                 fun drawCurve(pts: List<StabilityPoint>, color: Color) {
                     if (pts.isEmpty()) return
@@ -536,11 +598,11 @@ fun DualStabilityChart(
             ) {
                 selectedA?.let { p ->
                     val s = p.time.toInt()
-                    Text("$labelA %02d:%02d → %.1f%%".format(s / 60, s % 60, p.score), style = ThermoType.data(10f, colorA, FontWeight.Bold))
+                    Text("$labelA ${clock(s)} · %.1f%%".format(p.score), style = Kit.mono(12f, colorA, FontWeight.Bold))
                 }
                 selectedB?.let { p ->
                     val s = p.time.toInt()
-                    Text("$labelB %02d:%02d → %.1f%%".format(s / 60, s % 60, p.score), style = ThermoType.data(10f, colorB, FontWeight.Bold))
+                    Text("$labelB ${clock(s)} · %.1f%%".format(p.score), style = Kit.mono(12f, colorB, FontWeight.Bold))
                 }
             }
         }

@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -38,6 +36,9 @@ import com.example.thermohammer.data.ShareLinks
 import com.example.thermohammer.ui.share.CardFonts
 import com.example.thermohammer.ui.share.RunCard
 import com.example.thermohammer.ui.share.RunCardArt
+import com.example.thermohammer.ui.kit.IconAction
+import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.KitIcons
 import com.example.thermohammer.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -48,8 +49,9 @@ import kotlin.math.roundToInt
 //   Full screen (its own window above the tab bar, system bars hidden), the
 //   screen kept awake. Only the device, one line of context and the data: the
 //   stress curve (the share card's own drawing, resized live to the screen) or
-//   the total and the five section bars. A small ✕ fades after 3 s and comes
-//   back on a tap; Back / Esc close it. Portrait and landscape alike.
+//   the total and the five section bars. A small close button fades after 3 s
+//   and comes back on a tap; Back / Esc close it. Portrait and landscape alike.
+//   Words in the redesign's kit (sentence case); the data is the card's own art.
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -109,15 +111,11 @@ fun PresentContent(card: RunCard, onClose: () -> Unit) {
                 Box(Modifier.weight(1f).fillMaxWidth()) { Data(card) }
             }
         }
-        Text("THERMOHAMMER", style = TextStyle(color = Forge.phaseMeasured.copy(alpha = 0.8f), fontSize = 9.sp,
-            fontFamily = InstrumentMono, fontWeight = FontWeight.Bold, letterSpacing = 3.sp),
+        Text("ThermoHammer", style = Kit.title(12f, Forge.teal.copy(alpha = 0.8f)),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp))
-        AnimatedVisibility(closeShown, Modifier.align(Alignment.TopEnd).padding(10.dp),
+        AnimatedVisibility(closeShown, Modifier.align(Alignment.TopEnd).padding(6.dp),
             enter = fadeIn(tween(200)), exit = fadeOut(tween(600))) {
-            Box(
-                Modifier.size(36.dp).clip(CircleShape).background(Forge.ink0.copy(alpha = 0.10f)).clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) { Text("✕", color = Forge.ink0, fontSize = 13.sp, fontWeight = FontWeight.Black) }
+            IconAction(KitIcons.close, "Close", onClose, Modifier.clip(CircleShape).background(Forge.ink0.copy(alpha = 0.10f)))
         }
     }
 }
@@ -125,10 +123,9 @@ fun PresentContent(card: RunCard, onClose: () -> Unit) {
 /** The device, big, and one line: OS · date · test settings. */
 @Composable
 private fun Heading(card: RunCard, nameSize: Float) {
-    Text(card.device, style = TextStyle(color = Forge.ink0, fontSize = nameSize.sp, fontFamily = DisplayFont,
-        fontWeight = FontWeight.Bold, lineHeight = (nameSize * 1.1f).sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Spacer(Modifier.height(6.dp))
-    Text(listOfNotNull(card.os, card.date, card.settings).joinToString(" · "), style = ThermoType.data(12f, Forge.ink1),
+    Text(card.device, style = Kit.h1(nameSize), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Spacer(Modifier.height(8.dp))
+    Text(listOfNotNull(card.os, card.date, settingsLine(card)).joinToString(" · "), style = Kit.mono(13f, Forge.ink1),
         maxLines = 3, overflow = TextOverflow.Ellipsis)
 }
 
@@ -152,17 +149,23 @@ private fun HeroText(card: RunCard, text: String, size: androidx.compose.ui.unit
         is RunCard.Benchmark -> {
             Text(text, style = TextStyle(color = Forge.ink0, fontSize = size, fontFamily = InstrumentMono, fontWeight = FontWeight.Black),
                 maxLines = 1, softWrap = false)
-            Text("BENCHMARK SCORE", style = ThermoType.label(11f))
+            Text("Benchmark score", style = Kit.title(15f, Forge.ink1))
         }
         is RunCard.Stress -> {
             Text(text, style = TextStyle(color = Ramp.forCapacity(card.capacity.toFloat()), fontSize = size, fontFamily = DisplayFont,
                 fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
-            Text(card.label, style = ThermoType.label(11f))
+            Text("Speed kept · ${card.minutes}-min ${card.load} load", style = Kit.title(15f, Forge.ink1))
             Spacer(Modifier.height(4.dp))
-            Text(card.onsetText, style = ThermoType.data(13f, if (card.onsetSec != null) Ramp.at(0.6f) else Forge.phaseMeasured,
-                FontWeight.Bold))
+            Text(card.onsetText, style = Kit.mono(13f, if (card.onsetSec != null) Forge.emberText else Forge.teal, FontWeight.Bold))
         }
     }
+}
+
+/** "Full benchmark · 5 sections", "15-min CPU load · all cores": the run's settings in plain words. */
+private fun settingsLine(card: RunCard): String = when (card) {
+    is RunCard.Benchmark -> "Full benchmark · ${card.sections.size} sections"
+    is RunCard.Stress -> listOfNotNull("${card.minutes}-min ${card.load} load",
+        card.threads?.let { if (it.startsWith("1")) "one core" else "all cores" }).joinToString(" · ")
 }
 
 /** The curve or the section bars, filling what is left — drawn by the share card's own code, rescaled. */

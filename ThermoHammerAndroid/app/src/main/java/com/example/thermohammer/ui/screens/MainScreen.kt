@@ -1,31 +1,27 @@
 package com.example.thermohammer.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.repeatOnLifecycle
-import com.example.thermohammer.engine.Attribution
+import com.example.thermohammer.UpdateNoticeReceiver
+import com.example.thermohammer.engine.BenchmarkScore
+import com.example.thermohammer.engine.BenchmarkTest
 import com.example.thermohammer.engine.RunKind
-import com.example.thermohammer.engine.RunPhase
 import com.example.thermohammer.engine.SpeedCheck
 import com.example.thermohammer.engine.StressEngine
 import com.example.thermohammer.engine.StressEngineFactory
@@ -40,7 +36,9 @@ import com.example.thermohammer.network.BenchmarkUpload
 import com.example.thermohammer.data.CsvExport
 import com.example.thermohammer.data.HealthMemoStore
 import com.example.thermohammer.data.MyDeviceName
+import com.example.thermohammer.data.MyRuns
 import com.example.thermohammer.data.isComplete
+import com.example.thermohammer.data.RunFacts
 import com.example.thermohammer.data.RunRecord
 import com.example.thermohammer.data.StressCurve
 import com.example.thermohammer.ui.review.ReviewPrompt
@@ -48,29 +46,29 @@ import com.example.thermohammer.ui.share.RunCard
 import com.example.thermohammer.ui.share.ShareSheet
 import com.example.thermohammer.data.UpdateImpact
 import com.example.thermohammer.network.submitHammer
-import com.example.thermohammer.ui.components.UpdateImpactCard
 import com.example.thermohammer.network.toWire
-import com.example.thermohammer.ui.components.CoreStatusView
-import com.example.thermohammer.ui.components.PhaseRail
-import com.example.thermohammer.ui.components.StabilityChart
 import com.example.thermohammer.ui.components.ThermalMonitoringPanel
-import com.example.thermohammer.ui.components.ThermalReactor
 import com.example.thermohammer.ui.components.ThermalXRayCard
+import com.example.thermohammer.ui.kit.*
+import com.example.thermohammer.ui.overlays.PhoneCheckFacts
 import com.example.thermohammer.ui.theme.*
 import com.example.thermohammer.data.Challenges
 import com.example.thermohammer.data.ShareLinks
 import com.example.thermohammer.data.UpdateNoticeStore
+import com.example.thermohammer.network.ApiClient
 import com.example.thermohammer.network.ChallengeSync
 import com.example.thermohammer.network.DuelDto
 import com.example.thermohammer.network.HighlightDto
-import com.example.thermohammer.ui.components.ChallengeAnsweredCard
-import com.example.thermohammer.ui.components.ChallengeCard
+import com.example.thermohammer.network.ModelStatsDto
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 
 /**
- * What submitting a run from the start screen's flow brought back, for the run with [recordId] — kept for the session
- * like the rank always was (nothing of it is stored): its leaderboard id, rank and server total, the server's
- * highlights, and the duel when it answered a challenge.
+ * What submitting a run brought back, for the run with [recordId] — kept for the session like the rank always was
+ * (nothing of it is stored): its leaderboard id, rank and server total, the server's highlights, and the duel when it
+ * answered a challenge.
  */
 private data class BenchOutcome(
     val recordId: String,
@@ -81,6 +79,7 @@ private data class BenchOutcome(
     val duel: DuelDto?
 )
 
+/** The app: three tabs (Home, Rankings, My phone) and the screens pushed over them. */
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
@@ -106,7 +105,7 @@ fun MainScreen() {
     }
 
     // ── Challenges: a pending one's run is fetched as soon as there is a connection; each one opened (link, install,
-    // board) brings the start screen forward, where its card is
+    // board) brings Home forward, where its card is
     val pendingChallenge by ChallengeSync.pending.collectAsState()
     val challengeOpponentMissing = pendingChallenge != null && pendingChallenge?.opponent == null
     LaunchedEffect(pendingChallenge?.runId, challengeOpponentMissing, isNetworkConnected.value) {
@@ -114,90 +113,49 @@ fun MainScreen() {
     }
     val challengesOpened by ChallengeSync.opened.collectAsState()
 
-    // the welcome: on first launch, and whenever the header's "?" asks for it
+    // the welcome: on first launch, and whenever Home's help button asks for it
     val welcomePrefs = remember { context.getSharedPreferences("welcome", Context.MODE_PRIVATE) }
     var showWelcome by remember { mutableStateOf(!welcomePrefs.getBoolean("seen", false)) }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    LaunchedEffect(challengesOpened) { if (challengesOpened > 0) selectedTab = 0 }
-    var selectedDuration by remember { mutableStateOf(TestDuration.MINUTES_5) }
-    var selectedThreadingType by remember { mutableStateOf(com.example.thermohammer.engine.StressThreadingType.MULTI) }
-    var selectedMode by remember { mutableStateOf(com.example.thermohammer.engine.StressMode.CPU) }
-    var selectedKind by remember { mutableStateOf(RunKind.BENCHMARK) }
-
     CompositionLocalProvider(LocalShowIntro provides { showWelcome = true }) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Forge.bg)
-            .forgeGrain()
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                Crossfade(targetState = selectedTab, animationSpec = tween(280), label = "tab_fade") { tab ->
-                    when (tab) {
-                        0 -> DiagnosticsScreenWrapper(
-                            engine = engine,
-                            isNetworkConnected = isNetworkConnected.value,
-                            selectedDuration = selectedDuration,
-                            selectedThreadingType = selectedThreadingType,
-                            selectedMode = selectedMode,
-                            selectedKind = selectedKind,
-                            onKindChange = { selectedKind = it },
-                            onDurationChange = { selectedDuration = it },
-                            onThreadingChange = { selectedThreadingType = it },
-                            onModeChange = { selectedMode = it },
-                            onNavigateToLeaderboard = { selectedTab = 1 }
-                        )
-                        1 -> LeaderboardScreen(isNetworkConnected.value)
-                    }
-                }
-            }
-            AnimatedVisibility(
-                visible = !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                BottomTabBar(selectedTab = selectedTab, onTabSelected = { selectedTab = it })
+        Box(Modifier.fillMaxSize().background(Forge.bg)) {
+            AppHost(engine, isNetworkConnected.value, challengesOpened)
+            AnimatedVisibility(showWelcome && !state.isRunning, enter = fadeIn(tween(400)),
+                exit = fadeOut(tween(350)) + scaleOut(tween(350), targetScale = 1.04f)) {
+                WelcomeScreen(onDone = {
+                    welcomePrefs.edit().putBoolean("seen", true).apply()
+                    showWelcome = false
+                })
             }
         }
-
-        // Back on leaderboard tab → return to diagnostics (wrapper handles tab 0)
-        BackHandler(enabled = selectedTab == 1) { selectedTab = 0 }
-
-        AnimatedVisibility(showWelcome && !state.isRunning, enter = fadeIn(tween(400)),
-            exit = fadeOut(tween(350)) + scaleOut(tween(350), targetScale = 1.04f)) {
-            WelcomeScreen(onDone = {
-                welcomePrefs.edit().putBoolean("seen", true).apply()
-                showWelcome = false
-            })
-        }
-    }
     }
 }
 
 @Composable
-private fun DiagnosticsScreenWrapper(
-    engine: StressEngine,
-    isNetworkConnected: Boolean,
-    selectedDuration: TestDuration,
-    selectedThreadingType: com.example.thermohammer.engine.StressThreadingType,
-    selectedMode: com.example.thermohammer.engine.StressMode,
-    selectedKind: RunKind,
-    onKindChange: (RunKind) -> Unit,
-    onDurationChange: (TestDuration) -> Unit,
-    onThreadingChange: (com.example.thermohammer.engine.StressThreadingType) -> Unit,
-    onModeChange: (com.example.thermohammer.engine.StressMode) -> Unit,
-    onNavigateToLeaderboard: () -> Unit
-) {
+private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challengesOpened: Int) {
     val state by engine.state.collectAsState()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val haptics = rememberThermoHaptics()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val showIntro = LocalShowIntro.current
+
+    // ── Where the app is: the tab, the Rankings board (0 benchmark · 1 stress), the run the next start is for ──
+    var tab by remember { mutableIntStateOf(0) }
+    var board by remember { mutableIntStateOf(0) }
+    LaunchedEffect(challengesOpened) { if (challengesOpened > 0) tab = 0 }
+    LaunchedEffect(state.isRunning) { if (state.isRunning) tab = 0 }
+    var selectedDuration by remember { mutableStateOf(TestDuration.MINUTES_5) }
+    var selectedThreadingType by remember { mutableStateOf(StressThreadingType.MULTI) }
+    var selectedMode by remember { mutableStateOf(StressMode.CPU) }
+    var selectedKind by remember { mutableStateOf(RunKind.BENCHMARK) }
+
+    var showStressSetup by remember { mutableStateOf(false) }
     var showPreTest by remember { mutableStateOf(false) }
     // test builds: the benchmark sections to run (the checklist's picker); every section by default
     var benchSections by remember { mutableStateOf(com.example.thermohammer.engine.BenchSection.entries.toSet()) }
     var preflightReport by remember { mutableStateOf<com.example.thermohammer.engine.PreflightReport?>(null) }
     var preflightChecking by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
-    val haptics = rememberThermoHaptics()
 
     // Overlay states
     var showSummary by remember { mutableStateOf(false) }
@@ -215,19 +173,23 @@ private fun DiagnosticsScreenWrapper(
     var showComparison by remember { mutableStateOf(false) }
     var showSpeedCheck by remember { mutableStateOf(false) }          // FIND MY LOST SPEED
     var presentCard by remember { mutableStateOf<RunCard?>(null) }    // PRESENT: full screen, its own window
-    var showCertificate by remember { mutableStateOf(false) }         // the result's VERIFIED HEALTH CERTIFICATE
-    var showMyRuns by remember { mutableStateOf(false) }              // MY RUNS: this phone's benchmark history
+    var showPhoneCheck by remember { mutableStateOf(false) }          // the phone check (verified health certificate)
+    var phoneCheckId by remember { mutableStateOf<String?>(null) }    // …of this saved run; null: none qualifies yet
+    var openRecordId by remember { mutableStateOf<String?>(null) }    // a saved run's result (Home's Details, My phone)
+    var showTests by remember { mutableStateOf(false) }               // what the benchmark runs
+    var showSensors by remember { mutableStateOf(false) }             // live sensors
 
-    // ── GPU benchmark: result card, local history, submission ──
+    // ── Benchmark: result, local history, submission ──
     var showBenchResult by remember { mutableStateOf(false) }
     var benchErrorMsg by remember { mutableStateOf<String?>(null) }
     var benchSubmitting by remember { mutableStateOf(false) }
+    var benchSubmittingId by remember { mutableStateOf<String?>(null) }
     var benchSubmitMsg by remember { mutableStateOf<String?>(null) }
     var benchSubmitErr by remember { mutableStateOf<String?>(null) }
+    var benchErrId by remember { mutableStateOf<String?>(null) }              // the run benchSubmitErr is about
     var benchOutcome by remember { mutableStateOf<BenchOutcome?>(null) }       // the last submit's answer, this session
     var benchRecordId by remember { mutableStateOf<String?>(null) }
 
-    val context = LocalContext.current
     val store = remember { com.example.thermohammer.data.PendingResultStore(context) }
     var pendingCount by remember { mutableIntStateOf(0) }
 
@@ -238,41 +200,60 @@ private fun DiagnosticsScreenWrapper(
     var rtProblem by remember { mutableStateOf<String?>(null) }
     var rtChecked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        rtProblem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { engine.rayTracingSkipReason() }
+        rtProblem = withContext(Dispatchers.Default) { engine.rayTracingSkipReason() }
         rtChecked = true
     }
-    var benchRecords by remember { mutableStateOf<List<BenchmarkRecord>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        benchRecords = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { benchStore.current() }
+    // every kept run (My phone's notes count the older versions); the current version's are the ones that compare
+    var benchAll by remember { mutableStateOf<List<BenchmarkRecord>>(emptyList()) }
+    val benchRecords = remember(benchAll) { benchAll.filter { it.version == BenchmarkScore.VERSION } }
+    suspend fun reloadRecords() { benchAll = withContext(Dispatchers.IO) { benchStore.all() } }
+    LaunchedEffect(Unit) { reloadRecords() }
+    val myHistory = remember(benchAll) { MyRuns.build(benchAll, BenchmarkRecord.thisDeviceModel()) }
+
+    // ── The model's verified runs (Home's last check, the phone check): asked again after a submit ──
+    var statsTick by remember { mutableIntStateOf(0) }
+    var modelStats by remember { mutableStateOf<ModelStatsDto?>(null) }
+    var statsAsked by remember { mutableStateOf(false) }
+    LaunchedEffect(isNetworkConnected, statsTick) {
+        if (!isNetworkConnected) return@LaunchedEffect
+        runCatching { ApiClient.api.fetchModelStats(engine.getDeviceModel(), 2) }.getOrNull()?.let {
+            modelStats = it
+            MyDeviceName.remember(context, it.deviceModel)
+        }
+        statsAsked = true
     }
+    val deviceName = remember(modelStats) { MyDeviceName.get(context) }
+
     fun submitBenchmark(record: BenchmarkRecord) {
-        benchSubmitting = true; benchSubmitErr = null
+        benchSubmitting = true; benchSubmitErr = null; benchSubmittingId = record.id; benchErrId = record.id
         coroutineScope.launch {
+            val onScreen = showBenchResult || openRecordId == record.id || showPhoneCheck
             try {
                 // a pending challenge rides along (challengeOf) with a run made since it arrived; a failed submit leaves it pending
                 val challengeOf = ChallengeSync.challengeOf(context, record.timestamp)
                 val res = BenchmarkUpload.submit(context, record, engine.getSocModel(), challengeOf)
                 // the server's id: the run's share link and certificate (SITE/run/{id}/, SITE/cert/{id}/)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { benchStore.markSubmitted(record.id, res.id) }
-                benchRecords = benchStore.current()
+                withContext(Dispatchers.IO) { benchStore.markSubmitted(record.id, res.id) }
+                reloadRecords()
                 benchSubmitMsg = "SUBMITTED · RANK #${res.rank}"
                 benchOutcome = BenchOutcome(record.id, res.id, res.rank, res.score,
                     res.highlights.orEmpty().filter { !it.text.isNullOrBlank() }, res.duel)
                 res.duel?.let { ChallengeSync.answered(context, it) }
-                if (!showBenchResult) Toast.makeText(context, "Benchmark submitted — rank #${res.rank}" +
+                statsTick++
+                if (!onScreen) Toast.makeText(context, "Benchmark submitted — rank #${res.rank}" +
                     (res.duel?.headline?.let { ". $it" } ?: ""), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 benchSubmitErr = e.message ?: "Submission failed"
-                if (!showBenchResult) Toast.makeText(context, "Submit failed: $benchSubmitErr", Toast.LENGTH_SHORT).show()
+                if (!onScreen && tab != 2) Toast.makeText(context, "Submit failed: $benchSubmitErr", Toast.LENGTH_SHORT).show()
             }
-            benchSubmitting = false
+            benchSubmitting = false; benchSubmittingId = null
         }
     }
     // ── Share / present: the finished run on screen as a card (ui/share) ──
     var stressRunAt by remember { mutableLongStateOf(0L) }                 // when the verdict's run ended
     fun benchRecordOnScreen(): BenchmarkRecord? = benchRecords.firstOrNull { it.id == benchRecordId }
 
-    /** A finished run's full text report, dated with the run's own time (what COPY REPORT gives, and MY RUNS keeps). */
+    /** A finished run's full text report, dated with the run's own time (what COPY REPORT gives, and My phone keeps). */
     fun benchReportText(result: com.example.thermohammer.engine.BenchmarkResult, at: Long): String =
         com.example.thermohammer.engine.BenchmarkReport.text(
             result, engine.getDeviceModel(), "${engine.getAndroidVersion()} (${engine.getOsBuild()})",
@@ -285,12 +266,22 @@ private fun DiagnosticsScreenWrapper(
             engine.getSocModel().ifBlank { null }, rec?.timestamp ?: System.currentTimeMillis(), rec?.serverId,
             rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText)
     }
+    fun recordCard(rec: BenchmarkRecord): RunCard.Benchmark {
+        val outcome = benchOutcome?.takeIf { it.recordId == rec.id }
+        return RunCard.ownRecord(rec, MyDeviceName.get(context), engine.getAndroidVersion(), engine.getSocModel().ifBlank { null },
+            rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText)
+    }
     fun stressCard(): RunCard.Stress? {
         val card = state.scorecard ?: return null
         return RunCard.ownStress(MyDeviceName.get(context), engine.getAndroidVersion(), engine.getSocModel().ifBlank { null },
             stressRunAt.takeIf { it > 0 } ?: System.currentTimeMillis(), stressServerId, card.isVerified,
             card.deliveredCapacity.toDouble(), durationTypeOf(state.testDuration), state.stressMode.value,
             state.testThreadingType.value, state.recordedStamps, card.baselineIps, card.throttleOnsetSec)
+    }
+    fun copyReport(text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("ThermoHammer benchmark report", text))
+        Toast.makeText(context, "Report copied — paste it anywhere", Toast.LENGTH_SHORT).show()
     }
 
     // ── Closing a finished run's result: the moment the app may ask for a store rating (ReviewPolicy has the limits) ──
@@ -308,29 +299,35 @@ private fun DiagnosticsScreenWrapper(
 
     var historyTick by remember { mutableIntStateOf(0) }
     var updateInsight by remember { mutableStateOf<UpdateImpact.Insight?>(null) }
+    var latestStress by remember { mutableStateOf<RunRecord?>(null) }     // the phone check's sustained speed
     LaunchedEffect(historyTick) {
-        updateInsight = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val all = withContext(Dispatchers.IO) { historyStore.all() }
+        updateInsight = withContext(Dispatchers.IO) {
             UpdateImpact.insight(
-                history = historyStore.all(),
+                history = all,
                 deviceModel = engine.getDeviceModel(),
                 osVersion = engine.getAndroidVersion(),
                 osBuild = engine.getOsBuild().ifBlank { null },
                 securityPatch = engine.getSecurityPatch().ifBlank { null }
             )?.takeUnless { historyStore.isDismissed(it) }
         }
+        latestStress = all.filter { it.deviceModel == engine.getDeviceModel() && UpdateImpact.isComparable(it) }
+            .maxByOrNull { it.timestamp }
     }
 
-    // ── "Android updated" notifications (UpdateNoticeReceiver): Android 13+ asks first — offered once, after an upload ──
+    // ── "Android updated" notifications (UpdateNoticeReceiver): Android 13+ asks first — offered once after an upload,
+    // and any time from My phone's switch ──
     val noticeStore = remember { UpdateNoticeStore(context) }
     var noticeAsked by remember { mutableStateOf(noticeStore.permissionAsked) }
+    var resumeTick by remember { mutableIntStateOf(0) }
     val noticePermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { resumeTick++ }
     fun offerUpdateNotice(): Boolean = android.os.Build.VERSION.SDK_INT >= 33 && !noticeAsked &&
         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    // ── Challenges on the start screen: the pending one, and who took this phone's — asked at start and whenever the
-    // start screen comes back (ChallengeSync spaces the requests) ──
+    // ── Challenges on Home: the pending one, and who took this phone's — asked at start and whenever the app comes back
+    // (ChallengeSync spaces the requests) ──
     val pendingChallenge by ChallengeSync.pending.collectAsState()
     val challengeAnswers by ChallengeSync.answers.collectAsState()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -338,25 +335,27 @@ private fun DiagnosticsScreenWrapper(
         if (!isNetworkConnected) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { ChallengeSync.checkAnswers(context) }
     }
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { resumeTick++ }
+    }
+    val notifyOn = remember(resumeTick, noticeAsked) { UpdateNoticeReceiver.canNotify(context) }
 
     // ── Update impact, benchmark side: this phone's benchmark runs across an OS update ──
-    var benchUpdate by remember { mutableStateOf<BenchmarkUpdateImpact.Insight?>(null) }
+    var benchUpdate by remember { mutableStateOf<BenchmarkUpdateImpact.Insight?>(null) }     // Home's notice (dismissable)
+    var benchImpact by remember { mutableStateOf<BenchmarkUpdateImpact.Insight?>(null) }     // My phone's card (always)
     var benchUpdateTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(benchRecords, benchUpdateTick) {
-        benchUpdate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        benchImpact = withContext(Dispatchers.IO) {
             BenchmarkUpdateImpact.insight(benchRecords, BenchmarkRecord.thisDeviceModel(), engine.getAndroidVersion(),
-                engine.getOsBuild().ifBlank { null })?.takeUnless { benchStore.isDismissed(it.dismissKey) }
+                engine.getOsBuild().ifBlank { null })
         }
+        benchUpdate = benchImpact?.takeUnless { benchStore.isDismissed(it.dismissKey) }
     }
 
-    // ── Live pre-flight verification — while the checklist is open, gates
-    // re-run continuously so a fix (unplug charger, wait for idle) flips the
-    // LED green without closing the dialog. Keeps last good report on error.
+    // ── Live pre-flight verification — while the checklist is open, gates re-run continuously so a fix (unplug the
+    // charger, wait for idle) flips the row in place. Keeps the last good report on error.
     LaunchedEffect(showPreTest) {
         while (showPreTest) {
-            // Skeleton/scanline only on the first check — re-verification runs
-            // silently so fixed gates flip green in place without flicker.
             if (preflightReport == null) preflightChecking = true
             try {
                 preflightReport = engine.runPreflight(benchmark = selectedKind == RunKind.BENCHMARK)
@@ -365,17 +364,44 @@ private fun DiagnosticsScreenWrapper(
             kotlinx.coroutines.delay(1500)
         }
     }
+    fun openPreflight(kind: RunKind) {
+        selectedKind = kind
+        preflightReport = null
+        showPreTest = true
+    }
+    fun startBenchmarkFlow() = openPreflight(RunKind.BENCHMARK)
+    /** The phone check opens on the newest complete, verified run of this phone; without one it says what it needs. */
+    fun openPhoneCheck(recordId: String? = null) {
+        phoneCheckId = recordId ?: myHistory.rows.firstOrNull { it.record.validityFlags == 0 && it.record.isComplete }?.record?.id
+        showPhoneCheck = true
+    }
 
-    // ── Back stack: overlays → run-guard → double-tap exit ─────────────────────
+    // ── Back stack: overlays → another tab → run guard → double-tap exit. Registered before the tabs, so a tab's own
+    // back (Rankings' run detail) comes first while it is open ──
     val anyOverlay = showPreTest || showSummary || showConnectionRequest || showComparison ||
             showBackgroundAborted || showManualCancelled || showServerInit || showServerError ||
-            showBenchResult || benchErrorMsg != null || showSpeedCheck || showCertificate || showMyRuns
-
+            showBenchResult || benchErrorMsg != null || showSpeedCheck || showPhoneCheck || openRecordId != null ||
+            showStressSetup || showTests || showSensors
+    BackHandler(enabled = state.isRunning && !anyOverlay) {
+        Toast.makeText(context, "Run in progress — tap Stop to end it", Toast.LENGTH_SHORT).show()
+    }
+    var lastBackAt by remember { mutableLongStateOf(0L) }
+    BackHandler(enabled = !state.isRunning && !anyOverlay && tab == 0) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackAt < 1800L) (context as? android.app.Activity)?.finish()
+        else {
+            lastBackAt = now
+            Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
+        }
+    }
+    BackHandler(enabled = !state.isRunning && !anyOverlay && tab != 0) { tab = 0 }
     BackHandler(enabled = anyOverlay) {
         when {
             showSpeedCheck -> showSpeedCheck = false          // on top of everything; closing stops a check
-            showCertificate -> showCertificate = false
-            showMyRuns -> showMyRuns = false
+            showPhoneCheck -> showPhoneCheck = false
+            showTests -> showTests = false
+            showSensors -> showSensors = false
+            openRecordId != null -> openRecordId = null
             showBenchResult -> closeBenchResult()
             benchErrorMsg != null -> { benchErrorMsg = null; engine.resetTestResult() }
             showSummary -> closeSummary()
@@ -385,21 +411,8 @@ private fun DiagnosticsScreenWrapper(
             showManualCancelled -> { showManualCancelled = false; engine.resetTestResult() }
             showServerError -> showServerError = false
             showPreTest -> showPreTest = false
+            showStressSetup -> showStressSetup = false
             else -> Unit // server-init is transient — swallow
-        }
-    }
-    // Back during a run — don't let it silently kill the session
-    BackHandler(enabled = state.isRunning && !anyOverlay) {
-        Toast.makeText(context, "Run in progress — use HOLD TO ABORT", Toast.LENGTH_SHORT).show()
-    }
-    // Back while idle — press twice to exit
-    var lastBackAt by remember { mutableLongStateOf(0L) }
-    BackHandler(enabled = !state.isRunning && !anyOverlay) {
-        val now = System.currentTimeMillis()
-        if (now - lastBackAt < 1800L) (context as? android.app.Activity)?.finish()
-        else {
-            lastBackAt = now
-            Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -411,8 +424,8 @@ private fun DiagnosticsScreenWrapper(
         }
     }
 
-    LaunchedEffect(showSummary, state.isRunning) {
-        pendingCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.getAllResults().size }
+    LaunchedEffect(showSummary, state.isRunning, tab) {
+        pendingCount = withContext(Dispatchers.IO) { store.getAllResults().size }
     }
 
     // ── Haptics: thud on confirmed onset, seal on verdict — no per-stamp tick ──
@@ -446,16 +459,17 @@ private fun DiagnosticsScreenWrapper(
                 state.wasCompleted && result != null -> {
                     val record = BenchmarkRecord.of(result, java.util.UUID.randomUUID().toString(), System.currentTimeMillis())
                     val reportText = benchReportText(result, record.timestamp)
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    withContext(Dispatchers.IO) {
                         // a partial run (test builds) isn't a score of this phone: its report is kept, not its numbers
                         if (result.only == null) benchStore.add(record)
-                        // its full report, for COPY REPORT in MY RUNS later (the history keeps only the numbers)
+                        // its full report, for Copy report later (the history keeps only the numbers)
                         com.example.thermohammer.data.BenchmarkReportStore(context)
                             .save(record.id, reportText, benchStore.all().map { it.id }.toSet(), record.score, record.timestamp)
                     }
-                    benchRecords = benchStore.current()
+                    reloadRecords()
                     benchRecordId = record.id
-                    benchSubmitting = false; benchSubmitMsg = null; benchSubmitErr = null; showCertificate = false
+                    benchSubmitting = false; benchSubmitMsg = null; benchSubmitErr = null; showPhoneCheck = false
+                    openRecordId = null
                     showBenchResult = true
                 }
                 state.benchError != null -> benchErrorMsg = state.benchError
@@ -469,7 +483,7 @@ private fun DiagnosticsScreenWrapper(
             stressRunAt = System.currentTimeMillis()
             if (state.wasCompleted) {
                 // Automatically save run to pending results in background thread!
-                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                coroutineScope.launch(Dispatchers.IO) {
                     try {
                         val stamps = state.recordedStamps
                         val card = state.scorecard
@@ -567,675 +581,497 @@ private fun DiagnosticsScreenWrapper(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // Scrollable content
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height(4.dp))
-            AppHeader(state, isNetworkConnected)
+    val benchPlan = if (rtChecked && rtProblem != null) BenchmarkTest.entries.filterNot { it.rayTracing } else BenchmarkTest.entries
+    val benchMinutes = RunFacts.minutes(RunFacts.benchmarkSeconds(benchPlan))
 
-            // Per-phase progress: cooldown vs its cap, warm-up/calibration from
-            // the pre-run sample counter (250ms each), measured vs duration.
-            val durationSec = state.testDuration.seconds ?: 300
-            val railProgress: Float
-            val railLabel: String
+    // ─────────────────────────────── the tabs ───────────────────────────────
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
             when {
-                state.wasCompleted -> { railProgress = 1f; railLabel = "DONE" }
-                state.phase == RunPhase.COOLDOWN && state.busyWait -> {
-                    railProgress = (state.cooldownElapsedSec /
-                            ((StressEngine.COOLDOWN_MAX_MS + StressEngine.QUIET_MAX_MS) / 1000f)).coerceIn(0f, 1f)
-                    railLabel = "getting ready"
-                }
-                state.phase == RunPhase.COOLDOWN -> {
-                    railProgress = (state.cooldownElapsedSec /
-                            (StressEngine.COOLDOWN_MAX_MS / 1000f)).coerceIn(0f, 1f)
-                    railLabel = "%s° → %.0f°".format(
-                        if (state.cpuTemp > 0f) "%.1f".format(state.cpuTemp) else "--",
-                        state.cooldownTargetC
-                    )
-                }
-                state.phase == RunPhase.WARMUP -> {
-                    railProgress = (state.preRunIps.size * 0.25f /
-                            (StressEngine.WARMUP_MS / 1000f)).coerceIn(0f, 1f)
-                    railLabel = "settling"
-                }
-                state.phase == RunPhase.CALIBRATION -> {
-                    railProgress = ((state.preRunIps.size - state.calibrationMarkIdx)
-                            .coerceAtLeast(0) * 0.25f /
-                            (StressEngine.CALIBRATION_MS / 1000f)).coerceIn(0f, 1f)
-                    railLabel = "locking baseline"
-                }
-                state.phase == RunPhase.MEASURED -> {
-                    val remaining = (durationSec - state.elapsedSeconds).coerceAtLeast(0)
-                    railProgress = (state.elapsedSeconds.toFloat() / durationSec).coerceIn(0f, 1f)
-                    railLabel = "T-%02d:%02d".format(remaining / 60, remaining % 60)
-                }
-                else -> { railProgress = 0f; railLabel = "" }
-            }
-            PhaseRail(
-                phase = state.phase,
-                preflightActive = showPreTest,
-                completed = state.wasCompleted,
-                progress = railProgress,
-                progressLabel = railLabel
-            )
-
-            // ── The Thermal Reactor — hero instrument ─────────────────────────
-            ThermalReactor(state = state, topology = engine.topology)
-
-            // Attribution chip — the honest verdict-in-progress
-            androidx.compose.animation.AnimatedVisibility(
-                visible = state.isRunning && state.phase == RunPhase.MEASURED,
-                enter = androidx.compose.animation.fadeIn(tween(300)) +
-                        androidx.compose.animation.expandVertically(tween(300)),
-                exit = androidx.compose.animation.fadeOut(tween(200)) +
-                       androidx.compose.animation.shrinkVertically(tween(200))
-            ) {
-                AttributionChip(state.currentAttribution)
-            }
-            // Cooldown chip — live descent toward the target temp
-            androidx.compose.animation.AnimatedVisibility(
-                visible = state.isRunning && state.phase == RunPhase.COOLDOWN,
-                enter = androidx.compose.animation.fadeIn(tween(300)) +
-                        androidx.compose.animation.expandVertically(tween(300)),
-                exit = androidx.compose.animation.fadeOut(tween(200)) +
-                       androidx.compose.animation.shrinkVertically(tween(200))
-            ) {
-                CooldownChip(state)
-            }
-
-            AnimatedVisibility(
-                visible = pendingChallenge != null && !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                pendingChallenge?.let { challenge ->
-                    ChallengeCard(
-                        challenge = challenge,
-                        onTake = {
-                            // exactly the start button: the benchmark, then the pre-flight checks
-                            onKindChange(RunKind.BENCHMARK)
-                            showPreTest = true
-                            preflightReport = null
-                        },
-                        onNotNow = { ChallengeSync.dismiss(context) }
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = challengeAnswers.isNotEmpty() && !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                challengeAnswers.firstOrNull()?.let { answer ->
-                    ChallengeAnsweredCard(
-                        answer = answer,
-                        more = Challenges.moreText(challengeAnswers.size),
-                        onSeeDuel = {
-                            answer.answer?.id?.let { id ->
-                                try { uriHandler.openUri(ShareLinks.runUrl(id)) } catch (_: Exception) {
-                                    Toast.makeText(context, "No browser to open it", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        onOk = { ChallengeSync.markSeen(context, answer) }
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = updateInsight != null && !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                updateInsight?.let { insight ->
-                    UpdateImpactCard(
-                        insight = insight,
-                        onRetest = { rec ->
-                            // Repeat exactly the test the old result came from, then open pre-flight.
-                            onKindChange(RunKind.STRESS)
-                            onDurationChange(when (rec.durationType) {
-                                1 -> TestDuration.MINUTES_15
-                                2 -> TestDuration.MINUTES_30
-                                else -> TestDuration.MINUTES_5
-                            })
-                            onThreadingChange(StressThreadingType.entries.firstOrNull { it.value == rec.threadingType }
-                                ?: StressThreadingType.MULTI)
-                            onModeChange(StressMode.entries.firstOrNull { it.value == rec.stressMode }
-                                ?: StressMode.CPU)
-                            showPreTest = true
-                            preflightReport = null
-                        },
-                        onDismiss = { historyStore.dismiss(insight); historyTick++ }
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = benchUpdate != null && !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                benchUpdate?.let { insight ->
-                    com.example.thermohammer.ui.components.BenchmarkUpdateCard(
-                        insight = insight,
-                        onRunBenchmark = {
-                            // the normal benchmark flow: pick it, then the pre-flight checks
-                            onKindChange(RunKind.BENCHMARK)
-                            showPreTest = true
-                            preflightReport = null
-                        },
-                        onDismiss = { benchStore.dismiss(insight.dismissKey); benchUpdateTick++ }
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = pendingCount > 0 && !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                PendingRunsBanner(pendingCount, onNavigateToLeaderboard)
-            }
-            AnimatedVisibility(
-                visible = !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                LostSpeedCard { showSpeedCheck = true }
-            }
-            AnimatedVisibility(
-                visible = !state.isRunning,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    RunKindPicker(selected = selectedKind, onSelect = onKindChange)
-                    // the stress test's options come before its button; the benchmark has none, so its button sits right
-                    // under the picker, in reach, and what it runs follows below
-                    if (selectedKind == RunKind.STRESS) {
-                        DurationPicker(selected = selectedDuration, onSelect = onDurationChange)
-                        ModePicker(selected = selectedMode, onSelect = onModeChange)
-                        if (selectedMode.usesCpu) {
-                            ThreadingPicker(selected = selectedThreadingType, onSelect = onThreadingChange)
-                        }
-                    }
-                }
-            }
-            ControlButton(
-                state,
-                onStart = {
-                    showPreTest = true
-                    preflightReport = null
-                },
-                onStop = { engine.stopTest() },
-                startLabel = if (selectedKind == RunKind.BENCHMARK) "RUN BENCHMARK" else "INITIATE STRESS TEST"
-            )
-            AnimatedVisibility(
-                visible = !state.isRunning && selectedKind == RunKind.BENCHMARK,
-                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                Column {
-                    // this phone's runs only (MyRuns' rules): a backup restored from another phone is neither
-                    // its best nor sent under its name
-                    val mine = remember(benchRecords) {
-                        com.example.thermohammer.data.MyRuns.build(benchRecords, BenchmarkRecord.thisDeviceModel())
-                    }
-                    val best = mine.best
-                    val last = mine.latest
-                    BenchmarkInfoCard(
-                        rayTracingProblem = rtProblem,
-                        rayTracingChecked = rtChecked,
-                        best = best,
-                        last = last,
-                        canSubmitLast = last != null && !last.submitted && last.validityFlags == 0 && isNetworkConnected,
-                        lastNeedsConnection = last != null && !last.submitted && last.validityFlags == 0 && !isNetworkConnected,
-                        submitting = benchSubmitting && !showBenchResult,
-                        onSubmitLast = { last?.let { submitBenchmark(it) } },
-                        onMyRuns = { showMyRuns = true }
-                    )
-                }
-            }
-            if (selectedKind == RunKind.STRESS) StabilityChart(
-                points = state.chartPoints,
-                events = state.thermalEvents,
-                stamps = state.recordedStamps,
-                baselineIps = state.baselineIps,
-                preRunIps = state.preRunIps,
-                preRunMarkIdx = state.calibrationMarkIdx,
-                gpuBaselineFps = if (state.stressMode == com.example.thermohammer.engine.StressMode.COMBINED) state.gpuBaselineFps else 0.0,
-                preRunGpuFps = state.preRunGpuFps
-            )
-            AnimatedVisibility(
-                visible = state.coreImpacts.isNotEmpty() && selectedKind == RunKind.STRESS,
-                enter = fadeIn(tween(400)) + expandVertically(tween(400)),
-                exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
-            ) {
-                CoreStatusView(
-                    coreImpacts = state.coreImpacts,
-                    cpuFrequencies = state.cpuFrequencies,
-                    topology = engine.topology
-                )
-            }
-            ThermalXRayCard(state)
-            ThermalMonitoringPanel(state)
-            Spacer(Modifier.height(16.dp))
-        }
-
-        // ── Overlays — animated entrances (fade + gentle scale-in) ────────────
-        val overlayEnter = fadeIn(tween(280)) + scaleIn(tween(280), initialScale = 0.94f)
-        val overlayExit = fadeOut(tween(160))
-
-        AnimatedVisibility(showPreTest, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.PreTestOverlay(
-                report = preflightReport,
-                checking = preflightChecking,
-                sections = benchSections.takeIf { com.example.thermohammer.TestBuild.PROBES && selectedKind == RunKind.BENCHMARK },
-                onSectionsChange = { benchSections = it },
-                onCancel = { showPreTest = false },
-                onProceed = {
-                    showPreTest = false
-                    engine.clearSession()
-                    if (selectedKind == RunKind.BENCHMARK)
-                        engine.startBenchmark(only = benchSections.takeIf { com.example.thermohammer.TestBuild.PROBES })
-                    else engine.startTest(selectedDuration, selectedThreadingType, selectedMode)
-                }
-            )
-        }
-
-        AnimatedVisibility(showSummary, enter = overlayEnter, exit = overlayExit) {
-            val stamps = state.recordedStamps
-            val card = state.scorecard
-            val finalStab = card?.deliveredCapacity
-                ?: state.chartPoints.lastOrNull()?.score ?: state.overallStability
-
-            val minStab = card?.minSustained ?: -1f
-            val worstThermal = state.thermalEvents.maxByOrNull { it.state.ordinal }?.state ?: com.example.thermohammer.engine.ThermalState.NOMINAL
-            com.example.thermohammer.ui.overlays.SummaryOverlay(
-                duration = state.elapsedSeconds,
-                minStability = minStab,
-                finalStability = finalStab,
-                worstThermal = worstThermal,
-                initialBatteryLevel = state.initialBatteryLevel,
-                finalBatteryLevel = state.finalBatteryLevel,
-                initialBatteryTemp = state.initialBatteryTemp,
-                finalBatteryTemp = state.finalBatteryTemp,
-                hasSession = isNetworkConnected,
-                isNetworkConnected = isNetworkConnected,
-                isSubmitting = isSubmitting,
-                submitSuccess = submitSuccess,
-                submitError = submitError,
-                deliveredCapacity = card?.deliveredCapacity,
-                sustainedRatio = card?.sustainedRatio,
-                throttleOnsetSec = card?.throttleOnsetSec,
-                confidence = card?.confidence,
-                validityFlags = card?.validityFlags ?: 0,
-                isVerified = card?.isVerified ?: false,
-                gpuBaselineFps = card?.gpuBaselineFps ?: 0.0,
-                gpuDeliveredCapacity = card?.gpuDeliveredCapacity,
-                gpuSustainedRatio = card?.gpuSustainedRatio,
-                gpuName = card?.gpuName ?: "",
-                onSubmit = {
-                    isSubmitting = true
-                    coroutineScope.launch {
-                        try {
-                            val durationType = when (state.testDuration) {
-                                TestDuration.MINUTES_5 -> 0; TestDuration.MINUTES_15 -> 1; TestDuration.MINUTES_30 -> 2
-                            }
-                            val session = com.example.thermohammer.network.ApiClient.api.createSession()
-                            val wireStamps = stamps.toWire()
-                            val hash = com.example.thermohammer.network.ThermoHasher.computeHash(session.encryptionKey, wireStamps)
-                            val metaCanonical = "v2|$durationType|${state.testThreadingType.value}|${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() }}|${engine.getDeviceModel()}|${engine.getAndroidVersion()}|${card?.baselineIps?.toLong() ?: 0L}|${"%.4f".format(java.util.Locale.US, card?.deliveredCapacity ?: 0f)}|${card?.validityFlags ?: 0}"
-                            val hashV2 = com.example.thermohammer.network.ThermoHasher.computeHashV2(session.encryptionKey, metaCanonical, wireStamps)
-                            val payload = com.example.thermohammer.network.HammerPayload(
-                                stamps = wireStamps, type = durationType,
-                                testThreadingType = state.testThreadingType.value,
-                                deviceManufacturer = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() },
-                                deviceModel = engine.getDeviceModel(), os = 2,
-                                osVersion = engine.getAndroidVersion(),
-                                osBuild = engine.getOsBuild().ifBlank { null },
-                                securityPatch = engine.getSecurityPatch().ifBlank { null },
-                                sessionId = session.id, hash = hash,
-                                schemaVersion = 2,
-                                baselineScore = card?.baselineIps?.toLong(),
-                                deliveredCapacity = card?.deliveredCapacity?.toDouble(),
-                                sustainedRatio = card?.sustainedRatio?.toDouble(),
-                                throttleOnsetSec = card?.throttleOnsetSec,
-                                confidence = card?.confidence,
-                                validityFlags = card?.validityFlags,
-                                socModel = engine.getSocModel(),
-                                clusterTopology = engine.topology.describe(),
-                                governor = engine.governor,
-                                hashV2 = hashV2,
-                                stressMode = state.stressMode.value,
-                                gpuBaselineFps = card?.gpuBaselineFps,
-                                gpuDeliveredCapacity = card?.gpuDeliveredCapacity?.toDouble(),
-                                gpuSustainedRatio = card?.gpuSustainedRatio?.toDouble(),
-                                gpuName = card?.gpuName?.ifEmpty { null }
-                            )
-                            val runId = com.example.thermohammer.network.ApiClient.api.submitHammer(payload)
-                            stressServerId = runId
-
-                            currentPendingResultId?.let { pid ->
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    com.example.thermohammer.data.PendingResultStore(context).deleteResult(pid)
-                                    // the server's id: the run's share link (SITE/stress/{id}/)
-                                    if (runId != null) historyStore.setServerId(pid, runId)
-                                }
-                            }
-                            isSubmitting = false; submitSuccess = "SUBMITTED TO LEADERBOARD!"
-                        } catch (e: Exception) {
-                            isSubmitting = false; submitError = e.message ?: "Submission failed"
-                        }
-                    }
-                },
-                onSavePending = {
-                    submitSuccess = "SAVED TO PENDING RESULTS!"
-                },
-                onDismiss = { closeSummary() },
-                onShare = {
-                    stressCard()?.let { c ->
-                        coroutineScope.launch { ShareSheet.shareCard(context, c, "thermohammer-stress-${stressServerId ?: stressRunAt}.png") }
-                    }
-                },
-                lostSpeedWhileCool = card != null &&
-                    SpeedCheck.lostSpeedWhileCool(card.deliveredCapacity.toDouble(), card.throttleOnsetSec, stamps),
-                onFindLostSpeed = { showSpeedCheck = true },
-                onPresent = { presentCard = stressCard() },
-                onExportCsv = {
-                    val baseline = card?.baselineIps ?: state.baselineIps
-                    val at = stressRunAt.takeIf { it > 0 } ?: System.currentTimeMillis()
-                    coroutineScope.launch {
-                        val csv = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CsvExport.stress(stamps, baseline) }
-                        ShareSheet.shareFile(context, csv, CsvExport.fileName("stress", MyDeviceName.get(context), at))
-                    }
-                }
-            )
-        }
-        AnimatedVisibility(showBenchResult, enter = overlayEnter, exit = overlayExit) {
-            state.benchResult?.let { result ->
-                val outcome = benchOutcome?.takeIf { it.recordId == benchRecordId }
-                com.example.thermohammer.ui.overlays.BenchmarkResultOverlay(
-                    result = result,
-                    deviceName = engine.getDeviceModel(),
-                    history = benchRecords,
-                    recordId = benchRecordId,
-                    osVersion = engine.getAndroidVersion(),
+                state.isRunning && !state.gpuActive -> RunningScreen(state, engine.topology, benchMinutes, onStop = { engine.stopTest() })
+                tab == 1 -> LeaderboardScreen(isNetworkConnected, board, onBoardChange = { board = it })
+                tab == 2 -> MyPhoneScreen(
+                    model = deviceName,
+                    history = myHistory,
+                    impact = benchImpact,
                     isNetworkConnected = isNetworkConnected,
-                    isSubmitting = benchSubmitting,
-                    // submitted from here (this session), its certificate or MY RUNS
-                    onBoard = benchRecordOnScreen()?.submitted == true || benchSubmitMsg != null,
-                    rank = outcome?.rank,
-                    submitError = benchSubmitErr,
-                    highlights = outcome?.highlights.orEmpty(),
-                    challengeable = (outcome?.serverId ?: benchRecordOnScreen()?.serverId) != null,
-                    duel = outcome?.duel,
-                    onSendBack = outcome?.let { o -> o.duel?.let { d -> {
-                        val text = ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
-                            o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId))
-                        ShareSheet.shareText(context, text)
-                    } } },
-                    onTurnOnUpdateNotice = if (outcome != null && offerUpdateNotice()) ({
-                        noticeStore.permissionAsked = true; noticeAsked = true
-                        noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    }) else null,
-                    onSubmit = {
-                        // the run on screen is what gets sent, even if its saved copy can't be read back — never a silent no-op
-                        val saved = benchRecords.firstOrNull { it.id == benchRecordId }
-                        submitBenchmark(saved ?: BenchmarkRecord.of(result, benchRecordId ?: java.util.UUID.randomUUID().toString(),
-                            System.currentTimeMillis()))
+                    submittingId = benchSubmittingId.takeIf { benchSubmitting },
+                    submitError = benchSubmitErr.takeIf { benchErrId != null && myHistory.rows.any { it.record.id == benchErrId } },
+                    notifyOn = notifyOn,
+                    onNotifyChange = { on ->
+                        if (on && offerUpdateNotice()) {
+                            noticeStore.permissionAsked = true; noticeAsked = true
+                            noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        } else openNotificationSettings(context)
                     },
-                    onCopyReport = {
-                        val text = benchRecordId?.let { com.example.thermohammer.data.BenchmarkReportStore(context).load(it) }
-                            ?: benchReportText(result, benchRecordOnScreen()?.timestamp ?: System.currentTimeMillis())
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("ThermoHammer benchmark report", text))
-                        Toast.makeText(context, "Report copied — paste it anywhere", Toast.LENGTH_SHORT).show()
-                    },
-                    onDismiss = { closeBenchResult() },
-                    onShare = {
-                        val c = benchCard(result)
-                        val rec = benchRecordOnScreen()
-                        coroutineScope.launch {
-                            ShareSheet.shareCard(context, c, "thermohammer-run-${rec?.serverId ?: rec?.timestamp ?: System.currentTimeMillis()}.png")
-                        }
-                    },
-                    onFindLostSpeed = { showSpeedCheck = true },
-                    onPresent = { presentCard = benchCard(result) },
-                    onCertificate = if (result.isVerified && result.isComplete) ({ showCertificate = true }) else null,
-                    onExportCsv = {
-                        val at = benchRecordOnScreen()?.timestamp ?: System.currentTimeMillis()
-                        coroutineScope.launch {
-                            val csv = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CsvExport.benchmark(result) }
-                            ShareSheet.shareFile(context, csv, CsvExport.fileName("benchmark", MyDeviceName.get(context), at))
-                        }
-                    }
+                    onOpenRun = { openRecordId = it.id },
+                    onSubmitRun = { submitBenchmark(it) },
+                    onRetest = { startBenchmarkFlow() },
+                    onDismissImpact = null,
+                    onPhoneCheck = { openPhoneCheck() },
+                    onRunBenchmark = { startBenchmarkFlow() }
                 )
+                else -> {
+                    val latest = myHistory.latest
+                    HomeScreen(
+                        deviceName = deviceName,
+                        deviceLine = remember { deviceLine(context, engine) },
+                        lastCheck = {
+                            if (latest != null) LastCheckCard(latest, modelStats, modelStats?.deviceModel?.ifBlank { null } ?: deviceName,
+                                benchOutcome?.takeIf { it.recordId == latest.id }?.highlights?.firstOrNull()?.text,
+                                onDetails = { openRecordId = latest.id })
+                            else IntroCard()
+                        },
+                        cards = {
+                            // what applies now: an OS update since the last run, then a challenge (the spec's order)
+                            benchUpdate?.let { insight ->
+                                BenchmarkUpdateNotice(insight, onRetest = { startBenchmarkFlow() }, onSee = { tab = 2 },
+                                    onDismiss = { benchStore.dismiss(insight.dismissKey); benchUpdateTick++ })
+                            }
+                            updateInsight?.let { insight ->
+                                StressUpdateNotice(insight,
+                                    onRetest = { rec ->
+                                        // Repeat exactly the test the old result came from, then open pre-flight.
+                                        selectedDuration = when (rec.durationType) {
+                                            1 -> TestDuration.MINUTES_15
+                                            2 -> TestDuration.MINUTES_30
+                                            else -> TestDuration.MINUTES_5
+                                        }
+                                        selectedThreadingType = StressThreadingType.entries.firstOrNull { it.value == rec.threadingType }
+                                            ?: StressThreadingType.MULTI
+                                        selectedMode = StressMode.entries.firstOrNull { it.value == rec.stressMode } ?: StressMode.CPU
+                                        openPreflight(RunKind.STRESS)
+                                    },
+                                    onDismiss = { historyStore.dismiss(insight); historyTick++ })
+                            }
+                            pendingChallenge?.let { challenge ->
+                                // exactly the start button: the benchmark, then the pre-flight checks
+                                ChallengeBanner(challenge, onTake = { startBenchmarkFlow() }, onNotNow = { ChallengeSync.dismiss(context) })
+                            }
+                            challengeAnswers.firstOrNull()?.let { answer ->
+                                ChallengeAnsweredBanner(answer, Challenges.moreText(challengeAnswers.size),
+                                    onSeeDuel = {
+                                        answer.answer?.id?.let { id ->
+                                            try { uriHandler.openUri(ShareLinks.runUrl(id)) } catch (_: Exception) {
+                                                Toast.makeText(context, "No browser to open it", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onOk = { ChallengeSync.markSeen(context, answer) })
+                            }
+                        },
+                        benchmarkMinutes = benchMinutes,
+                        stressMinutes = "5–30 min",
+                        onRunBenchmark = { startBenchmarkFlow() },
+                        onStressTest = { showStressSetup = true },
+                        onPhoneCheck = { openPhoneCheck() },
+                        onHelp = showIntro,
+                        more = buildList {
+                            add(MoreItem(KitIcons.bolt, Forge.amber, "Find my lost speed", "30-second check of what slows it down") {
+                                showSpeedCheck = true })
+                            if (pendingCount > 0) add(MoreItem(KitIcons.cloud, Forge.amber, "Unsent stress tests",
+                                "Saved on this phone — send them to the rankings", pendingCount.toString()) { board = 1; tab = 1 })
+                            add(MoreItem(KitIcons.compare, Forge.ink1, "Compare stress tests", "Your own runs, side by side") {
+                                showComparison = true })
+                            add(MoreItem(KitIcons.list, Forge.ink1, "What the benchmark runs", "Every test and how long it takes") {
+                                showTests = true })
+                            add(MoreItem(KitIcons.sensors, Forge.ink1, "Live sensors", "Temperatures, battery and clock speeds now") {
+                                showSensors = true })
+                        }
+                    )
+                }
             }
         }
-        AnimatedVisibility(showMyRuns, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.MyRunsOverlay(
-                isNetworkConnected = isNetworkConnected,
-                onDismiss = { showMyRuns = false },
-                onChanged = {
-                    coroutineScope.launch {
-                        benchRecords = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { benchStore.current() }
+        AnimatedVisibility(
+            visible = !state.isRunning,
+            enter = fadeIn(tween(300)) + expandVertically(tween(300)),
+            exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+        ) {
+            KitTabBar(tab, { tab = it })
+        }
+    }
+
+    // ─────────────────────────────── pushed screens ───────────────────────────────
+    val overlayEnter = fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 6 }
+    val overlayExit = fadeOut(tween(160))
+
+    AnimatedVisibility(showStressSetup, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.StressSetupScreen(
+            duration = selectedDuration, mode = selectedMode, threading = selectedThreadingType,
+            onDuration = { selectedDuration = it }, onMode = { selectedMode = it }, onThreading = { selectedThreadingType = it },
+            onStart = { openPreflight(RunKind.STRESS) },
+            onClose = { showStressSetup = false }
+        )
+    }
+
+    AnimatedVisibility(showPreTest, enter = overlayEnter, exit = overlayExit) {
+        val bench = selectedKind == RunKind.BENCHMARK
+        com.example.thermohammer.ui.overlays.PreflightScreen(
+            benchmark = bench,
+            report = preflightReport,
+            checking = preflightChecking,
+            minutes = if (bench) benchMinutes else (selectedDuration.seconds ?: 300) / 60 + 1,
+            sections = benchSections.takeIf { com.example.thermohammer.TestBuild.PROBES && bench },
+            onSectionsChange = { benchSections = it },
+            onCancel = { showPreTest = false },
+            onProceed = {
+                showPreTest = false; showStressSetup = false
+                engine.clearSession()
+                if (selectedKind == RunKind.BENCHMARK)
+                    engine.startBenchmark(only = benchSections.takeIf { com.example.thermohammer.TestBuild.PROBES })
+                else engine.startTest(selectedDuration, selectedThreadingType, selectedMode)
+            }
+        )
+    }
+
+    AnimatedVisibility(showSummary, enter = overlayEnter, exit = overlayExit) {
+        val stamps = state.recordedStamps
+        val card = state.scorecard
+        val finalStab = card?.deliveredCapacity
+            ?: state.chartPoints.lastOrNull()?.score ?: state.overallStability
+        com.example.thermohammer.ui.overlays.StressResultScreen(
+            model = deviceName,
+            testDuration = state.testDuration,
+            stressMode = state.stressMode,
+            threading = state.testThreadingType,
+            card = card,
+            finalStability = finalStab,
+            stamps = stamps,
+            baselineIps = card?.baselineIps ?: state.baselineIps,
+            initialBatteryLevel = state.initialBatteryLevel,
+            finalBatteryLevel = state.finalBatteryLevel,
+            isNetworkConnected = isNetworkConnected,
+            isSubmitting = isSubmitting,
+            submitSuccess = submitSuccess,
+            submitError = submitError,
+            lostSpeedWhileCool = card != null &&
+                SpeedCheck.lostSpeedWhileCool(card.deliveredCapacity.toDouble(), card.throttleOnsetSec, stamps),
+            onSubmit = {
+                isSubmitting = true; submitError = null
+                coroutineScope.launch {
+                    try {
+                        val durationType = when (state.testDuration) {
+                            TestDuration.MINUTES_5 -> 0; TestDuration.MINUTES_15 -> 1; TestDuration.MINUTES_30 -> 2
+                        }
+                        val session = com.example.thermohammer.network.ApiClient.api.createSession()
+                        val wireStamps = stamps.toWire()
+                        val hash = com.example.thermohammer.network.ThermoHasher.computeHash(session.encryptionKey, wireStamps)
+                        val metaCanonical = "v2|$durationType|${state.testThreadingType.value}|${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() }}|${engine.getDeviceModel()}|${engine.getAndroidVersion()}|${card?.baselineIps?.toLong() ?: 0L}|${"%.4f".format(java.util.Locale.US, card?.deliveredCapacity ?: 0f)}|${card?.validityFlags ?: 0}"
+                        val hashV2 = com.example.thermohammer.network.ThermoHasher.computeHashV2(session.encryptionKey, metaCanonical, wireStamps)
+                        val payload = com.example.thermohammer.network.HammerPayload(
+                            stamps = wireStamps, type = durationType,
+                            testThreadingType = state.testThreadingType.value,
+                            deviceManufacturer = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() },
+                            deviceModel = engine.getDeviceModel(), os = 2,
+                            osVersion = engine.getAndroidVersion(),
+                            osBuild = engine.getOsBuild().ifBlank { null },
+                            securityPatch = engine.getSecurityPatch().ifBlank { null },
+                            sessionId = session.id, hash = hash,
+                            schemaVersion = 2,
+                            baselineScore = card?.baselineIps?.toLong(),
+                            deliveredCapacity = card?.deliveredCapacity?.toDouble(),
+                            sustainedRatio = card?.sustainedRatio?.toDouble(),
+                            throttleOnsetSec = card?.throttleOnsetSec,
+                            confidence = card?.confidence,
+                            validityFlags = card?.validityFlags,
+                            socModel = engine.getSocModel(),
+                            clusterTopology = engine.topology.describe(),
+                            governor = engine.governor,
+                            hashV2 = hashV2,
+                            stressMode = state.stressMode.value,
+                            gpuBaselineFps = card?.gpuBaselineFps,
+                            gpuDeliveredCapacity = card?.gpuDeliveredCapacity?.toDouble(),
+                            gpuSustainedRatio = card?.gpuSustainedRatio?.toDouble(),
+                            gpuName = card?.gpuName?.ifEmpty { null }
+                        )
+                        val runId = com.example.thermohammer.network.ApiClient.api.submitHammer(payload)
+                        stressServerId = runId
+
+                        currentPendingResultId?.let { pid ->
+                            withContext(Dispatchers.IO) {
+                                com.example.thermohammer.data.PendingResultStore(context).deleteResult(pid)
+                                // the server's id: the run's share link (SITE/stress/{id}/)
+                                if (runId != null) historyStore.setServerId(pid, runId)
+                            }
+                        }
+                        isSubmitting = false; submitSuccess = "SUBMITTED TO LEADERBOARD!"
+                    } catch (e: Exception) {
+                        isSubmitting = false; submitError = e.message ?: "Submission failed"
                     }
                 }
-            )
-        }
-        AnimatedVisibility(benchErrorMsg != null, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.BenchmarkErrorOverlay(benchErrorMsg ?: "") {
-                benchErrorMsg = null; engine.resetTestResult()
-            }
-        }
-        AnimatedVisibility(showConnectionRequest, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.ConnectionRequestOverlay(
-                onTurnedOn = {
-                    showConnectionRequest = false
-                    submitSuccess = null
-                    submitError = null
-                    showSummary = true
-                },
-                onSubmitLater = {
-                    showConnectionRequest = false
-                    showSummary = true
+            },
+            onSavePending = { submitSuccess = "SAVED TO PENDING RESULTS!" },
+            onDismiss = { closeSummary() },
+            onShare = {
+                stressCard()?.let { c ->
+                    coroutineScope.launch { ShareSheet.shareCard(context, c, "thermohammer-stress-${stressServerId ?: stressRunAt}.png") }
                 }
+            },
+            onFindLostSpeed = { showSpeedCheck = true },
+            onPresent = { presentCard = stressCard() },
+            onExportCsv = {
+                val baseline = card?.baselineIps ?: state.baselineIps
+                val at = stressRunAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+                coroutineScope.launch {
+                    val csv = withContext(Dispatchers.Default) { CsvExport.stress(stamps, baseline) }
+                    ShareSheet.shareFile(context, csv, CsvExport.fileName("stress", MyDeviceName.get(context), at))
+                }
+            },
+            onCompare = { closeSummary(); board = 1; tab = 1 },
+            elapsedSec = state.elapsedSeconds,
+            batteryTempStart = state.initialBatteryTemp, batteryTempEnd = state.finalBatteryTemp,
+            worstThermal = state.thermalEvents.maxByOrNull { it.state.ordinal }?.state
+        )
+    }
+
+    AnimatedVisibility(showBenchResult, enter = overlayEnter, exit = overlayExit) {
+        state.benchResult?.let { result ->
+            val outcome = benchOutcome?.takeIf { it.recordId == benchRecordId }
+            val rec = benchRecordOnScreen()
+            com.example.thermohammer.ui.overlays.BenchmarkResultOverlay(
+                result = result,
+                deviceName = engine.getDeviceModel(),
+                history = benchRecords,
+                recordId = benchRecordId,
+                osVersion = engine.getAndroidVersion(),
+                isNetworkConnected = isNetworkConnected,
+                isSubmitting = benchSubmitting,
+                // submitted from here (this session), its phone check or My phone
+                onBoard = rec?.submitted == true || outcome != null,
+                rank = outcome?.rank,
+                submitError = benchSubmitErr.takeIf { benchErrId == benchRecordId || benchErrId == null },
+                highlights = outcome?.highlights.orEmpty(),
+                challengeable = (outcome?.serverId ?: rec?.serverId) != null,
+                duel = outcome?.duel,
+                onSendBack = outcome?.let { o -> o.duel?.let { d -> {
+                    val text = ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
+                        o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId))
+                    ShareSheet.shareText(context, text)
+                } } },
+                onTurnOnUpdateNotice = if (outcome != null && offerUpdateNotice()) ({
+                    noticeStore.permissionAsked = true; noticeAsked = true
+                    noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }) else null,
+                onSubmit = {
+                    // the run on screen is what gets sent, even if its saved copy can't be read back — never a silent no-op
+                    submitBenchmark(rec ?: BenchmarkRecord.of(result, benchRecordId ?: java.util.UUID.randomUUID().toString(),
+                        System.currentTimeMillis()))
+                },
+                onCopyReport = {
+                    copyReport(benchRecordId?.let { com.example.thermohammer.data.BenchmarkReportStore(context).load(it) }
+                        ?: benchReportText(result, rec?.timestamp ?: System.currentTimeMillis()))
+                },
+                onDismiss = { closeBenchResult() },
+                onShare = {
+                    val c = benchCard(result)
+                    coroutineScope.launch {
+                        ShareSheet.shareCard(context, c, "thermohammer-run-${rec?.serverId ?: rec?.timestamp ?: System.currentTimeMillis()}.png")
+                    }
+                },
+                onFindLostSpeed = { showSpeedCheck = true },
+                onPresent = { presentCard = benchCard(result) },
+                onCertificate = if (result.isVerified && result.isComplete && rec != null) ({ openPhoneCheck(rec.id) }) else null,
+                onExportCsv = {
+                    val at = rec?.timestamp ?: System.currentTimeMillis()
+                    coroutineScope.launch {
+                        val csv = withContext(Dispatchers.Default) { CsvExport.benchmark(result) }
+                        ShareSheet.shareFile(context, csv, CsvExport.fileName("benchmark", MyDeviceName.get(context), at))
+                    }
+                },
+                record = rec,
+                onSeeRankings = { closeBenchResult(); board = 0; tab = 1 },
+                onRetest = { closeBenchResult(); startBenchmarkFlow() },
+                onOpenPage = rec?.serverId?.let { id -> { runCatching { uriHandler.openUri(ShareLinks.runUrl(id)) }; Unit } },
+                shownName = deviceName
             )
         }
-        AnimatedVisibility(showComparison, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.ComparisonOverlay(onDismiss = { showComparison = false })
+    }
+
+    // a saved run's result: Home's Details, a row of My phone
+    AnimatedVisibility(openRecordId != null, enter = overlayEnter, exit = overlayExit) {
+        val rec = benchAll.firstOrNull { it.id == openRecordId }
+        if (rec != null) {
+            val outcome = benchOutcome?.takeIf { it.recordId == rec.id }
+            val current = rec.version == BenchmarkScore.VERSION
+            com.example.thermohammer.ui.overlays.BenchmarkResultOverlay(
+                result = null,
+                record = rec,
+                deviceName = engine.getDeviceModel(),
+                history = benchRecords,
+                recordId = rec.id,
+                osVersion = engine.getAndroidVersion(),
+                isNetworkConnected = isNetworkConnected,
+                isSubmitting = benchSubmitting && benchSubmittingId == rec.id,
+                onBoard = rec.submitted,
+                rank = outcome?.rank,
+                submitError = benchSubmitErr.takeIf { benchErrId == rec.id },
+                highlights = outcome?.highlights.orEmpty(),
+                challengeable = rec.serverId != null,
+                duel = outcome?.duel,
+                onSendBack = outcome?.let { o -> o.duel?.let { d -> {
+                    val text = ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
+                        o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId))
+                    ShareSheet.shareText(context, text)
+                } } },
+                onSubmit = { if (current) submitBenchmark(rec) },
+                onCopyReport = {
+                    val text = com.example.thermohammer.data.BenchmarkReportStore(context).load(rec.id)
+                    if (text != null) copyReport(text)
+                    else Toast.makeText(context, "This run was saved before full reports were kept", Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { openRecordId = null },
+                onShare = {
+                    val c = recordCard(rec)
+                    coroutineScope.launch { ShareSheet.shareCard(context, c, "thermohammer-run-${rec.serverId ?: rec.timestamp}.png") }
+                },
+                onFindLostSpeed = { showSpeedCheck = true },
+                onPresent = { presentCard = recordCard(rec) },
+                onCertificate = if (rec.validityFlags == 0 && rec.isComplete && current) ({ openPhoneCheck(rec.id) }) else null,
+                onSeeRankings = { openRecordId = null; board = 0; tab = 1 },
+                onRetest = { openRecordId = null; startBenchmarkFlow() },
+                onOpenPage = rec.serverId?.let { id -> { runCatching { uriHandler.openUri(ShareLinks.runUrl(id)) }; Unit } },
+                shownName = deviceName
+            )
         }
-        AnimatedVisibility(showBackgroundAborted, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.BackgroundAbortedOverlay { showBackgroundAborted = false; engine.resetTestResult() }
+    }
+    AnimatedVisibility(benchErrorMsg != null, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.BenchmarkErrorOverlay(benchErrorMsg ?: "") {
+            benchErrorMsg = null; engine.resetTestResult()
         }
-        AnimatedVisibility(showManualCancelled, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.ManualCancelledOverlay { showManualCancelled = false; engine.resetTestResult() }
-        }
-        AnimatedVisibility(showServerInit, enter = fadeIn(tween(200)), exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.ServerInitOverlay()
-        }
-        AnimatedVisibility(showServerError, enter = overlayEnter, exit = overlayExit) {
-            com.example.thermohammer.ui.overlays.ServerErrorOverlay(
+    }
+    AnimatedVisibility(showConnectionRequest, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.ConnectionRequestOverlay(
+            onTurnedOn = {
+                showConnectionRequest = false
+                submitSuccess = null
+                submitError = null
+                showSummary = true
+            },
+            onSubmitLater = {
+                showConnectionRequest = false
+                showSummary = true
+            }
+        )
+    }
+    AnimatedVisibility(showComparison, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.ComparisonOverlay(onDismiss = { showComparison = false })
+    }
+    AnimatedVisibility(showBackgroundAborted, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.BackgroundAbortedOverlay { showBackgroundAborted = false; engine.resetTestResult() }
+    }
+    AnimatedVisibility(showManualCancelled, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.ManualCancelledOverlay { showManualCancelled = false; engine.resetTestResult() }
+    }
+    AnimatedVisibility(showServerInit, enter = fadeIn(tween(200)), exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.ServerInitOverlay()
+    }
+    AnimatedVisibility(showServerError, enter = overlayEnter, exit = overlayExit) {
+        com.example.thermohammer.ui.overlays.ServerErrorOverlay(
             errorMessage = serverErrorMsg,
             onCancel = { showServerError = false },
             onRunOffline = { showServerError = false; engine.clearSession(); engine.startTest(selectedDuration, selectedThreadingType, selectedMode) }
         )
-        }
+    }
 
-        AnimatedVisibility(showCertificate && showBenchResult, enter = overlayEnter, exit = overlayExit) {
-            state.benchResult?.let { result ->
-                val rec = benchRecordOnScreen()
-                val health = remember(rec?.id) {
-                    HealthMemoStore.load(context)?.takeIf { it.recordId != null && it.recordId == rec?.id && it.percent != null }
-                        ?.let { "${it.percent}% of the median ${it.model} (${it.runs} runs)" }
-                }
-                val device = MyDeviceName.get(context)
-                com.example.thermohammer.ui.overlays.HealthCertificateOverlay(
-                    device = device,
-                    osVersion = rec?.osVersion ?: engine.getAndroidVersion(),
-                    date = com.example.thermohammer.data.ShareLinks.date(rec?.timestamp ?: System.currentTimeMillis()),
-                    total = result.total,
-                    healthLine = health,
-                    serverId = rec?.serverId,
-                    isNetworkConnected = isNetworkConnected,
-                    isSubmitting = benchSubmitting,
-                    submitError = benchSubmitErr,
-                    onSubmit = {
-                        submitBenchmark(rec ?: BenchmarkRecord.of(result, benchRecordId ?: java.util.UUID.randomUUID().toString(),
-                            System.currentTimeMillis()))
-                    },
-                    onShareLink = { url ->
-                        com.example.thermohammer.telemetry.AppTelemetry.logResultShared("certificate", onBoard = true)
-                        ShareSheet.shareText(context, com.example.thermohammer.data.ShareLinks.certificateText(device, url))
-                    },
-                    onDismiss = { showCertificate = false }
-                )
+    AnimatedVisibility(showTests, enter = overlayEnter, exit = overlayExit) {
+        KitScreen(title = "What the benchmark runs", onClose = { showTests = false }) {
+            Text("Five sections, one after the other: processor, memory and storage, graphics, everyday apps and AI. " +
+                "About $benchMinutes minutes of tests, after the phone has cooled down.", style = Kit.body())
+            KitCard(gap = 14.dp) { BenchmarkTestRows(rtProblem, rtChecked) }
+        }
+    }
+    AnimatedVisibility(showSensors, enter = overlayEnter, exit = overlayExit) {
+        KitScreen(title = "Live sensors", onClose = { showSensors = false }) {
+            Text("What the phone reports right now. The tests read the same sensors.", style = Kit.body())
+            ThermalXRayCard(state)
+            ThermalMonitoringPanel(state)
+        }
+    }
+
+    AnimatedVisibility(showPhoneCheck, enter = overlayEnter, exit = overlayExit) {
+        val rec = benchRecords.firstOrNull { it.id == phoneCheckId }
+        if (rec == null) {
+            com.example.thermohammer.ui.overlays.PhoneCheckEmpty("phone", hasRuns = myHistory.rows.isNotEmpty(),
+                onRunBenchmark = { showPhoneCheck = false; startBenchmarkFlow() }, onDismiss = { showPhoneCheck = false })
+        } else {
+            val health = remember(rec.id) {
+                HealthMemoStore.load(context)?.takeIf { it.recordId != null && it.recordId == rec.id && it.percent != null }
+                    ?.let { "${it.percent}% of the median ${it.model} (${it.runs} runs)" }
             }
-        }
-
-        // ── Find my lost speed — above the result screens it can be opened from ──
-        AnimatedVisibility(showSpeedCheck, enter = overlayEnter, exit = overlayExit) {
-            val health = remember(showSpeedCheck, benchRecords) {
-                HealthMemoStore.noteFor(HealthMemoStore.load(context), benchRecords.lastOrNull()?.id)
-            }
-            com.example.thermohammer.ui.overlays.SpeedCheckOverlay(busy = state.isRunning, health = health,
-                onClose = { showSpeedCheck = false })
-        }
-
-        presentCard?.let { com.example.thermohammer.ui.overlays.PresentDialog(it) { presentCard = null } }
-
-        // ── GPU stage — full-screen live render while a GPU mode is active ──
-        AnimatedVisibility(
-            state.isRunning && state.gpuActive,
-            enter = fadeIn(tween(350)), exit = fadeOut(tween(250))
-        ) {
-            com.example.thermohammer.ui.components.GpuStage(
-                state = state,
-                onSurfaceReady = { engine.gpuAttachSurface(it) },
-                onSurfaceGone = { engine.gpuDetachSurface() },
-                onStop = { engine.stopTest() },
-                onWebProgress = engine::webProgress,
-                onWebDone = engine::webDone,
-                onWebFailed = engine::webFailed
+            val device = MyDeviceName.get(context)
+            com.example.thermohammer.ui.overlays.HealthCertificateOverlay(
+                device = device,
+                osVersion = rec.osVersion ?: engine.getAndroidVersion(),
+                date = ShareLinks.date(rec.timestamp),
+                total = rec.score,
+                healthLine = health,
+                serverId = rec.serverId,
+                isNetworkConnected = isNetworkConnected,
+                isSubmitting = benchSubmitting && benchSubmittingId == rec.id,
+                submitError = benchSubmitErr.takeIf { benchErrId == rec.id },
+                onSubmit = { submitBenchmark(rec) },
+                onShareLink = { url ->
+                    com.example.thermohammer.telemetry.AppTelemetry.logResultShared("certificate", onBoard = true)
+                    ShareSheet.shareText(context, ShareLinks.certificateText(device, url))
+                },
+                onDismiss = { showPhoneCheck = false },
+                facts = PhoneCheckFacts(
+                    sections = listOf("CPU" to rec.cpuScore, "MEM" to rec.memScore, "GPU" to rec.gpuScore, "UX" to rec.uxScore,
+                        "AI" to rec.aiScore),
+                    storageReadMbs = rec.storageSeqRead.takeIf { it > 0 }, storageWriteMbs = rec.storageSeqWrite.takeIf { it > 0 },
+                    sustained = latestStress?.let { it.capacity to when (it.durationType) { 1 -> 15; 2 -> 30; else -> 5 } }
+                ),
+                stats = modelStats,
+                statsLoading = isNetworkConnected && !statsAsked
             )
         }
     }
-}
 
-// ── Cooldown chip — live descent toward the fair-start target ─────────────────
+    // ── Find my lost speed — above the result screens it can be opened from ──
+    AnimatedVisibility(showSpeedCheck, enter = overlayEnter, exit = overlayExit) {
+        val health = remember(showSpeedCheck, benchRecords) {
+            HealthMemoStore.noteFor(HealthMemoStore.load(context), benchRecords.lastOrNull()?.id)
+        }
+        com.example.thermohammer.ui.overlays.SpeedCheckOverlay(busy = state.isRunning, health = health,
+            onClose = { showSpeedCheck = false })
+    }
 
-@Composable
-private fun CooldownChip(state: com.example.thermohammer.engine.StressState) {
-    val color = Forge.phaseCooldown
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(color.copy(alpha = 0.10f))
-            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+    presentCard?.let { com.example.thermohammer.ui.overlays.PresentDialog(it) { presentCard = null } }
+
+    // ── Live tests — full screen while a test draws (every benchmark section, the GPU stress modes) ──
+    AnimatedVisibility(
+        state.isRunning && state.gpuActive,
+        enter = fadeIn(tween(350)), exit = fadeOut(tween(250))
     ) {
-        Text("❄", color = color, fontSize = 9.sp)
-        Text(
-            // Busy: Android is still at work in the background (e.g. optimizing a just-installed
-            // app) — part of the cooldown; the benchmark starts by itself once the phone is quiet.
-            if (state.busyWait) "GETTING READY  ·  %ds".format(state.cooldownElapsedSec)
-            else "COOLING %s° → %.0f°  ·  %ds".format(
-                if (state.cpuTemp > 0f) "%.1f".format(state.cpuTemp) else "--",
-                state.cooldownTargetC,
-                state.cooldownElapsedSec
-            ),
-            style = TextStyle(
-                color = color, fontSize = 9.sp, fontFamily = InstrumentMono,
-                fontWeight = FontWeight.Black, letterSpacing = 1.sp
-            )
+        com.example.thermohammer.ui.components.GpuStage(
+            state = state,
+            onSurfaceReady = { engine.gpuAttachSurface(it) },
+            onSurfaceGone = { engine.gpuDetachSurface() },
+            onStop = { engine.stopTest() },
+            onWebProgress = engine::webProgress,
+            onWebDone = engine::webDone,
+            onWebFailed = engine::webFailed
         )
     }
 }
 
-// ── Attribution chip — the live "why" under the reactor ───────────────────────
-
-@Composable
-private fun AttributionChip(attribution: Attribution) {
-    val color = attributionColor(attribution)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(color.copy(alpha = 0.10f))
-            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Text(
-            attributionLabel(attribution),
-            style = TextStyle(
-                color = color, fontSize = 9.sp, fontFamily = InstrumentMono,
-                fontWeight = FontWeight.Black, letterSpacing = 1.sp
-            )
-        )
-    }
+/** "Snapdragon 8 Elite · Android 16 · 12 GB": the chip, the OS and the RAM it was sold with (rounded up from what Android reports). */
+private fun deviceLine(context: Context, engine: StressEngine): String {
+    val ram = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        ceil(info.totalMem / 1073741824.0).toInt().takeIf { it > 0 }
+    }.getOrNull()
+    return listOfNotNull(engine.getSocModel().ifBlank { null }, "Android ${engine.getAndroidVersion()}", ram?.let { "$it GB" })
+        .joinToString(" · ")
 }
 
-// ── Tab bar ────────────────────────────────────────────────────────────────────
-
-@Composable
-fun BottomTabBar(selectedTab: Int, onTabSelected: (Int) -> Unit) {
-    val tabs = listOf("⬤  DIAGNOSTICS" to 0, "♛  LEADERBOARD" to 1)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Forge.surface.copy(alpha = 0.95f))
-            .border(width = 1.dp, color = Forge.hairline)
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        tabs.forEach { (label, idx) ->
-            val isSelected = selectedTab == idx
-            val color by animateColorAsState(
-                if (isSelected) Forge.ink0 else Forge.ink2,
-                animationSpec = tween(300), label = "tab_color_$idx"
-            )
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onTabSelected(idx) }
-                    .padding(horizontal = 24.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    label,
-                    style = TextStyle(
-                        color = color, fontSize = 10.sp, fontFamily = InstrumentMono,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        letterSpacing = 1.sp
-                    )
-                )
-                // sliding underline indicator
-                val underlineW by animateDpAsState(
-                    if (isSelected) 18.dp else 0.dp,
-                    animationSpec = tween(300, easing = FastOutSlowInEasing), label = "tab_ul_$idx"
-                )
-                if (underlineW > 0.dp) {
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        Modifier
-                            .width(underlineW)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(Forge.phaseMeasured)
-                    )
-                }
-            }
-        }
-    }
+/** The app's notification settings (to turn the update reminder on after Android's own ask, or off). */
+private fun openNotificationSettings(context: Context) {
+    val intent = if (android.os.Build.VERSION.SDK_INT >= 26)
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 /** The duration type every store and the server use: 0 = 5 min, 1 = 15 min, 2 = 30 min. */
@@ -1248,70 +1084,6 @@ private fun checkNetwork(context: Context): Boolean {
     val network = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(network) ?: return false
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-}
-
-/** Home: the way into FIND MY LOST SPEED, always there when nothing is running. */
-@Composable
-private fun LostSpeedCard(onClick: () -> Unit) {
-    val accent = Forge.phaseMeasured
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("⚡", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Black)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("FIND MY LOST SPEED", style = ThermoType.data(10f, Forge.ink0, FontWeight.Bold))
-            Spacer(Modifier.height(2.dp))
-            Text("30-second check of what's slowing your phone down", style = ThermoType.annotation(8f, Forge.ink1))
-        }
-        Text("→", color = Forge.ink2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-fun PendingRunsBanner(count: Int, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.raised)
-            .border(1.dp, Ramp.at(0.5f).copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(Ramp.at(0.5f).copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("⚠", color = Ramp.at(0.5f), fontSize = 11.sp, fontWeight = FontWeight.Black)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "UNSUBMITTED RESULTS",
-                style = ThermoType.data(10f, Forge.ink0, FontWeight.Bold)
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "$count locally saved run${if (count > 1) "s" else ""} — tap to submit",
-                style = ThermoType.annotation(8f, Forge.ink1)
-            )
-        }
-        Text("→", color = Forge.ink2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    }
 }
 
 /** "2.0 (13) · Play", "2.0 (13) · bench" or "… · sideloaded" — which build a report came from. */

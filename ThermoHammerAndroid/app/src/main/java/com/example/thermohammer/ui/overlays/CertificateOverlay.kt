@@ -40,8 +40,8 @@ import kotlin.math.floor
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * [serverId]: the run's leaderboard id, null until submitted. [date] "12 Nov 2026"; [healthLine] the Phone Health
- * sentence when it is at hand ("98% of the median HONOR 600 Pro (14 runs)").
+ * The phone check with what the caller has at hand: [healthLine] the Phone Health sentence ("98% of the median HONOR
+ * 600 Pro (14 runs)") stands in for the verdict when no model statistics are passed. [serverId]: null until submitted.
  */
 @Composable
 fun HealthCertificateOverlay(
@@ -56,71 +56,12 @@ fun HealthCertificateOverlay(
     submitError: String?,
     onSubmit: () -> Unit,
     onShareLink: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    // a buyer may take a while to find their camera
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
-    OverlayContainer {
-        OverlayCard(width = 340) {
-            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                MonoLabel("THERMOHAMMER", size = 9f)
-                Spacer(Modifier.height(6.dp))
-                MonoTitle("VERIFIED HEALTH CERTIFICATE", size = 13f, color = Forge.phaseMeasured)
-                Spacer(Modifier.height(14.dp))
-                Text(device, style = TextStyle(color = Forge.ink0, fontSize = 22.sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold),
-                    textAlign = TextAlign.Center)
-                Text("Android $osVersion · $date", style = ThermoType.data(10f, Forge.ink1), textAlign = TextAlign.Center)
-                Spacer(Modifier.height(10.dp))
-                Text(ShareLinks.points(total), style = ThermoType.data(34f, Forge.ink0, FontWeight.Black))
-                MonoLabel("TOTAL POINTS", size = 9f)
-                healthLine?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text("PHONE HEALTH · $it", style = ThermoType.data(10f, Forge.phaseMeasured, FontWeight.Bold), textAlign = TextAlign.Center)
-                }
-                Spacer(Modifier.height(16.dp))
-                if (serverId == null) NotOnBoard(isNetworkConnected, isSubmitting, submitError, onSubmit)
-                else {
-                    val url = ShareLinks.certUrl(serverId)
-                    QrCode(url, Modifier.size(248.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text(ShareLinks.display(url), style = ThermoType.data(10f, Forge.phaseMeasured, FontWeight.Bold), textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Buyer: scan this code from the phone being sold. The page shows this exact run as the server verified it.",
-                        style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(16.dp))
-                    PrimaryButton("SHARE LINK", { onShareLink(url) }, accent = Forge.phaseMeasured)
-                }
-                Spacer(Modifier.height(8.dp))
-                SecondaryButton("DONE", onDismiss)
-            }
-        }
-    }
-}
-
-@Composable
-private fun NotOnBoard(online: Boolean, submitting: Boolean, error: String?, onSubmit: () -> Unit) {
-    Text("The certificate is a page on thermohammer.gtgroup.dev, so the run has to be on the leaderboard first.",
-        style = ThermoType.data(10f, Forge.ink0), textAlign = TextAlign.Center)
-    Spacer(Modifier.height(14.dp))
-    when {
-        submitting -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = Forge.phasePreFlight, strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            MonoLabel("SUBMITTING…", size = 10f, alpha = 0.7f)
-        }
-        online -> PrimaryButton("SUBMIT TO LEADERBOARD", onSubmit, accent = Forge.phaseMeasured)
-        else -> Text("Turn on Wi-Fi or mobile data to submit this run.", style = ThermoType.annotation(9f, Ramp.at(0.5f)),
-            textAlign = TextAlign.Center)
-    }
-    error?.let {
-        Text("⚠ $it", style = ThermoType.annotation(9f, Ramp.at(0.85f)), textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp))
-    }
-}
+    onDismiss: () -> Unit,
+    facts: PhoneCheckFacts? = null,
+    stats: com.example.thermohammer.network.ModelStatsDto? = null,
+    statsLoading: Boolean = false
+) = PhoneCheckScreen(device, osVersion, date, total, serverId, facts, stats, statsLoading, healthLine, isNetworkConnected,
+    isSubmitting, submitError, onSubmit, onShareLink, onDismiss)
 
 /**
  * [text] as a QR code: dark modules on white with the 4-module quiet zone, each module a whole number of pixels so the

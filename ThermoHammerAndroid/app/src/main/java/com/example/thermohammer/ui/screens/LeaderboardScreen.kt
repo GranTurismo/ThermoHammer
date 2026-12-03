@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.thermohammer.data.PendingResultStore
 import com.example.thermohammer.data.PendingTestResult
 import com.example.thermohammer.data.BenchmarkHistoryStore
@@ -48,6 +50,7 @@ import com.example.thermohammer.network.HammerDto
 import com.example.thermohammer.network.HammerPayload
 import com.example.thermohammer.network.ThermoHasher
 import com.example.thermohammer.network.toWire
+import com.example.thermohammer.engine.ThermalState
 import com.example.thermohammer.ui.components.*
 import com.example.thermohammer.ui.overlays.*
 import com.example.thermohammer.ui.share.RunCard
@@ -61,7 +64,7 @@ data class RankedEntry(val entry: HammerDto, val rank: Int, val stability: Doubl
 private data class PickedRun(val entry: BenchmarkDto, val rank: Int)
 
 /** Platform tabs shared by both boards: 0 = every platform (default), otherwise the server's OsPlatform id. */
-private val platformTabs = listOf(0 to "ALL", 4 to "WINDOWS", 3 to "MACOS", 2 to "ANDROID", 1 to "IOS")
+private val platformTabs = listOf(0 to "All", 4 to "Windows", 3 to "macOS", 2 to "Android", 1 to "iOS")
 
 private fun platformName(os: Int): String = when (os) { 1 -> "iOS"; 2 -> "Android"; 3 -> "macOS"; 4 -> "Windows"; else -> "" }
 
@@ -85,59 +88,113 @@ private fun rememberMyBoardName(online: Boolean): String? {
 private fun isMyPhone(boardName: String, myName: String?): Boolean =
     (myName != null && boardName.equals(myName, ignoreCase = true)) || boardName.contains(android.os.Build.MODEL, ignoreCase = true)
 
-/** Leaderboard tab: the benchmark board (default) or the sustained stress board, filtered by platform. */
+/** This phone's chip as uploads report it (Build.SOC_MODEL, Android 12+); null when the phone doesn't say. */
+private fun myChip(): String? =
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) android.os.Build.SOC_MODEL.takeIf { it.isNotBlank() && it != "unknown" } else null
+
+/** A board entry's chip matches this phone's ("Same chip as mine"). */
+private fun sameChip(soc: String?, mine: String?): Boolean = mine != null && soc != null && soc.trim().equals(mine.trim(), ignoreCase = true)
+
+/** Rankings (Rankings.dc.html): the benchmark board (default) or the stress-test board, filtered by platform and chip. */
 @Composable
-fun LeaderboardScreen(isNetworkConnected: Boolean) {
-    var board by remember { mutableIntStateOf(0) }       // 0 benchmark · 1 stress
+fun LeaderboardScreen(isNetworkConnected: Boolean, board: Int = 0, onBoardChange: (Int) -> Unit = {}) {
     var platform by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp)
-                .clip(RoundedCornerShape(12.dp)).background(Forge.surface)
-                .border(1.dp, Forge.hairline, RoundedCornerShape(12.dp)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            for ((i, label) in listOf("BENCHMARK", "STRESS TEST").withIndex()) {
-                Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                        .background(if (board == i) Forge.phaseMeasured else Color.Transparent)
-                        .clickable { board = i }.padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(label, style = TextStyle(color = if (board == i) Forge.bg else Forge.ink1, fontSize = 10.sp,
-                        fontFamily = InstrumentMono, fontWeight = FontWeight.Black, letterSpacing = 1.sp))
+    var chipOnly by remember { mutableStateOf(false) }
+    var howWeRank by remember { mutableStateOf(false) }
+    val chip = remember { myChip() }
+    // the header is drawn by the board itself, so a run it opens covers the whole tab (a pushed screen)
+    val header: @Composable () -> Unit = {
+        Column(Modifier.padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                com.example.thermohammer.ui.kit.H1("Rankings", size = 28f, modifier = Modifier.weight(1f))
+                Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable { howWeRank = true }.padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    com.example.thermohammer.ui.kit.KitIcon(com.example.thermohammer.ui.kit.KitIcons.help, Forge.teal, 18.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("How we rank", style = com.example.thermohammer.ui.kit.Kit.title(14f, Forge.teal))
                 }
             }
+            com.example.thermohammer.ui.kit.Segmented(listOf("Full benchmark", "Stress test"), board, onBoardChange)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((os, label) in platformTabs) com.example.thermohammer.ui.kit.FilterPill(label, platform == os) { platform = os }
+                if (chip != null) com.example.thermohammer.ui.kit.FilterPill("Same chip as mine", chipOnly) { chipOnly = !chipOnly }
+            }
         }
-        PlatformTabs(platform) { platform = it }
-        Box(Modifier.weight(1f)) {
-            if (board == 0) BenchmarkBoard(isNetworkConnected, platform) else StressBoard(isNetworkConnected, platform)
+    }
+    Box(Modifier.fillMaxSize()) {
+        val onlyChip = chip.takeIf { chipOnly }
+        if (board == 0) BenchmarkBoard(isNetworkConnected, platform, onlyChip, header)
+        else StressBoard(isNetworkConnected, platform, onlyChip, header)
+    }
+    if (howWeRank) AlertDialog(
+        onDismissRequest = { howWeRank = false },
+        containerColor = Forge.raised,
+        title = { Text("How we rank", style = com.example.thermohammer.ui.kit.Kit.title(18f)) },
+        text = {
+            Text("Full benchmark: each model's best verified run, highest total first. A run is verified when the phone wasn't " +
+                "charging, battery saver was off, nothing else was busy and it started cool.\n\nStress test: every submitted " +
+                "stress test, most stable first. Stability is the average speed over the run divided by the starting speed.",
+                style = com.example.thermohammer.ui.kit.Kit.body(14f))
+        },
+        confirmButton = { TextButton(onClick = { howWeRank = false }) { Text("OK", style = com.example.thermohammer.ui.kit.Kit.title(15f, Forge.teal)) } }
+    )
+}
+
+/** The board's search box. */
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit, hint: String) {
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        textStyle = com.example.thermohammer.ui.kit.Kit.body(15f, Forge.ink0),
+        cursorBrush = SolidColor(Forge.teal),
+        singleLine = true,
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(Forge.surface)
+                    .border(1.dp, Forge.hairline, RoundedCornerShape(14.dp)).padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Text(hint, style = com.example.thermohammer.ui.kit.Kit.body(15f, Forge.ink2))
+                    inner()
+                }
+                if (value.isNotEmpty()) com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.close,
+                    "Clear search", { onChange("") }, tint = Forge.ink2)
+            }
         }
+    )
+}
+
+/** The board's honest one-liner, with its action on the right (Compare / Cancel). */
+@Composable
+private fun BoardNote(text: String, action: String?, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = com.example.thermohammer.ui.kit.Kit.body(12f), modifier = Modifier.weight(1f))
+        if (action != null) com.example.thermohammer.ui.kit.TextLink(action, onAction)
     }
 }
 
-/** ALL · WINDOWS · MACOS · ANDROID · IOS, a lighter strip than the board toggle above it. */
+/** Loading, an error with Retry, or nothing to show — in the board's words. */
 @Composable
-internal fun PlatformTabs(selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp)) {
-        for ((os, label) in platformTabs) {
-            val on = selected == os
-            Column(
-                Modifier.weight(1f).clickable { onSelect(os) }.padding(top = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(label, style = TextStyle(color = if (on) Forge.phaseMeasured else Forge.ink1, fontSize = 9.sp,
-                    fontFamily = InstrumentMono, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp), maxLines = 1)
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) Forge.phaseMeasured else Forge.hairline))
+private fun BoardState(loading: Boolean, error: String?, empty: String?, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when {
+            loading -> CircularProgressIndicator(color = Forge.teal, strokeWidth = 3.dp)
+            error != null -> {
+                Text(if (error == "Offline") "You're offline. Turn on Wi-Fi or mobile data to see the rankings." else "Couldn't load the rankings: $error",
+                    style = com.example.thermohammer.ui.kit.Kit.body(14f), textAlign = TextAlign.Center)
+                com.example.thermohammer.ui.kit.SmallAction("Retry", onRetry)
             }
+            empty != null -> Text(empty, style = com.example.thermohammer.ui.kit.Kit.body(14f), textAlign = TextAlign.Center)
         }
     }
 }
 
 /** Best benchmark score per device model, highest first; [platform] narrows it to one OS (0 = all) and ranks within it. */
 @Composable
-private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int) {
+private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int, chip: String?, header: @Composable () -> Unit = {}) {
     var entries by remember { mutableStateOf<List<BenchmarkDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -196,119 +253,57 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int) {
     if (comparePair != null) lastCompare = comparePair
     BackHandler(enabled = comparePair != null || picking) { stopComparing() }
 
-    // MY RUNS: this phone's own runs, every one of them, not only the best that the board keeps
-    var showMyRuns by remember { mutableStateOf(false) }
-    var myRunsTick by remember { mutableIntStateOf(0) }
-    val myRuns by produceState<MyRuns.History?>(null, myRunsTick) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            MyRuns.build(BenchmarkHistoryStore(context).all(), BenchmarkRecord.thisDeviceModel())
-        }
-    }
-    BackHandler(enabled = showMyRuns) { showMyRuns = false }
-    // this phone's own runs on the board: no challenging them
-    val ownRunIds by produceState(emptySet<Int>(), myRunsTick) {
+    // this phone's own runs on the board: no challenging them (My phone sends them; the board reloads with the tab)
+    val ownRunIds by produceState(emptySet<Int>(), entries) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             BenchmarkHistoryStore(context).all().mapNotNull { it.serverId }.toSet()
         }
     }
 
-    val onPlatform = remember(entries, platform) { if (platform == 0) entries else entries.filter { it.os == platform } }
-    val top = onPlatform.firstOrNull()?.totalScore?.coerceAtLeast(1) ?: 1
+    val onPlatform = remember(entries, platform, chip) {
+        entries.filter { (platform == 0 || it.os == platform) && (chip == null || sameChip(it.socModel, chip)) }
+    }
     val shown = remember(onPlatform, searchText) {
         onPlatform.withIndex().filter { (_, e) ->
             searchText.isEmpty() || e.deviceModel.contains(searchText, true) ||
-                e.deviceManufacturer.contains(searchText, true) || (e.gpuName?.contains(searchText, true) == true)
+                e.deviceManufacturer.contains(searchText, true) || (e.gpuName?.contains(searchText, true) == true) ||
+                (e.socModel?.contains(searchText, true) == true)
         }
     }
     Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+    header()
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.weight(1f)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("PHONE BENCHMARK", style = TextStyle(color = Forge.ink0, fontSize = 18.sp, fontFamily = InstrumentMono,
-                        fontWeight = FontWeight.Black, letterSpacing = 1.5.sp))
-                    Text("All five sections · best verified run per phone",
-                        style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 9.sp, fontFamily = InstrumentMono))
-                }
-                ComparePill(on = picking) { if (picking) stopComparing() else { picking = true; picked = emptyList() } }
-                IconButton(onClick = { load() }, enabled = !isLoading) {
-                    Text("↻", color = Forge.ink0, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            BoardNote(if (picking) (picked.firstOrNull()?.let { "Now tap the one to compare with ${deviceDisplayName(it.entry.deviceManufacturer, it.entry.deviceModel)}." }
+                    ?: "Tap two phones to compare them.")
+                else "Each model's best verified run.",
+                if (picking) "Cancel" else "Compare") { if (picking) stopComparing() else { picking = true; picked = emptyList() } }
         }
-        if (picking) item {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.phaseMeasured.copy(alpha = 0.08f))
-                    .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.3f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(picked.firstOrNull()?.let { "Now tap the one to compare with ${deviceDisplayName(it.entry.deviceManufacturer, it.entry.deviceModel)}" }
-                        ?: "Tap two devices to compare them",
-                    style = TextStyle(color = Forge.ink0, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold),
-                    modifier = Modifier.weight(1f))
-                Text("${picked.size}/2", style = TextStyle(color = Forge.phaseMeasured, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-            }
-        }
-        item {
-            BasicTextField(
-                value = searchText,
-                onValueChange = { searchText = it },
-                textStyle = TextStyle(color = Forge.ink0, fontSize = 12.sp, fontFamily = InstrumentMono),
-                singleLine = true,
-                decorationBox = { inner ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.ink0.copy(alpha = 0.04f))
-                            .border(1.dp, Forge.ink0.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("🔍 ", fontSize = 12.sp)
-                        Box(Modifier.weight(1f)) {
-                            if (searchText.isEmpty()) Text("Search phone or GPU…", style = TextStyle(
-                                color = Forge.ink0.copy(alpha = 0.3f), fontSize = 11.sp, fontFamily = InstrumentMono))
-                            inner()
-                        }
-                    }
-                }
-            )
-        }
-        myRuns?.takeIf { it.rows.isNotEmpty() }?.let { h -> item { MyRunsEntry(h) { showMyRuns = true } } }
+        item { Box(Modifier.padding(vertical = 4.dp)) { SearchField(searchText, { searchText = it }, "Search phone, chip or GPU") } }
         when {
-            isLoading -> item {
-                Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Forge.phasePreFlight, strokeWidth = 3.dp)
-                }
-            }
-            errorMsg != null -> item {
-                Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("⚠ $errorMsg", style = TextStyle(color = Ramp.at(0.85f), fontSize = 12.sp, fontFamily = InstrumentMono,
-                        fontWeight = FontWeight.Bold))
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { load() }, colors = ButtonDefaults.buttonColors(containerColor = Forge.ink0.copy(alpha = 0.1f))) {
-                        Text("RETRY", color = Forge.ink0, fontSize = 10.sp, fontFamily = InstrumentMono)
-                    }
-                }
-            }
+            isLoading -> item { BoardState(true, null, null) { load() } }
+            errorMsg != null -> item { BoardState(false, errorMsg, null) { load() } }
             shown.isEmpty() -> item {
-                Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
-                    Text(when {
-                            onPlatform.isNotEmpty() -> "No phones match."
-                            platform == 0 -> "No benchmark runs yet — be the first."
-                            else -> "No ${platformName(platform)} runs yet."
-                        },
-                        style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 11.sp, fontFamily = InstrumentMono))
-                }
+                BoardState(false, null, when {
+                    onPlatform.isNotEmpty() -> "No phones match."
+                    chip != null -> "No other phone with the $chip yet."
+                    platform == 0 -> "No benchmark runs yet. Be the first."
+                    else -> "No ${platformName(platform)} runs yet."
+                }) { load() }
             }
             else -> items(shown, key = { it.value.id }) { (i, e) ->
-                BenchmarkRow(rank = i + 1, entry = e, fraction = e.totalScore.toFloat() / top,
+                BenchmarkRow(rank = i + 1, entry = e,
                     mine = isMyPhone(e.deviceModel, myName),
                     pick = if (picking) picked.indexOfFirst { it.entry.id == e.id } else null,
                     onClick = { if (picking) pick(e, i + 1) else { openRun = e; detail = null; loadDetail(e) } })
             }
         }
+    }
     }
     AnimatedVisibility(
         visible = openRun != null,
@@ -317,7 +312,7 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int) {
     ) {
         lastOpen?.let { run ->
             BenchmarkDetailOverlay(
-                entry = run, rank = onPlatform.indexOfFirst { it.id == run.id } + 1,
+                entry = run, rank = onPlatform.indexOfFirst { it.id == run.id } + 1, mine = isMyPhone(run.deviceModel, myName),
                 detail = detail?.takeIf { it.id == run.id }, isLoading = detailLoading, error = detailError,
                 onDismiss = { openRun = null }, onRetry = { loadDetail(run) },
                 onCompare = { val rank = onPlatform.indexOfFirst { it.id == run.id } + 1; openRun = null; picking = true; picked = listOf(PickedRun(run, rank)) },
@@ -347,45 +342,7 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, platform: Int) {
             BenchmarkCompareOverlay(pa.entry, pa.rank, pb.entry, pb.rank, isNetworkConnected, onDismiss = { stopComparing() })
         }
     }
-    AnimatedVisibility(
-        visible = showMyRuns,
-        enter = fadeIn(tween(240)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 18 },
-        exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 18 }
-    ) {
-        MyRunsOverlay(isNetworkConnected, onDismiss = { showMyRuns = false }, onChanged = { myRunsTick++; load() })
     }
-    }
-}
-
-/** The way into MY RUNS from the board: how many runs this phone has kept, and its best. */
-@Composable
-private fun MyRunsEntry(h: MyRuns.History, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.phaseMeasured.copy(alpha = 0.06f))
-            .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.3f), RoundedCornerShape(14.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("MY RUNS", style = TextStyle(color = Forge.phaseMeasured, fontSize = 11.sp, fontFamily = InstrumentMono,
-                fontWeight = FontWeight.Black, letterSpacing = 1.sp))
-            val runs = if (h.rows.size == 1) "1 run on this phone" else "${h.rows.size} runs on this phone"
-            Text(listOfNotNull(runs, h.best?.let { "best %,d".format(it.score) }).joinToString(" · "),
-                style = TextStyle(color = Forge.ink0.copy(alpha = 0.5f), fontSize = 9.sp, fontFamily = InstrumentMono))
-        }
-        Text("›", color = Forge.phaseMeasured, fontSize = 18.sp)
-    }
-}
-
-/** The board's switch into picking two runs to compare. */
-@Composable
-private fun ComparePill(on: Boolean, onClick: () -> Unit) {
-    Text(if (on) "✕ CANCEL" else "⇄ COMPARE",
-        style = TextStyle(color = if (on) Forge.bg else Forge.phaseMeasured, fontSize = 9.sp, fontFamily = InstrumentMono,
-            fontWeight = FontWeight.Black, letterSpacing = 0.5.sp),
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Forge.phaseMeasured else Forge.phaseMeasured.copy(alpha = 0.1f))
-            .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp))
 }
 
 /** While picking: an empty ring, or the A / B the run was picked as. */
@@ -402,48 +359,57 @@ private fun PickMark(slot: Int) {
     }
 }
 
+/** One row of a board (Rankings.dc.html): rank, the model and its chip, the value and how many runs it stands for. */
 @Composable
-private fun BenchmarkRow(rank: Int, entry: BenchmarkDto, fraction: Float, mine: Boolean, pick: Int? = null, onClick: () -> Unit) {
+private fun RankRow(rank: Int, name: String, sub: String, value: String, valueNote: String?, mine: Boolean, valueColor: Color = Forge.ink0,
+                    pick: Int? = null, selected: Boolean = false, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val pickColor = when (pick) { 0 -> CompareA; 1 -> CompareB; else -> null }
-    val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
-        else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.surface)
-            .border(if (pickColor != null) 1.5.dp else 1.dp,
-                pickColor ?: if (mine) Forge.phaseMeasured.copy(alpha = 0.6f) else Forge.ink0.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp)
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape)
+            .background(if (mine) Forge.teal.copy(alpha = 0.08f) else Forge.surface)
+            .border(if (pickColor != null || selected) 1.5.dp else 1.dp,
+                pickColor ?: if (selected) Forge.teal else if (mine) Forge.teal.copy(alpha = 0.45f) else Forge.divider, shape)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("#$rank", style = TextStyle(color = if (rank <= 3) Ramp.at(1f - (rank - 1) * 0.2f) else Forge.ink2,
-                fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black), modifier = Modifier.width(38.dp))
-            // the phone and its score share the line; the long list of section scores sits below it, so it can never push the name out
-            Column(Modifier.weight(1f)) {
-                Text(name, style = TextStyle(color = Forge.ink0, fontSize = 12.sp, fontFamily = InstrumentMono,
-                    fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(entry.gpuName, osLabel(entry.os, entry.osVersion)).joinToString(" · "),
-                    style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 8.sp, fontFamily = InstrumentMono),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
+        Text("$rank", style = com.example.thermohammer.ui.kit.Kit.mono(14f, if (rank <= 3) Forge.ink0 else Forge.ink2, FontWeight.Bold),
+            modifier = Modifier.widthIn(min = 28.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = com.example.thermohammer.ui.kit.Kit.title(15f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (mine) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("YOU", style = com.example.thermohammer.ui.kit.Kit.mono(10f, Forge.bg, FontWeight.Bold),
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Forge.teal).padding(horizontal = 6.dp, vertical = 1.dp))
+                }
             }
-            Text("%,d".format(entry.totalScore), style = TextStyle(color = Forge.ink0, fontSize = 15.sp, fontFamily = InstrumentMono,
-                fontWeight = FontWeight.Black), modifier = Modifier.padding(start = 8.dp))
-            if (pick != null) PickMark(pick) else Text("›", color = Forge.ink0.copy(alpha = 0.3f), fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp))
+            if (sub.isNotBlank()) Text(sub, style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2), maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(6.dp))
-        Text("CPU\u00A0%,d · MEM\u00A0%,d · GPU\u00A0%,d · UX\u00A0%,d · AI\u00A0%,d · %s".format(entry.cpuScore, entry.memScore, entry.score,
-                entry.uxScore, entry.aiScore, if (entry.rayTracing) "RT\u00A0%.0f\u00A0FPS".format(entry.test3Fps) else "NO\u00A0RT"),
-            style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 7.sp, fontFamily = InstrumentMono),
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Forge.ink0.copy(alpha = 0.06f))) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                .background(Brush.horizontalGradient(listOf(Forge.phaseCalibration, Ramp.at(0.85f)))))
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(value, style = com.example.thermohammer.ui.kit.Kit.mono(15f, valueColor, FontWeight.Bold))
+            if (valueNote != null) Text(valueNote, style = com.example.thermohammer.ui.kit.Kit.mono(10f, Forge.ink2))
         }
+        if (pick != null) PickMark(pick)
     }
 }
 
 @Composable
-private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
+private fun BenchmarkRow(rank: Int, entry: BenchmarkDto, mine: Boolean, pick: Int? = null, onClick: () -> Unit) {
+    val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
+        else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
+    RankRow(rank, name, listOfNotNull(entry.socModel?.takeIf { it.isNotBlank() } ?: entry.gpuName, osLabel(entry.os, entry.osVersion))
+            .joinToString(" · "),
+        "%,d".format(entry.totalScore), if (entry.runs == 1) "1 run" else "%,d runs".format(entry.runs), mine, pick = pick, onClick = onClick)
+}
+
+@Composable
+private fun StressBoard(isNetworkConnected: Boolean, platform: Int, chip: String?, header: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { PendingResultStore(context) }
     var pendingList by remember { mutableStateOf(store.getAllResults()) }
@@ -515,8 +481,8 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
         pendingList = store.getAllResults()
     }
 
-    val ranked: List<RankedEntry> = remember(entries, platform) {
-        entries.filter { platform == 0 || it.os == platform }
+    val ranked: List<RankedEntry> = remember(entries, platform, chip) {
+        entries.filter { (platform == 0 || it.os == platform) && (chip == null || sameChip(it.socModel, chip)) }
             .sortedByDescending { it.stabilityPercentage }.mapIndexed { i, e -> RankedEntry(e, i + 1, e.stabilityPercentage) }
     }
     val filtered = remember(
@@ -548,33 +514,19 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // Header
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("GLOBAL LEADERBOARD", style = TextStyle(color = Forge.ink0, fontSize = 18.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp))
-                    Text("Select 2 Tests to Compare side-by-side", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                }
-                IconButton(onClick = { loadData() }, enabled = !isLoading) {
-                    Text("↻", color = Forge.ink0, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
+            header()
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
+                item { BoardNote("Every submitted stress test, most stable first. Tap the arrows on two runs to compare them.", null) {} }
                 // Pending Results Section
                 if (pendingList.isNotEmpty()) {
                     item {
-                        Text(
-                            "PENDING OFFLINE RUNS (${pendingList.size})",
-                            style = TextStyle(color = Ramp.at(0.5f), fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black),
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
+                        com.example.thermohammer.ui.kit.Eyebrow(
+                            if (pendingList.size == 1) "Saved on this phone · 1 run not sent" else "Saved on this phone · ${pendingList.size} runs not sent",
+                            Modifier.padding(top = 8.dp, bottom = 2.dp), color = Forge.amber)
                     }
                     items(pendingList) { pending ->
                         val isSelected = compareSelectedRuns.any { it.id == pending.id }
@@ -642,65 +594,32 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
                             }
                         )
                     }
-                    item {
-                        HorizontalDivider(color = Forge.ink0.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 12.dp))
-                    }
+                    item { Spacer(Modifier.height(10.dp)) }
                 }
 
                 // Search & Filters
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BasicTextField(
-                            value = searchText,
-                            onValueChange = { searchText = it },
-                            textStyle = TextStyle(color = Forge.ink0, fontSize = 12.sp, fontFamily = InstrumentMono),
-                            singleLine = true,
-                            decorationBox = { innerTextField ->
-                                Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.ink0.copy(alpha = 0.04f)).border(1.dp, Forge.ink0.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("🔍 ", fontSize = 12.sp)
-                                    Box(Modifier.weight(1f)) {
-                                        if (searchText.isEmpty()) Text("Search by device model, manufacturer, or OS...", style = TextStyle(color = Forge.ink0.copy(alpha = 0.3f), fontSize = 11.sp, fontFamily = InstrumentMono))
-                                        innerTextField()
-                                    }
-                                }
-                            }
-                        )
-
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CustomFilterChip(selected = showOnlyMyDevice, label = "📱 My Model") { showOnlyMyDevice = !showOnlyMyDevice }
-                            CustomFilterChip(selected = showOnlyMyOSVersion, label = "⚙ My OS") { showOnlyMyOSVersion = !showOnlyMyOSVersion }
-                            CustomFilterChip(selected = selectedDurationFilter == 0, label = "⏱ 5 Min") { selectedDurationFilter = if (selectedDurationFilter == 0) null else 0 }
-                            CustomFilterChip(selected = selectedDurationFilter == 1, label = "⏱ 15 Min") { selectedDurationFilter = if (selectedDurationFilter == 1) null else 1 }
-                            CustomFilterChip(selected = selectedDurationFilter == 2, label = "⏱ 30 Min") { selectedDurationFilter = if (selectedDurationFilter == 2) null else 2 }
+                        SearchField(searchText, { searchText = it }, "Search phone, maker or Android version")
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.example.thermohammer.ui.kit.FilterPill("My model", showOnlyMyDevice) { showOnlyMyDevice = !showOnlyMyDevice }
+                            com.example.thermohammer.ui.kit.FilterPill("My Android version", showOnlyMyOSVersion) { showOnlyMyOSVersion = !showOnlyMyOSVersion }
+                            com.example.thermohammer.ui.kit.FilterPill("5 min", selectedDurationFilter == 0) { selectedDurationFilter = if (selectedDurationFilter == 0) null else 0 }
+                            com.example.thermohammer.ui.kit.FilterPill("15 min", selectedDurationFilter == 1) { selectedDurationFilter = if (selectedDurationFilter == 1) null else 1 }
+                            com.example.thermohammer.ui.kit.FilterPill("30 min", selectedDurationFilter == 2) { selectedDurationFilter = if (selectedDurationFilter == 2) null else 2 }
                         }
                     }
                 }
 
-                // Global Leaderboard Entries List
-                if (isLoading) {
+                // the board
+                if (isLoading || errorMsg != null || filtered.isEmpty()) {
                     item {
-                        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Forge.phasePreFlight, strokeWidth = 3.dp)
-                        }
-                    }
-                } else if (errorMsg != null) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("⚠ $errorMsg", style = TextStyle(color = Ramp.at(0.85f), fontSize = 12.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = { loadData() }, colors = ButtonDefaults.buttonColors(containerColor = Forge.ink0.copy(alpha = 0.1f))) {
-                                Text("RETRY", color = Forge.ink0, fontSize = 10.sp, fontFamily = InstrumentMono)
-                            }
-                        }
-                    }
-                } else if (filtered.isEmpty()) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
-                            Text(if (ranked.isEmpty() && platform != 0) "No ${platformName(platform)} runs yet." else "No leaderboard entries match filters.", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 11.sp, fontFamily = InstrumentMono))
-                        }
+                        BoardState(isLoading, errorMsg ?: if (!isNetworkConnected && entries.isEmpty()) "Offline" else null,
+                            when {
+                                ranked.isEmpty() && chip != null -> "No other phone with the $chip yet."
+                                ranked.isEmpty() && platform != 0 -> "No ${platformName(platform)} runs yet."
+                                else -> "No runs match these filters."
+                            }) { loadData() }
                     }
                 } else {
                     items(filtered, key = { it.entry.id }) { item ->
@@ -708,6 +627,7 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
                         val isSelected = compareSelectedRuns.any { (itemRun.sessionId > 0 && it.sessionId == itemRun.sessionId) || it.id == itemRun.id }
                         LeaderboardItemRow(
                             item = item,
+                            mine = isMyPhone(item.entry.deviceModel, myName),
                             isCompareSelected = isSelected,
                             onToggleCompare = { toggleCompareRun(itemRun) },
                             onClick = {
@@ -732,13 +652,13 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
 
         // Floating Sticky Selection Bar for Comparison at Bottom of Screen
         if (compareSelectedRuns.isNotEmpty()) {
-            val reqMode = if (compareSelectedRuns.first().testThreadingType == 0) "1 THREAD" else "MULTI THREAD"
+            val reqMode = if (compareSelectedRuns.first().testThreadingType == 0) "one core" else "all cores"
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Forge.phaseMeasured.copy(alpha = 0.95f))
+                    .background(Forge.teal)
                     .clickable {
                         if (compareSelectedRuns.size >= 2) {
                             showAutoCompareOverlay = true
@@ -748,26 +668,24 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("⚖️", fontSize = 16.sp)
+                        com.example.thermohammer.ui.kit.KitIcon(com.example.thermohammer.ui.kit.KitIcons.compare, Forge.bg, 20.dp)
                         Column {
-                            Text(
-                                "${compareSelectedRuns.size} / 2 TESTS SELECTED ($reqMode)",
-                                style = TextStyle(color = Forge.bg, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black)
-                            )
-                            Text(
-                                if (compareSelectedRuns.size == 1) "Tap 1 more $reqMode test to compare!" else "Tap to view detailed side-by-side analysis",
-                                style = TextStyle(color = Forge.bg.copy(alpha = 0.7f), fontSize = 9.sp, fontFamily = InstrumentMono)
-                            )
+                            Text("${compareSelectedRuns.size} of 2 picked · $reqMode",
+                                style = com.example.thermohammer.ui.kit.Kit.title(14f, Forge.bg))
+                            Text(if (compareSelectedRuns.size == 1) "Pick one more $reqMode run" else "Tap to compare them",
+                                style = com.example.thermohammer.ui.kit.Kit.body(12f, Forge.bg.copy(alpha = 0.75f)))
                         }
                     }
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Forge.bg.copy(alpha = 0.2f))
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Forge.bg.copy(alpha = 0.15f))
                             .clickable { compareSelectedRuns = emptyList() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("CLEAR", style = TextStyle(color = Forge.bg, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
+                        Text("Clear", style = com.example.thermohammer.ui.kit.Kit.title(13f, Forge.bg))
                     }
                 }
             }
@@ -781,15 +699,13 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
         if (selectedEntry != null) lastDetailEntry = selectedEntry
         androidx.compose.animation.AnimatedVisibility(
             visible = selectedEntry != null,
-            enter = fadeIn(tween(240)) +
-                    slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 18 } +
-                    scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.96f),
-            exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 18 } +
-                   scaleOut(tween(200), targetScale = 0.96f)
+            enter = fadeIn(tween(240)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 18 },
+            exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 18 }
         ) {
             lastDetailEntry?.let { entry ->
-                DetailOverlay(
+                StressRunDetail(
                     entry = entry,
+                    rank = ranked.firstOrNull { it.entry.id == entry.id }?.rank ?: 0,
                     stamps = detailedStamps,
                     isLoading = stampsLoading,
                     error = stampsError,
@@ -845,6 +761,23 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int) {
     }
 }
 
+/** The compare toggle on a stress row: scales, or a check once picked. */
+@Composable
+private fun CompareToggle(selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) Forge.teal else Forge.raised)
+            .border(1.dp, if (selected) Forge.teal else Forge.hair2, RoundedCornerShape(10.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        com.example.thermohammer.ui.kit.KitIcon(if (selected) com.example.thermohammer.ui.kit.KitIcons.check
+            else com.example.thermohammer.ui.kit.KitIcons.compare, if (selected) Forge.bg else Forge.ink1, 18.dp,
+            Modifier.semantics { contentDescription = if (selected) "Picked to compare" else "Pick to compare" })
+    }
+}
+
+private fun durationWords(type: Int) = when (type) { 0 -> "5 min"; 1 -> "15 min"; else -> "30 min" }
+private fun coresWords(threading: Int?) = if ((threading ?: 1) == 0) "one core" else "all cores"
+
 @Composable
 private fun PendingResultRow(
     pending: PendingTestResult,
@@ -856,166 +789,69 @@ private fun PendingResultRow(
     onSubmit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val durationText = when (pending.testDurationType) {
-        0 -> "5 MIN"
-        1 -> "15 MIN"
-        else -> "30 MIN"
-    }
-    val threadText = if (pending.testThreadingType == 0) "1 THREAD" else "MULTI"
-    val threadColor = if (pending.testThreadingType == 0) Ramp.at(0.62f) else Forge.phaseMeasured
-
+    val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Ramp.at(0.5f).copy(alpha = 0.06f))
-            .border(1.dp, Ramp.at(0.5f).copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-            .padding(14.dp)
+        Modifier.fillMaxWidth().clip(shape).background(Forge.amber.copy(alpha = 0.05f))
+            .border(1.dp, if (isCompareSelected) Forge.teal else Forge.amber.copy(alpha = 0.3f), shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            CompareToggle(isCompareSelected, onToggleCompare)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("OFFLINE RUN", style = TextStyle(color = Ramp.at(0.5f), fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                    Text("•", color = Forge.ink0.copy(alpha = 0.3f), fontSize = 9.sp)
-                    Text(durationText, style = TextStyle(color = Forge.ink0.copy(alpha = 0.6f), fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                    Text("•", color = Forge.ink0.copy(alpha = 0.3f), fontSize = 9.sp)
-                    Text(threadText, style = TextStyle(color = threadColor, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(deviceDisplayName(pending.deviceManufacturer, pending.deviceModel), style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
+                Text(deviceDisplayName(pending.deviceManufacturer, pending.deviceModel), style = com.example.thermohammer.ui.kit.Kit.title(15f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${durationWords(pending.testDurationType)} · ${coresWords(pending.testThreadingType)} · " +
+                    ShareLinks.date(pending.timestamp), style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2), maxLines = 1)
             }
-
             Column(horizontalAlignment = Alignment.End) {
-                Text("%.1f%%".format(pending.finalStability), style = TextStyle(color = stabilityColor(pending.finalStability), fontSize = 14.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                Text("STABILITY", style = TextStyle(color = Forge.ink0.copy(alpha = 0.35f), fontSize = 7.sp, fontFamily = InstrumentMono))
+                Text("%.1f%%".format(pending.finalStability), style = com.example.thermohammer.ui.kit.Kit.mono(15f, Forge.ink0, FontWeight.Bold))
+                Text("stability", style = com.example.thermohammer.ui.kit.Kit.mono(10f, Forge.ink2))
             }
         }
-
-        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Compare button toggle (ICON ONLY, NO TEXT)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isCompareSelected) Forge.phaseMeasured else Forge.ink0.copy(alpha = 0.08f))
-                    .border(1.dp, if (isCompareSelected) Forge.phaseMeasured else Forge.ink0.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                    .clickable(onClick = onToggleCompare)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    if (isCompareSelected) "✓" else "⚖️",
-                    style = TextStyle(color = if (isCompareSelected) Forge.bg else Forge.phaseMeasured, fontSize = 12.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold)
-                )
-            }
-
-            if (!com.example.thermohammer.engine.ValidityFlag.submittable(pending.validityFlags)) {
-                Text("NOT VERIFIED", style = TextStyle(color = Ramp.at(0.5f), fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-            } else if (isNetworkConnected) {
-                if (isUploading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(14.dp), color = Forge.phasePreFlight, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text("UPLOADING...", style = TextStyle(color = Forge.phasePreFlight, fontSize = 9.sp, fontFamily = InstrumentMono))
-                    }
-                } else {
-                    Button(onClick = onSubmit, shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = Forge.phasePreFlight)) {
-                        Text("SUBMIT", style = TextStyle(color = Forge.ink0, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                    }
+            when {
+                !com.example.thermohammer.engine.ValidityFlag.submittable(pending.validityFlags) ->
+                    Text("Not verified, so it can't be ranked", style = com.example.thermohammer.ui.kit.Kit.body(13f, Forge.amber))
+                !isNetworkConnected -> Text("Send it when you're online", style = com.example.thermohammer.ui.kit.Kit.body(13f))
+                isUploading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), color = Forge.teal, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sending…", style = com.example.thermohammer.ui.kit.Kit.body(13f))
                 }
+                else -> com.example.thermohammer.ui.kit.SmallAction("Send to rankings", onSubmit)
             }
             Spacer(Modifier.weight(1f))
-            Text("DELETE", modifier = Modifier.clickable(onClick = onDelete).padding(4.dp), style = TextStyle(color = Ramp.at(0.85f), fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
+            com.example.thermohammer.ui.kit.SmallAction("Delete", onDelete, Forge.emberText)
         }
+        uploadError?.let { Text("Couldn't send it: $it", style = com.example.thermohammer.ui.kit.Kit.body(13f, Forge.amber)) }
     }
 }
 
 @Composable
 private fun LeaderboardItemRow(
     item: RankedEntry,
+    mine: Boolean,
     isCompareSelected: Boolean,
     onToggleCompare: () -> Unit,
     onClick: () -> Unit
 ) {
     val entry = item.entry
-    val threadText = if ((entry.testThreadingType ?: 1) == 0) "1 THREAD" else "MULTI"
-    val threadColor = if ((entry.testThreadingType ?: 1) == 0) Ramp.at(0.62f) else Forge.phaseMeasured
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Forge.surface)
-            .border(1.dp, if (isCompareSelected) Forge.phaseMeasured else Forge.ink0.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Compare Checkbox / Toggle Button (ICON ONLY, NO TEXT)
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (isCompareSelected) Forge.phaseMeasured else Forge.ink0.copy(alpha = 0.05f))
-                .border(1.dp, if (isCompareSelected) Forge.phaseMeasured else Forge.ink0.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                .clickable(onClick = onToggleCompare)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            Text(
-                if (isCompareSelected) "✓" else "⚖️",
-                style = TextStyle(color = if (isCompareSelected) Forge.bg else Forge.phaseMeasured, fontSize = 12.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold)
-            )
-        }
-
-        // Rank badge
-        Box(contentAlignment = Alignment.Center) {
-            when (item.rank) {
-                1 -> {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Ramp.at(1f), Ramp.at(0.68f)))))
-                    Text("1", style = TextStyle(color = Forge.bg, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                }
-                2 -> {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Forge.ink1, Forge.ink2))))
-                    Text("2", style = TextStyle(color = Forge.bg, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                }
-                3 -> {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Ramp.at(0.62f), Ramp.at(0.85f)))))
-                    Text("3", style = TextStyle(color = Forge.bg, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                }
-                else -> {
-                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Forge.ink0.copy(alpha = 0.04f)), contentAlignment = Alignment.Center) {
-                        Text("#${item.rank}", style = TextStyle(color = Forge.ink0.copy(alpha = 0.5f), fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                    }
-                }
-            }
-        }
-
-        // Device info & Threading Badge
-        Column(Modifier.weight(1f)) {
-            val fullModelName = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) {
-                entry.deviceModel
-            } else {
-                "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
-            }
-            Text(fullModelName, style = TextStyle(color = Forge.ink0, fontSize = 12.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold), maxLines = 1)
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(entry.deviceManufacturer, style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 8.sp, fontFamily = InstrumentMono))
-                Box(Modifier.size(2.dp).clip(CircleShape).background(Forge.ink0.copy(alpha = 0.15f)))
-                Text(osLabel(entry.os, entry.osVersion), style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 8.sp, fontFamily = InstrumentMono))
-                Box(Modifier.size(2.dp).clip(CircleShape).background(Forge.ink0.copy(alpha = 0.15f)))
-                Text(threadText, style = TextStyle(color = threadColor, fontSize = 8.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-            }
-        }
-
-        // Stability score
-        Column(horizontalAlignment = Alignment.End) {
-            Text("%.1f%%".format(item.stability), style = TextStyle(color = stabilityColor(item.stability.toFloat()), fontSize = 13.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-            Text("STABILITY", style = TextStyle(color = Forge.ink0.copy(alpha = 0.35f), fontSize = 7.sp, fontFamily = InstrumentMono))
-        }
-    }
+    val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
+        else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
+    val mode = when (entry.stressMode) { 1 -> "graphics"; 2 -> "CPU + graphics"; else -> null }
+    RankRow(item.rank, name,
+        // what the filters pick by first (length, load), then where it ran; two lines at most
+        listOfNotNull(durationWords(entry.type), mode ?: coresWords(entry.testThreadingType), osLabel(entry.os, entry.osVersion),
+            entry.socModel?.takeIf { it.isNotBlank() }).joinToString(" · "),
+        "%.1f%%".format(item.stability), "stability", mine, selected = isCompareSelected,
+        leading = { CompareToggle(isCompareSelected, onToggleCompare) }, onClick = onClick)
 }
 
-/** One leaderboard run: the device, then each section's score that opens onto its groups and numbers. */
+/**
+ * One leaderboard run, in the result screen's layout without the verdict (it is another phone's run): its total and
+ * place, the server's highlights, the five sections, then each section's groups and numbers.
+ */
 @Composable
 internal fun BenchmarkDetailOverlay(
     entry: BenchmarkDto,
@@ -1028,119 +864,126 @@ internal fun BenchmarkDetailOverlay(
     onCompare: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onPresent: (() -> Unit)? = null,
-    onTakeChallenge: (() -> Unit)? = null     // null on this phone's own runs
+    onTakeChallenge: (() -> Unit)? = null,    // null on this phone's own runs
+    mine: Boolean = false                     // this phone's model: the verdict against its other runs shows too
 ) {
     val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
         else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
     var openSections by remember { mutableStateOf(setOf<String>()) }
-    Box(Modifier.fillMaxSize().background(Forge.bg.copy(alpha = 0.85f)).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Forge.raised)
-                .border(1.dp, Forge.ink0.copy(alpha = 0.1f), RoundedCornerShape(24.dp))
-                .clickable(enabled = false) {}
-                .padding(24.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = TextStyle(color = Forge.ink0, fontSize = 16.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                    Text(listOfNotNull(entry.socModel, entry.gpuName).joinToString(" • "),
-                        style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                    Text(listOfNotNull(osLabel(entry.os, entry.osVersion), detail?.osBuild, detail?.appVersion?.let { "app $it" },
-                        detail?.createdAt?.take(10), if (entry.runs > 1) "best of ${entry.runs} runs" else null).joinToString(" • "),
-                        style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                }
-                if (onCompare != null) {
-                    Text("⇄ COMPARE", style = TextStyle(color = Forge.phaseMeasured, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black),
-                        modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(8.dp)).background(Forge.phaseMeasured.copy(alpha = 0.1f))
-                            .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).clickable(onClick = onCompare)
-                            .padding(horizontal = 10.dp, vertical = 7.dp))
-                }
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(Forge.ink0.copy(alpha = 0.08f)).clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) { Text("✕", color = Forge.ink0, fontSize = 12.sp, fontWeight = FontWeight.Black) }
-            }
-            // what the server finds worth telling about the run (newer servers only)
-            detail?.highlights?.takeIf { it.isNotEmpty() }?.let {
-                Spacer(Modifier.height(10.dp))
-                HighlightLines(it, centered = false, firstSize = 12f)
-            }
-            if (onTakeChallenge != null) {
-                Spacer(Modifier.height(12.dp))
-                Text("TAKE THE CHALLENGE", textAlign = TextAlign.Center, maxLines = 1,
-                    style = TextStyle(color = CompareB, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(CompareB.copy(alpha = 0.1f))
-                        .border(1.dp, CompareB.copy(alpha = 0.5f), RoundedCornerShape(10.dp)).clickable(onClick = onTakeChallenge)
-                        .padding(vertical = 10.dp))
-            }
-            HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Forge.ink0.copy(alpha = 0.1f))
-
+    // the model's verified runs, for this phone's own model only (another phone's run gets no verdict)
+    val stats by produceState<com.example.thermohammer.network.ModelStatsDto?>(null, mine, entry.id) {
+        if (mine) value = runCatching { ApiClient.api.fetchModelStats(reportedModel(), 2) }.getOrNull()
+    }
+    val total = detail?.totalScore ?: entry.totalScore
+    val verdict = stats?.let {
+        com.example.thermohammer.data.Verdict.of(total, it.deviceModel.ifBlank { name },
+            com.example.thermohammer.data.Verdict.Stats(it.runs, it.total?.median, it.total?.p25, it.total?.p75, it.total?.best),
+            submittedAndVerified = true, firstHighlight = detail?.highlights?.firstOrNull()?.text)
+    }
+    val bottom: (@Composable ColumnScope.() -> Unit)? = if (onCompare == null && onTakeChallenge == null && onShare == null) null else ({
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onCompare != null) com.example.thermohammer.ui.kit.SecondaryAction("Compare", onCompare, Modifier.weight(1f))
             when {
-                isLoading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(Modifier.size(32.dp), color = Forge.phasePreFlight, strokeWidth = 3.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Text("LOADING RUN...", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                    }
+                // the longer label gets the wider half, so it fits on one line at 360 dp
+                onTakeChallenge != null -> com.example.thermohammer.ui.kit.PrimaryAction("Take the challenge", onTakeChallenge,
+                    Modifier.weight(1.45f), height = 56.dp)
+                onShare != null -> com.example.thermohammer.ui.kit.PrimaryAction("Share", onShare, Modifier.weight(1f), height = 56.dp)
+            }
+        }
+    })
+    com.example.thermohammer.ui.kit.KitScreen(
+        title = name, onClose = onDismiss, closeIcon = com.example.thermohammer.ui.kit.KitIcons.close, closeLabel = "Close",
+        action = {
+            if (onShare != null) com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.share, "Share", onShare)
+            else Spacer(Modifier.size(44.dp))
+        },
+        bottom = bottom
+    ) {
+        if (verdict?.pill != null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            com.example.thermohammer.ui.kit.VerdictPill(verdict.pill, verdict.tone)
+            val spread = stats?.total
+            if (spread != null && spread.median > 0 && verdict.others >= 1) {
+                val band = verdict.others >= com.example.thermohammer.data.Verdict.MIN_OTHERS
+                com.example.thermohammer.ui.kit.TypicalRangeBar(total, spread.median, spread.p25, spread.p75, spread.best, showBand = band)
+                Row(Modifier.fillMaxWidth()) {
+                    Text(if (verdict.others == 1) "1 other verified run" else "${verdict.others} other verified runs",
+                        style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
+                    Text(if (band) "typical %,d–%,d".format(spread.p25, spread.p75) else "median %,d".format(spread.median),
+                        style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2))
                 }
-                error != null -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("⚠", fontSize = 32.sp, color = Ramp.at(0.5f))
-                        Spacer(Modifier.height(8.dp))
-                        Text(error, style = TextStyle(color = Forge.ink0, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center))
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onRetry, shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = Forge.ink0)) {
-                            Text("RETRY", style = TextStyle(color = Forge.bg, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                        }
-                    }
-                }
-                detail != null -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.example.thermohammer.ui.kit.Eyebrow(listOfNotNull(if (rank > 0) "#$rank on the board" else "On the board",
+                if (entry.runs > 1) "best of ${entry.runs} runs" else null).joinToString(" · "))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("%,d".format(detail?.totalScore ?: entry.totalScore),
+                    style = com.example.thermohammer.ui.kit.Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+                Spacer(Modifier.width(8.dp))
+                Text("points", style = com.example.thermohammer.ui.kit.Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
+            }
+            Text(listOfNotNull(entry.socModel?.takeIf { it.isNotBlank() }, entry.gpuName?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1))
+            Text(listOfNotNull(osLabel(entry.os, entry.osVersion), detail?.osBuild, detail?.appVersion?.let { "app $it" },
+                detail?.createdAt?.take(10)).joinToString(" · "), style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink2))
+        }
+        // what the server finds worth telling about the run (newer servers only)
+        detail?.highlights?.takeIf { it.isNotEmpty() }?.let { HighlightLines(it, centered = false, firstSize = 13f) }
+
+        val sections = listOf("CPU" to entry.cpuScore, "MEM" to entry.memScore, "GPU" to entry.score, "UX" to entry.uxScore, "AI" to entry.aiScore)
+        val top = maxOf(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS, sections.maxOf { it.second }).toFloat()
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                com.example.thermohammer.ui.kit.Eyebrow("Sections", Modifier.weight(1f))
+                com.example.thermohammer.ui.kit.Eyebrow("Reference phone 9,000")
+            }
+            for ((n, v) in sections) com.example.thermohammer.ui.kit.SectionBarRow(n, com.example.thermohammer.ui.share.sectionColor(n),
+                v, null, plain = v / top)
+        }
+        if (onPresent != null) com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
+            com.example.thermohammer.ui.kit.ListRow(com.example.thermohammer.ui.kit.KitIcons.present, Forge.ink1, "Present",
+                "Full screen, for a camera or a reviewer", onPresent)
+        }
+
+        com.example.thermohammer.ui.kit.Eyebrow("Every number")
+        when {
+            isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Forge.teal, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Loading the run…", style = com.example.thermohammer.ui.kit.Kit.body(14f))
+            }
+            error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(error, style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.amber), modifier = Modifier.weight(1f))
+                com.example.thermohammer.ui.kit.SmallAction("Retry", onRetry)
+            }
+            detail != null -> com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
+                detail.shownSections.forEachIndexed { i, section ->
+                    if (i > 0) com.example.thermohammer.ui.kit.RowDivider()
+                    val isOpen = section.key in openSections
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Forge.ink0.copy(alpha = 0.03f)).padding(14.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .clickable { openSections = if (isOpen) openSections - section.key else openSections + section.key }
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("TOTAL SCORE", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                            Text("%,d".format(detail.totalScore), style = TextStyle(color = Forge.ink0, fontSize = 26.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                        }
-                        if (rank > 0) Text("#$rank", style = TextStyle(color = Ramp.at(1f), fontSize = 20.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
+                        Text(com.example.thermohammer.ui.kit.sectionName(section.key) ?: section.title, modifier = Modifier.weight(1f),
+                            style = com.example.thermohammer.ui.kit.Kit.title(15f))
+                        Text("%,d".format(section.score), style = com.example.thermohammer.ui.kit.Kit.mono(14f, Forge.ink0, FontWeight.Bold))
+                        Spacer(Modifier.width(8.dp))
+                        com.example.thermohammer.ui.kit.KitIcon(com.example.thermohammer.ui.kit.KitIcons.chevron, Forge.ink2, 18.dp,
+                            Modifier.graphicsLayer { rotationZ = if (isOpen) 90f else 0f })
                     }
-                    RunPills(onShare = onShare, onPresent = onPresent)
-                    Text("TAP A SECTION FOR ITS NUMBERS", style = TextStyle(color = Forge.ink0.copy(alpha = 0.3f), fontSize = 8.sp, fontFamily = InstrumentMono),
-                        modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                    for (section in detail.shownSections) {
-                        val isOpen = section.key in openSections
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.ink0.copy(alpha = 0.03f))) {
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .clickable { openSections = if (isOpen) openSections - section.key else openSections + section.key }
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(section.title, modifier = Modifier.weight(1f), style = TextStyle(color = Forge.ink0, fontSize = 11.sp,
-                                    fontFamily = InstrumentMono, fontWeight = FontWeight.Black, letterSpacing = 1.sp))
-                                Text("%,d".format(section.score), style = TextStyle(color = Forge.ink0, fontSize = 13.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                                Text(if (isOpen) "▾" else "▸", color = Forge.ink0.copy(alpha = 0.4f), fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
+                    if (isOpen) for (group in section.groups) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(group.title, modifier = Modifier.weight(1f), style = com.example.thermohammer.ui.kit.Kit.title(13f, Forge.ink1))
+                                group.points?.let { Text("%,d pts".format(it), style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1)) }
                             }
-                            if (isOpen) for (group in section.groups) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(group.title.uppercase(), modifier = Modifier.weight(1f), style = TextStyle(color = Forge.ink1, fontSize = 9.sp,
-                                            fontFamily = InstrumentMono, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp))
-                                        group.points?.let { Text("%,d pts".format(it), style = TextStyle(color = Forge.ink1, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold)) }
-                                    }
-                                    for (row in group.rows) {
-                                        Row {
-                                            Text(row.label, modifier = Modifier.weight(0.45f), style = TextStyle(color = Forge.ink0.copy(alpha = 0.5f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                                            Text(row.value, modifier = Modifier.weight(0.55f), style = TextStyle(color = Forge.ink0, fontSize = 10.sp, fontFamily = InstrumentMono, textAlign = TextAlign.End))
-                                        }
-                                    }
+                            for (row in group.rows) {
+                                Row {
+                                    Text(row.label, modifier = Modifier.weight(0.45f), style = com.example.thermohammer.ui.kit.Kit.body(13f, Forge.ink2))
+                                    Text(row.value, modifier = Modifier.weight(0.55f),
+                                        style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink0).copy(textAlign = TextAlign.End))
                                 }
                             }
                         }
@@ -1151,137 +994,108 @@ internal fun BenchmarkDetailOverlay(
     }
 }
 
+/**
+ * One stress run from the board, in the stress result's layout (Stress.dc.html) without a verdict: how much speed it kept,
+ * its speed over time from the server's samples, the first slowdown, and share / present / CSV.
+ */
 @Composable
-private fun DetailOverlay(
+private fun StressRunDetail(
     entry: HammerDto,
+    rank: Int,
     stamps: List<DeviceHammerStamp>,
     isLoading: Boolean,
     error: String?,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
-    onShare: (() -> Unit)? = null,
-    onPresent: (() -> Unit)? = null,
-    onExportCsv: (() -> Unit)? = null
+    onShare: () -> Unit,
+    onPresent: () -> Unit,
+    onExportCsv: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(Forge.bg.copy(alpha = 0.85f)).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Forge.raised)
-                .border(1.dp, Forge.ink0.copy(alpha = 0.1f), RoundedCornerShape(24.dp))
-                .clickable(enabled = false) {}
-                .padding(24.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    val fullModelName = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) {
-                        entry.deviceModel
-                    } else {
-                        "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
-                    }
-                    Text(fullModelName, style = TextStyle(color = Forge.ink0, fontSize = 16.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                    Text("${entry.deviceManufacturer} • ${osLabel(entry.os, entry.osVersion)}", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                }
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(Forge.ink0.copy(alpha = 0.08f)).clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) { Text("✕", color = Forge.ink0, fontSize = 12.sp, fontWeight = FontWeight.Black) }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Forge.ink0.copy(alpha = 0.1f))
-
-            when {
-                isLoading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(Modifier.size(32.dp), color = Forge.phasePreFlight, strokeWidth = 3.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Text("LOADING STAMP DATA...", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono))
-                    }
-                }
-                error != null -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("⚠", fontSize = 32.sp, color = Ramp.at(0.5f))
-                        Spacer(Modifier.height(8.dp))
-                        Text("FAILED TO LOAD STAMPS", style = TextStyle(color = Forge.ink0, fontSize = 11.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                        Spacer(Modifier.height(4.dp))
-                        Text(error, style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 9.sp, textAlign = TextAlign.Center))
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onRetry, shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = Forge.ink0)) {
-                            Text("RETRY", style = TextStyle(color = Forge.bg, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Bold))
-                        }
-                    }
-                }
-                else -> {
-                    val scores = stamps.map { it.score.toDouble() }
-                    val maxScore = scores.maxOrNull() ?: 1.0
-                    val minScore = scores.minOrNull() ?: 0.0
-                    val stability = entry.stabilityPercentage
-                    val chartPts = stamps.map { s -> com.example.thermohammer.engine.StabilityPoint(s.elapsedMs.toFloat() / 1000f, ((s.score.toDouble() / maxScore) * 100.0).toFloat()) }
-
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Forge.ink0.copy(alpha = 0.03f)).padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SummaryRow("TEST TYPE", when (entry.type) { 0 -> "5 MIN"; 1 -> "15 MIN"; else -> "30 MIN" })
-                            SummaryRow("STABILITY", "%.1f%%".format(stability), stabilityColor(stability.toFloat()))
-                            SummaryRow("PEAK SCORE (IPS)", "%,d".format(maxScore.toLong()))
-                            SummaryRow("MIN SCORE (IPS)", "%,d".format(minScore.toLong()))
-                            SummaryRow("SAMPLES RECORDED", stamps.size.toString())
-                        }
-                        if (stamps.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            RunPills(onShare = onShare, onPresent = onPresent, onExportCsv = onExportCsv)
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text("PERFORMANCE CURVE", style = TextStyle(color = Forge.ink0.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
-                        Spacer(Modifier.height(8.dp))
-                        StabilityChart(points = chartPts, events = emptyList())
-                    }
-                }
-            }
-        }
+    val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
+        else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
+    val minutes = when (entry.type) { 0 -> 5; 1 -> 15; else -> 30 }
+    val mode = when (entry.stressMode) { 1 -> "graphics"; 2 -> "CPU + graphics"; else -> "CPU · " + coresWords(entry.testThreadingType) }
+    val ready = !isLoading && error == null && stamps.isNotEmpty()
+    // the speed as a share of the first minute's median: the same reference the first slowdown is measured against
+    val ms = remember(stamps) { stamps.map { it.elapsedMs } }
+    val speed = remember(stamps) { stamps.map { it.score.toDouble() } }
+    val firstMinute = remember(stamps) {
+        com.example.thermohammer.data.StressCurve.median(stamps.filter { it.elapsedMs - (ms.firstOrNull() ?: 0) < 60_000 }.map { it.score.toDouble() })
     }
-}
-
-/** SHARE · PRESENT · EXPORT CSV for a leaderboard run — the ones given. */
-@Composable
-private fun RunPills(onShare: (() -> Unit)? = null, onPresent: (() -> Unit)? = null, onExportCsv: (() -> Unit)? = null) {
-    val actions = listOfNotNull(onShare?.let { "↗ SHARE" to it }, onPresent?.let { "▣ PRESENT" to it },
-        onExportCsv?.let { "⤓ EXPORT CSV" to it })
-    if (actions.isEmpty()) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((label, action) in actions) {
-            Text(label, textAlign = TextAlign.Center, maxLines = 1,
-                style = TextStyle(color = Forge.phaseMeasured, fontSize = 9.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp),
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Forge.phaseMeasured.copy(alpha = 0.1f))
-                    .border(1.dp, Forge.phaseMeasured.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).clickable(onClick = action)
-                    .padding(vertical = 9.dp))
-        }
-    }
-}
-
-@Composable
-fun CustomFilterChip(selected: Boolean, label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) Ramp.at(0.5f).copy(alpha = 0.2f) else Forge.ink0.copy(alpha = 0.04f))
-            .border(1.dp, if (selected) Ramp.at(0.5f) else Forge.ink0.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+    val curve = remember(speed, firstMinute) { if (firstMinute > 0) speed.map { it / firstMinute * 100.0 } else emptyList() }
+    val slow = remember(ms, speed) { com.example.thermohammer.data.RunFacts.firstSlowdown(ms, speed) }
+    com.example.thermohammer.ui.kit.KitScreen(
+        title = name, onClose = onDismiss, closeIcon = com.example.thermohammer.ui.kit.KitIcons.close, closeLabel = "Close",
+        action = {
+            if (ready) com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.share, "Share", onShare)
+            else Spacer(Modifier.size(44.dp))
+        },
+        bottom = if (!ready) null else ({
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.example.thermohammer.ui.kit.SecondaryAction("Export CSV", onExportCsv, Modifier.weight(1f))
+                com.example.thermohammer.ui.kit.PrimaryAction("Share", onShare, Modifier.weight(1f), height = 56.dp)
+            }
+        })
     ) {
-        Text(
-            label,
-            style = TextStyle(
-                color = if (selected) Ramp.at(0.5f) else Forge.ink0.copy(alpha = 0.6f),
-                fontSize = 9.sp,
-                fontFamily = InstrumentMono,
-                fontWeight = FontWeight.Bold
-            )
-        )
+        com.example.thermohammer.ui.kit.Eyebrow(listOfNotNull(if (rank > 0) "#$rank on the board" else null, "$minutes min", mode)
+            .joinToString(" · "))
+        com.example.thermohammer.ui.kit.H1("Keeps %.0f%% of its speed after %d minutes".format(entry.stabilityPercentage, minutes))
+        Text(listOfNotNull(entry.socModel?.takeIf { it.isNotBlank() }, osLabel(entry.os, entry.osVersion),
+            entry.createdAt?.let { ShareLinks.serverMillis(it) }?.let { ShareLinks.date(it) }).joinToString(" · "),
+            style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1))
+        when {
+            isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Forge.teal, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Loading the run…", style = com.example.thermohammer.ui.kit.Kit.body(14f))
+            }
+            error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Couldn't load this run: $error", style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.amber),
+                    modifier = Modifier.weight(1f))
+                com.example.thermohammer.ui.kit.SmallAction("Retry", onRetry)
+            }
+            stamps.isEmpty() -> Text("The server has no samples for this run.", style = com.example.thermohammer.ui.kit.Kit.body(14f))
+            else -> {
+                if (curve.size > 1) SpeedChart(curve, null, minutes, slow?.sec, reference = "its first minute")
+                // the stress result's tiles, from what the board keeps: no first slowdown when the samples can't tell;
+                // the heat level is the hottest thermal state the phone reported (the board has no temperatures)
+                val hottest = stamps.maxOfOrNull { it.thermalState }?.coerceIn(0, ThermalState.entries.size - 1)
+                    ?.let { ThermalState.entries[it] }
+                val tiles = buildList<@Composable (Modifier) -> Unit> {
+                    add { m -> com.example.thermohammer.ui.kit.StatTile("Stability", "%.0f%%".format(entry.stabilityPercentage), m, "as ranked") }
+                    if (slow != null) add { m -> com.example.thermohammer.ui.kit.StatTile("First slowdown",
+                        slow.sec?.let { com.example.thermohammer.data.RunFacts.clock(it) } ?: "None", m,
+                        if (slow.sec != null) "min:sec in" else "stayed above 90%") }
+                    if (hottest != null) add { m -> com.example.thermohammer.ui.kit.StatTile("Heat level",
+                        thermalName(hottest).substringBefore(" ·"), m, "the hottest it got", thermalColor(hottest)) }
+                }
+                for (pair in tiles.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (t in pair) t(Modifier.weight(1f))
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+                val peak = speed.maxOrNull() ?: 0.0
+                val low = speed.minOrNull() ?: 0.0
+                com.example.thermohammer.ui.kit.KitCard(padding = 16.dp, gap = 10.dp) {
+                    DetailLine("Fastest second", "%,d work units/s".format(peak.toLong()))
+                    com.example.thermohammer.ui.kit.RowDivider()
+                    DetailLine("Slowest second", "%,d work units/s".format(low.toLong()))
+                    com.example.thermohammer.ui.kit.RowDivider()
+                    DetailLine("Samples", "%,d".format(stamps.size))
+                }
+                com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
+                    com.example.thermohammer.ui.kit.ListRow(com.example.thermohammer.ui.kit.KitIcons.present, Forge.ink1, "Present",
+                        "Full screen, for a camera or a reviewer", onPresent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = com.example.thermohammer.ui.kit.Kit.title(14f), modifier = Modifier.weight(1f))
+        Text(value, style = com.example.thermohammer.ui.kit.Kit.mono(13f, Forge.ink0))
     }
 }
 

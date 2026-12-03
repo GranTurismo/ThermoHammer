@@ -27,7 +27,6 @@ import com.example.thermohammer.engine.BenchmarkResult
 import com.example.thermohammer.engine.BenchmarkTestResult
 import com.example.thermohammer.engine.MemResult
 import com.example.thermohammer.engine.MemTest
-import com.example.thermohammer.engine.PhoneHealth
 import com.example.thermohammer.engine.UxResult
 import com.example.thermohammer.engine.UxTest
 import com.example.thermohammer.engine.ValidityFlag
@@ -35,217 +34,57 @@ import com.example.thermohammer.engine.VideoCodec
 import com.example.thermohammer.engine.VideoGrid
 import com.example.thermohammer.ui.theme.*
 
-// ── GPU benchmark result — the score, then what each test delivered ──────────
+// ── Every test of a finished run — the result screen's "Every test" list ─────
 
+/** The per-test cards of a finished run, in run order: CPU, MEM, GPU, UX, then AI. */
 @Composable
-fun BenchmarkResultOverlay(
-    result: BenchmarkResult,
-    deviceName: String,
-    history: List<com.example.thermohammer.data.BenchmarkRecord>,
-    recordId: String?,
-    osVersion: String,
-    isNetworkConnected: Boolean,
-    isSubmitting: Boolean,
-    onBoard: Boolean,                         // on the leaderboard (submitted here, from its certificate or from MY RUNS)
-    rank: Int?,                               // its place there, when it was submitted from this screen
-    submitError: String?,
-    highlights: List<com.example.thermohammer.network.HighlightDto> = emptyList(),   // the submit's, best first
-    challengeable: Boolean = false,           // it has its own page on the site: sharing it is a challenge
-    duel: com.example.thermohammer.network.DuelDto? = null,                          // the challenge it just answered
-    onSendBack: (() -> Unit)? = null,         // the duel's SEND IT BACK
-    onTurnOnUpdateNotice: (() -> Unit)? = null,   // "Get a heads-up after system updates" — null hides it
-    onSubmit: () -> Unit,
-    onCopyReport: () -> Unit,
-    onDismiss: () -> Unit,
-    onShare: (() -> Unit)? = null,
-    onFindLostSpeed: (() -> Unit)? = null,
-    onPresent: (() -> Unit)? = null,
-    onExportCsv: (() -> Unit)? = null,
-    onCertificate: (() -> Unit)? = null      // a verified, complete run: its certificate for selling the phone
-) {
-    Box(
-        Modifier.fillMaxSize().background(Forge.bg.copy(alpha = 0.88f)).clickable(enabled = false) {},
-        contentAlignment = Alignment.Center
-    ) {
-        OverlayCard(width = 340) {
-            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                MonoLabel("THERMOHAMMER BENCHMARK", size = 9f)
+internal fun BenchmarkTestDetails(result: BenchmarkResult) {
+    Column {
+        result.cpu?.let { cpu ->
+            for (t in com.example.thermohammer.engine.cpu.CpuTest.entries) {
+                CpuCard(t, cpu)
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "%,d".format(result.total),
-                    style = TextStyle(color = Forge.ink0, fontSize = 52.sp, fontFamily = InstrumentMono,
-                        fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                )
-                MonoLabel("TOTAL POINTS", size = 10f)
-                Spacer(Modifier.height(8.dp))
-                VerifiedPill(result)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    SectionScore("CPU", result.cpuScore, cpuColor(), Modifier.weight(1f))
-                    SectionScore("MEM", result.memScore, memColor(), Modifier.weight(1f))
-                    SectionScore("GPU", result.gpuScore, Forge.phaseCalibration, Modifier.weight(1f))
-                    SectionScore("UX", result.uxScore, Forge.phaseMeasured, Modifier.weight(1f))
-                    SectionScore("AI", result.aiScore, aiColor(), Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(deviceName, style = ThermoType.data(12f, Forge.ink1, FontWeight.Bold), textAlign = TextAlign.Center)
-                if (result.gpuName.isNotBlank()) {
-                    Text(result.gpuName, style = ThermoType.annotation(9f, Forge.ink2), textAlign = TextAlign.Center)
-                }
-                Spacer(Modifier.height(14.dp))
-                // first thing under the score, not after twenty cards: where it ranks, then sharing that
-                RankBlock(result.isVerified, isNetworkConnected, isSubmitting, onBoard, rank, highlights, challengeable,
-                    submitError, onSubmit, onShare)
-                if (duel != null && onSendBack != null) {
-                    Spacer(Modifier.height(14.dp))
-                    com.example.thermohammer.ui.components.DuelBlock(duel, onSendBack)
-                }
-                if (onTurnOnUpdateNotice != null) {
-                    Spacer(Modifier.height(10.dp))
-                    UpdateNoticeOffer(onTurnOnUpdateNotice)
-                }
-                Spacer(Modifier.height(16.dp))
-                HealthCard(result, deviceName, history, recordId, osVersion, isNetworkConnected, onFindLostSpeed)
-                Spacer(Modifier.height(10.dp))
-                result.cpu?.let { cpu ->
-                    for (t in com.example.thermohammer.engine.cpu.CpuTest.entries) {
-                        CpuCard(t, cpu)
-                        Spacer(Modifier.height(10.dp))
-                    }
-                }
-                result.mem?.let { mem ->
-                    RamCard(mem)
-                    Spacer(Modifier.height(10.dp))
-                    StorageCard(mem)
-                    Spacer(Modifier.height(10.dp))
-                    DatabaseCard(mem)
-                    Spacer(Modifier.height(10.dp))
-                }
-                for (t in result.tests) {
-                    TestCard(t)
-                    Spacer(Modifier.height(10.dp))
-                }
-                result.ux?.let { ux ->
-                    WebCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    ScrollCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    GalleryCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    PhotoCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    VideoCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    ExportCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    QrCard(ux)
-                    Spacer(Modifier.height(10.dp))
-                    result.ai?.let { ai ->
-                        AiSummaryCard(ai)
-                        Spacer(Modifier.height(10.dp))
-                        for (t in AiTest.entries) {
-                            AiCard(t, ai)
-                            Spacer(Modifier.height(10.dp))
-                        }
-                    }
-                    ux.error?.let {
-                        Text(it, style = ThermoType.annotation(9f, Ramp.at(0.85f)), textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(bottom = 10.dp))
-                    }
-                }
-                if (!result.isVerified) {
-                    Text(
-                        validityNote(result.validityFlags),
-                        style = ThermoType.annotation(9f, Ramp.at(0.5f)),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    )
-                }
-                SecondaryButton("COPY REPORT", onCopyReport)
-                Spacer(Modifier.height(8.dp))
-                RunActions(onShare = onShare, onPresent = onPresent, onExportCsv = onExportCsv)
-                Spacer(Modifier.height(8.dp))
-                if (onCertificate != null) {
-                    PrimaryButton("HEALTH CERTIFICATE", onCertificate, accent = Forge.phaseMeasured)
-                    Spacer(Modifier.height(8.dp))
-                }
-                SecondaryButton("CLOSE", onDismiss)
             }
         }
-    }
-}
-
-/**
- * Where the run stands on the leaderboard, under the score: one tap to see its rank (submitting it), then the rank, the
- * server's highlights, and a share of it — a challenge, its own page being the link. Unverified runs say why they can't go
- * there; offline, how to get them there.
- */
-@Composable
-private fun RankBlock(
-    verified: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, rank: Int?,
-    highlights: List<com.example.thermohammer.network.HighlightDto>, challengeable: Boolean, error: String?,
-    onSubmit: () -> Unit, onShare: (() -> Unit)?
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        when {
-            onBoard -> {
-                if (rank != null && rank > 0) {
-                    Text("#$rank", style = TextStyle(color = Forge.phaseMeasured, fontSize = 34.sp, fontFamily = InstrumentMono,
-                        fontWeight = FontWeight.Black))
-                    MonoLabel("ON THE LEADERBOARD", size = 10f, alpha = 0.8f)
-                } else {
-                    MonoLabel("✓ ON THE LEADERBOARD", size = 10f, alpha = 0.8f)
-                }
-                if (highlights.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    com.example.thermohammer.ui.components.HighlightLines(highlights, centered = true)
-                }
-                if (onShare != null) {
+        result.mem?.let { mem ->
+            RamCard(mem)
+            Spacer(Modifier.height(10.dp))
+            StorageCard(mem)
+            Spacer(Modifier.height(10.dp))
+            DatabaseCard(mem)
+            Spacer(Modifier.height(10.dp))
+        }
+        for (t in result.tests) {
+            TestCard(t)
+            Spacer(Modifier.height(10.dp))
+        }
+        result.ux?.let { ux ->
+            WebCard(ux)
+            Spacer(Modifier.height(10.dp))
+            ScrollCard(ux)
+            Spacer(Modifier.height(10.dp))
+            GalleryCard(ux)
+            Spacer(Modifier.height(10.dp))
+            PhotoCard(ux)
+            Spacer(Modifier.height(10.dp))
+            VideoCard(ux)
+            Spacer(Modifier.height(10.dp))
+            ExportCard(ux)
+            Spacer(Modifier.height(10.dp))
+            QrCard(ux)
+            Spacer(Modifier.height(10.dp))
+            result.ai?.let { ai ->
+                AiSummaryCard(ai)
+                Spacer(Modifier.height(10.dp))
+                for (t in AiTest.entries) {
+                    AiCard(t, ai)
                     Spacer(Modifier.height(10.dp))
-                    PrimaryButton(when {
-                        challengeable -> "CHALLENGE A FRIEND"
-                        rank != null && rank > 0 -> "SHARE MY RANK"
-                        else -> "SHARE MY RESULT"
-                    }, onShare, accent = Forge.phaseMeasured)
                 }
             }
-            // only verified runs reach the leaderboard: no button for the others
-            !verified -> Text("Only verified runs can go to the leaderboard. This one is kept on your phone for your own comparisons.",
-                style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center)
-            submitting -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = Forge.phasePreFlight, strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                MonoLabel("FINDING YOUR RANK…", size = 10f, alpha = 0.7f)
-            }
-            online -> {
-                PrimaryButton("SEE WHERE YOUR PHONE RANKS", onSubmit, accent = Forge.phaseMeasured)
-                Spacer(Modifier.height(6.dp))
-                Text("Adds this run to the public leaderboard: the phone's model and its scores, nothing about you.",
-                    style = ThermoType.annotation(9f, Forge.ink2), textAlign = TextAlign.Center)
-            }
-            // the benchmark asks for mobile data off: say how to get it to the leaderboard (the button appears once online)
-            else -> {
-                MonoLabel("SEE WHERE YOUR PHONE RANKS", size = 10f, alpha = 1f)
-                Spacer(Modifier.height(4.dp))
-                Text("Turn Wi-Fi or mobile data back on and a button appears here. The run is saved on your phone — " +
-                    "you can also send it later from the home screen.",
-                    style = ThermoType.annotation(9f, Forge.ink1), textAlign = TextAlign.Center)
+            ux.error?.let {
+                Text(it, style = ThermoType.annotation(9f, Ramp.at(0.85f)), modifier = Modifier.padding(bottom = 10.dp))
             }
         }
-        if (error != null && !onBoard) {
-            Text("⚠ $error", style = ThermoType.annotation(9f, Ramp.at(0.85f)),
-                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-        }
-    }
-}
-
-/** Android 13+ asks before an app may notify: asked here, right after an upload, where the reason is plain. */
-@Composable
-private fun UpdateNoticeOffer(onTurnOn: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("Get a heads-up after system updates", style = ThermoType.annotation(9f, Forge.ink1), modifier = Modifier.weight(1f))
-        Text("TURN ON", style = ThermoType.label(9f, Forge.phaseMeasured),
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onTurnOn).padding(horizontal = 8.dp, vertical = 6.dp))
     }
 }
 
@@ -281,14 +120,6 @@ private fun TestCard(t: BenchmarkTestResult) {
             Metric("STABILITY", "%.0f%%".format(t.stabilityPct), Ramp.forCapacity(t.stabilityPct))
             Metric("TEMP", tempSpan(t.startTempC, t.endTempC), Forge.ink1)
         }
-    }
-}
-
-@Composable
-private fun SectionScore(label: String, value: Int, color: Color, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("%,d".format(value), style = ThermoType.data(13f, color, FontWeight.Black), maxLines = 1, softWrap = false)
-        Text(label, style = ThermoType.annotation(8f, Forge.ink2))
     }
 }
 
@@ -607,125 +438,6 @@ private fun AiCard(test: AiTest, ai: AiResult) {
     }
 }
 
-/** Verified: none of the validity flags — the run is scored on the server and can reach the leaderboard. */
-@Composable
-private fun VerifiedPill(result: BenchmarkResult) {
-    val ok = result.isVerified
-    val color = if (ok) Forge.phaseMeasured else Ramp.at(0.5f)
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.14f))
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(if (ok) "✓ VERIFIED RUN" else "UNVERIFIED RUN", style = ThermoType.label(9f).copy(color = color))
-        Text(if (ok) " · SCORED ON OUR SERVER" else " · NOT FOR THE LEADERBOARD",
-            style = ThermoType.annotation(8f, color.copy(alpha = 0.75f)))
-    }
-}
-
-/**
- * Phone Health: this run against the model's verified runs and the phone's own earlier ones. The model's
- * statistics load in the background; offline it compares with the phone's own runs only.
- */
-@Composable
-private fun HealthCard(result: BenchmarkResult, model: String, history: List<com.example.thermohammer.data.BenchmarkRecord>,
-                       recordId: String?, osVersion: String, online: Boolean, onFindLostSpeed: (() -> Unit)? = null) {
-    // null: still asking; then the model's statistics, or a failure
-    val answer by androidx.compose.runtime.produceState<Result<com.example.thermohammer.network.ModelStatsDto>?>(null, model, online) {
-        if (online) value = runCatching { com.example.thermohammer.network.ApiClient.api.fetchModelStats(model, 2) }
-    }
-    val stats = answer?.getOrNull()
-    val loading = online && answer == null
-    val report = androidx.compose.runtime.remember(stats, history) {
-        PhoneHealth.assess(result, model, stats, history, history.firstOrNull { it.id == recordId }, osVersion)
-    }
-    // kept for the lost-speed check's note and the certificate, which don't ask the server again
-    val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(report, stats) {
-        if (stats == null) return@LaunchedEffect
-        com.example.thermohammer.data.MyDeviceName.remember(context, stats.deviceModel)
-        if (report.percent != null) com.example.thermohammer.data.HealthMemoStore.save(context, com.example.thermohammer.data.HealthMemo(
-            recordId, report.verdict.name, report.percent, report.runs, stats.deviceModel.ifBlank { model }, System.currentTimeMillis()))
-    }
-    val accent = when (report.verdict) {
-        PhoneHealth.Verdict.FASTER, PhoneHealth.Verdict.ON_PAR -> Forge.phaseMeasured
-        PhoneHealth.Verdict.SLOWER -> Ramp.at(0.5f)
-        PhoneHealth.Verdict.MUCH_SLOWER -> Ramp.at(0.85f)
-        PhoneHealth.Verdict.UNKNOWN -> Forge.phaseCooldown
-    }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("PHONE HEALTH", style = ThermoType.label(9f).copy(color = accent))
-                Text(when {
-                        loading -> "Comparing with other $model units…"
-                        online && answer?.isFailure == true -> "Couldn't reach our server to compare — your own runs below"
-                        else -> report.headline
-                    },
-                    style = ThermoType.data(12f, Forge.ink0, FontWeight.Black))
-            }
-            report.percent?.let {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("$it%", style = ThermoType.data(18f, accent, FontWeight.Black))
-                    Text("OF TYPICAL", style = ThermoType.annotation(7f, Forge.ink2))
-                }
-            }
-        }
-        if (report.median != null && report.percent != null) {
-            Spacer(Modifier.height(10.dp))
-            SpreadBar(report, accent)
-            Spacer(Modifier.height(4.dp))
-            Text("%,d verified runs of this model · middle half %,d–%,d · best %,d".format(report.runs, report.p25 ?: 0,
-                report.p75 ?: 0, report.best ?: 0), style = ThermoType.annotation(7f, Forge.ink2))
-        }
-        if (report.findings.isNotEmpty()) Spacer(Modifier.height(8.dp))
-        for (f in report.findings) {
-            Row(Modifier.padding(vertical = 2.dp)) {
-                Text(when (f.severity) { 2 -> "▲ "; 1 -> "• "; else -> "· " }, style = ThermoType.annotation(9f,
-                    when (f.severity) { 2 -> Ramp.at(0.85f); 1 -> Ramp.at(0.5f); else -> Forge.ink2 }))
-                Text(f.text, style = ThermoType.annotation(9f, if (f.severity > 0) Forge.ink0 else Forge.ink1))
-            }
-        }
-        // slower than it should be: a 30-second check of what is holding it back
-        if (onFindLostSpeed != null && (report.verdict == PhoneHealth.Verdict.SLOWER || report.verdict == PhoneHealth.Verdict.MUCH_SLOWER)) {
-            Spacer(Modifier.height(10.dp))
-            Text("FIND MY LOST SPEED", textAlign = TextAlign.Center, style = ThermoType.title(9f, accent),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.10f))
-                    .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp)).clickable(onClick = onFindLostSpeed)
-                    .padding(vertical = 11.dp))
-        }
-    }
-}
-
-/** The model's middle half as a band, its median as a tick, this run as a marker — on one scale. */
-@Composable
-private fun SpreadBar(report: PhoneHealth.Report, accent: Color) {
-    val lo = minOf(report.p25 ?: report.total, report.total) * 0.85f
-    val hi = maxOf(report.best ?: report.total, report.total) * 1.05f
-    val shown by androidx.compose.animation.core.animateFloatAsState(report.total.toFloat(),
-        androidx.compose.animation.core.tween(900), label = "you")
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(22.dp)) {
-        fun x(v: Float) = ((v - lo) / (hi - lo)).coerceIn(0f, 1f) * size.width
-        val mid = size.height * 0.62f
-        drawRoundRect(Forge.ink0.copy(alpha = 0.07f), androidx.compose.ui.geometry.Offset(0f, mid - 3.dp.toPx()),
-            androidx.compose.ui.geometry.Size(size.width, 6.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-        val a = x((report.p25 ?: 0).toFloat()); val b = x((report.p75 ?: 0).toFloat())
-        drawRoundRect(Forge.ink0.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset(a, mid - 3.dp.toPx()),
-            androidx.compose.ui.geometry.Size((b - a).coerceAtLeast(2f), 6.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-        val m = x((report.median ?: 0).toFloat())
-        drawLine(Forge.ink0.copy(alpha = 0.7f), androidx.compose.ui.geometry.Offset(m, mid - 6.dp.toPx()),
-            androidx.compose.ui.geometry.Offset(m, mid + 6.dp.toPx()), 2.dp.toPx())
-        val y = x(shown)
-        val tri = androidx.compose.ui.graphics.Path().apply {
-            moveTo(y, mid - 4.dp.toPx()); lineTo(y - 5.dp.toPx(), 0f); lineTo(y + 5.dp.toPx(), 0f); close()
-        }
-        drawPath(tri, accent)
-        drawCircle(accent, 4.dp.toPx(), androidx.compose.ui.geometry.Offset(y, mid))
-    }
-}
 
 @Composable
 private fun Metric(label: String, value: String, color: Color) {
@@ -747,18 +459,4 @@ internal fun validityNote(flags: Int): String {
         if (flags and ValidityFlag.TEST_PROBES != 0) add("a test build (its runs never go to the leaderboard)")
     }
     return if (notes.isEmpty()) "Unverified." else "Unverified: " + notes.joinToString(", ") + "."
-}
-
-/** A test that could not be scored (e.g. the GPU failed to build a scene). */
-@Composable
-fun BenchmarkErrorOverlay(message: String, onDismiss: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Forge.bg.copy(alpha = 0.88f)), contentAlignment = Alignment.Center) {
-        OverlayCard {
-            MonoTitle("BENCHMARK STOPPED", color = Ramp.at(0.85f))
-            Spacer(Modifier.height(10.dp))
-            Text(message, style = ThermoType.annotation(10f, Forge.ink1))
-            Spacer(Modifier.height(18.dp))
-            PrimaryButton("CLOSE", onDismiss)
-        }
-    }
 }
