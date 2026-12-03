@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.screens
 
+import com.example.thermohammer.data.fmt
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -86,7 +87,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
                     "when your phone gets too hot to keep up.", Forge.phaseMeasured) { t, a -> ReactorArt(t, a) },
             Page("1 of 5 · Five sections", "One honest score",
                 "Processor, memory and storage, 3D graphics with ray tracing, everyday apps, and AI image models running " +
-                    "right on your phone. Each section is 9,000 points on a Snapdragon 8 Elite.",
+                    "right on your phone. Each section is ${"%,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS)} points on a Snapdragon 8 Elite.",
                 Ramp.at(0.25f)) { t, a -> SectionsArt(t, a) },
             Page("2 of 5 · Same work everywhere", "The same test on every device",
                 "Android, iPhone and Mac run the very same C++, the same 3D scenes and the same AI models. A score means " +
@@ -305,7 +306,7 @@ private fun SectionsArt(time: State<Float>, entrance: State<Float>) {
         val total = (30026 * stage(appear, 0.45f, 0.55f)).toInt()
         val totalY = size.height * 0.80f
         drawLabel(tm, "Total", Offset(0f, totalY), Forge.ink2, 10f)
-        drawLabel(tm, "%,d".format(total), Offset(0f, totalY + 14.dp.toPx()), Forge.ink0, 30f, bold = true)
+        drawLabel(tm, "%,d".fmt(total), Offset(0f, totalY + 14.dp.toPx()), Forge.ink0, 30f, bold = true)
         drawLabel(tm, "CPU + MEM + GPU + UX + AI", Offset(size.width * 0.42f, totalY + 26.dp.toPx()), Forge.ink2, 9f)
     }
 }

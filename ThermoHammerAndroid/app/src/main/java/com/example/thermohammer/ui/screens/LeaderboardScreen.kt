@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.screens
 
+import com.example.thermohammer.data.fmt
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -405,7 +406,7 @@ private fun BenchmarkRow(rank: Int, entry: BenchmarkDto, mine: Boolean, pick: In
         else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
     RankRow(rank, name, listOfNotNull(entry.socModel?.takeIf { it.isNotBlank() } ?: entry.gpuName, osLabel(entry.os, entry.osVersion))
             .joinToString(" · "),
-        "%,d".format(entry.totalScore), if (entry.runs == 1) "1 run" else "%,d runs".format(entry.runs), mine, pick = pick, onClick = onClick)
+        "%,d".fmt(entry.totalScore), if (entry.runs == 1) "1 run" else "%,d runs".fmt(entry.runs), mine, pick = pick, onClick = onClick)
 }
 
 @Composable
@@ -908,7 +909,7 @@ internal fun BenchmarkDetailOverlay(
                 Row(Modifier.fillMaxWidth()) {
                     Text(if (verdict.others == 1) "1 other verified run" else "${verdict.others} other verified runs",
                         style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
-                    Text(if (band) "typical %,d–%,d".format(spread.p25, spread.p75) else "median %,d".format(spread.median),
+                    Text(if (band) "typical %,d–%,d".fmt(spread.p25, spread.p75) else "median %,d".fmt(spread.median),
                         style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2))
                 }
             }
@@ -917,7 +918,7 @@ internal fun BenchmarkDetailOverlay(
             com.example.thermohammer.ui.kit.Eyebrow(listOfNotNull(if (rank > 0) "#$rank on the board" else "On the board",
                 if (entry.runs > 1) "best of ${entry.runs} runs" else null).joinToString(" · "))
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("%,d".format(detail?.totalScore ?: entry.totalScore),
+                Text("%,d".fmt(detail?.totalScore ?: entry.totalScore),
                     style = com.example.thermohammer.ui.kit.Kit.mono(40f, Forge.ink0, FontWeight.Bold))
                 Spacer(Modifier.width(8.dp))
                 Text("points", style = com.example.thermohammer.ui.kit.Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
@@ -935,7 +936,7 @@ internal fun BenchmarkDetailOverlay(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 com.example.thermohammer.ui.kit.Eyebrow("Sections", Modifier.weight(1f))
-                com.example.thermohammer.ui.kit.Eyebrow("Reference phone 9,000")
+                com.example.thermohammer.ui.kit.Eyebrow("Reference phone %,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS))
             }
             for ((n, v) in sections) com.example.thermohammer.ui.kit.SectionBarRow(n, com.example.thermohammer.ui.share.sectionColor(n),
                 v, null, plain = v / top)
@@ -945,18 +946,22 @@ internal fun BenchmarkDetailOverlay(
                 "Full screen, for a camera or a reviewer", onPresent)
         }
 
-        com.example.thermohammer.ui.kit.Eyebrow("Every number")
-        when {
-            isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
+        // polish A4: the heading never stands alone. It is the card's own first line (so at the fold the card shows under
+        // it), and there's no heading at all when there's nothing to put under it (an older run's detail with no sections)
+        if (isLoading || error != null || detail?.shownSections?.isNotEmpty() == true)
+            com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
+            com.example.thermohammer.ui.kit.Eyebrow("Every number", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp))
+            when {
+            isLoading -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = Forge.teal, strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
                 Text("Loading the run…", style = com.example.thermohammer.ui.kit.Kit.body(14f))
             }
-            error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+            error != null -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(error, style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.amber), modifier = Modifier.weight(1f))
                 com.example.thermohammer.ui.kit.SmallAction("Retry", onRetry)
             }
-            detail != null -> com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
+            detail != null -> {
                 detail.shownSections.forEachIndexed { i, section ->
                     if (i > 0) com.example.thermohammer.ui.kit.RowDivider()
                     val isOpen = section.key in openSections
@@ -966,9 +971,10 @@ internal fun BenchmarkDetailOverlay(
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(com.example.thermohammer.ui.kit.sectionName(section.key) ?: section.title, modifier = Modifier.weight(1f),
+                        Text(section.key.uppercase().let { code -> com.example.thermohammer.ui.kit.sectionLabel(code).takeIf { it != code || code == "AI" } } ?: section.title,
+                            modifier = Modifier.weight(1f),
                             style = com.example.thermohammer.ui.kit.Kit.title(15f))
-                        Text("%,d".format(section.score), style = com.example.thermohammer.ui.kit.Kit.mono(14f, Forge.ink0, FontWeight.Bold))
+                        Text("%,d".fmt(section.score), style = com.example.thermohammer.ui.kit.Kit.mono(14f, Forge.ink0, FontWeight.Bold))
                         Spacer(Modifier.width(8.dp))
                         com.example.thermohammer.ui.kit.KitIcon(com.example.thermohammer.ui.kit.KitIcons.chevron, Forge.ink2, 18.dp,
                             Modifier.graphicsLayer { rotationZ = if (isOpen) 90f else 0f })
@@ -977,7 +983,7 @@ internal fun BenchmarkDetailOverlay(
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(group.title, modifier = Modifier.weight(1f), style = com.example.thermohammer.ui.kit.Kit.title(13f, Forge.ink1))
-                                group.points?.let { Text("%,d pts".format(it), style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1)) }
+                                group.points?.let { Text("%,d pts".fmt(it), style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1)) }
                             }
                             for (row in group.rows) {
                                 Row {
@@ -989,6 +995,7 @@ internal fun BenchmarkDetailOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1076,11 +1083,11 @@ private fun StressRunDetail(
                 val peak = speed.maxOrNull() ?: 0.0
                 val low = speed.minOrNull() ?: 0.0
                 com.example.thermohammer.ui.kit.KitCard(padding = 16.dp, gap = 10.dp) {
-                    DetailLine("Fastest second", "%,d work units/s".format(peak.toLong()))
+                    DetailLine("Fastest second", "%,d work units/s".fmt(peak.toLong()))
                     com.example.thermohammer.ui.kit.RowDivider()
-                    DetailLine("Slowest second", "%,d work units/s".format(low.toLong()))
+                    DetailLine("Slowest second", "%,d work units/s".fmt(low.toLong()))
                     com.example.thermohammer.ui.kit.RowDivider()
-                    DetailLine("Samples", "%,d".format(stamps.size))
+                    DetailLine("Samples", "%,d".fmt(stamps.size))
                 }
                 com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
                     com.example.thermohammer.ui.kit.ListRow(com.example.thermohammer.ui.kit.KitIcons.present, Forge.ink1, "Present",

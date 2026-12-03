@@ -64,21 +64,21 @@ object Verdict {
         val highlight = firstHighlight?.trim()?.takeIf { it.isNotEmpty() }
         val median = stats?.median?.takeIf { it > 0 }
         fun medianLine(): String = when {
-            median == null -> String.format(locale, "%,d points", total)
+            median == null -> Fmt.points(total, locale)
             total > median -> "Faster than the median $model"
             else -> "Close to a typical $model"
         }
         return when (state) {
-            State.NONE -> Answer(state, 0, null, null, highlight ?: String.format(locale, "%,d points", total), null,
+            State.NONE -> Answer(state, 0, null, null, highlight ?: Fmt.points(total, locale), null,
                 "Compare with other ${model}s when you're online.")
+            // the pill never names the model (long names wrapped it): the model is in the title, and in the headline.
             // "first on the board" only once it is on the board; before that, there's simply no other one yet
-            State.FIRST -> Answer(state, 0, if (submittedAndVerified) "First $model on the board" else "No other $model on the board yet",
-                Tone.TEAL,
-                highlight ?: String.format(locale, "%,d points", total), null, null)
+            State.FIRST -> Answer(state, 0, if (submittedAndVerified) "First of its model on the board" else "No others of this model yet",
+                Tone.TEAL, highlight ?: Fmt.points(total, locale), null, null)
             // with 1–4 other runs only the median is a fair comparison
-            State.FEW -> Answer(state, others, if (others == 1) "1 other $model run so far" else "$others other $model runs so far",
+            State.FEW -> Answer(state, others, if (others == 1) "1 other run of this model" else "$others other runs of this model",
                 Tone.NEUTRAL, highlight ?: medianLine(), null, null)
-            State.FASTEST -> Answer(state, others, "Among the fastest ${model}s", Tone.TEAL, highlight ?: medianLine(), null, null)
+            State.FASTEST -> Answer(state, others, "Among the fastest of this model", Tone.TEAL, highlight ?: medianLine(), null, null)
             State.NORMAL -> Answer(state, others, "Normal for this model", Tone.TEAL, highlight ?: medianLine(), null, null)
             State.BELOW -> {
                 val b = better(total, stats!!.median!!)

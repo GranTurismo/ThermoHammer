@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.overlays
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,7 +153,7 @@ fun BenchmarkResultOverlay(
                     }
                     verdict.pill != null -> VerdictPill(verdict.pill, verdict.tone)
                 }
-                Text(if (loading) "%,d points".format(run.total) else verdict.headline, style = Kit.h1(31f),
+                Text(if (loading) "%,d points".fmt(run.total) else verdict.headline, style = Kit.h1(31f),
                     modifier = Modifier.semantics { heading() })
                 verdict.note?.let { Text(if (isNetworkConnected && answer?.isFailure == true)
                     "Couldn't reach our server to compare with other ${model}s." else it, style = Kit.body(14f)) }
@@ -164,7 +165,7 @@ fun BenchmarkResultOverlay(
                         Row(Modifier.fillMaxWidth()) {
                             Text(if (verdict.others == 1) "1 verified run" else "${verdict.others} verified runs",
                                 style = Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
-                            Text(if (band) "typical %,d–%,d".format(spread.p25, spread.p75) else "median %,d".format(spread.median),
+                            Text(if (band) "typical %,d–%,d".fmt(spread.p25, spread.p75) else "median %,d".fmt(spread.median),
                                 style = Kit.mono(11f, Forge.ink2))
                         }
                     }
@@ -177,9 +178,9 @@ fun BenchmarkResultOverlay(
             // ── the score and what the run recorded about itself ──
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // the headline already is the score (no comparison yet, no highlight): don't say it twice (as on iOS)
-                if (loading || verdict.headline != String.format(java.util.Locale.getDefault(), "%,d points", run.total))
+                if (loading || verdict.headline != com.example.thermohammer.data.Fmt.points(run.total))
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("%,d".format(run.total), style = Kit.mono(40f, Forge.ink0, androidx.compose.ui.text.font.FontWeight.Bold))
+                        Text("%,d".fmt(run.total), style = Kit.mono(40f, Forge.ink0, androidx.compose.ui.text.font.FontWeight.Bold))
                         Spacer(Modifier.width(8.dp))
                         Text("points", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
                     }
@@ -310,7 +311,7 @@ private fun Sections(run: ResultRun, stats: ModelStatsDto?, verdict: Verdict.Ans
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             Eyebrow(if (compare) "Vs a typical $model" else "Sections", Modifier.weight(1f))
-            Eyebrow(if (compare) "Score" else "Reference phone 9,000")
+            Eyebrow(if (compare) "Score" else "Reference phone %,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS))
         }
         for ((name, score) in names) {
             val diff = if (compare) Verdict.sectionDiff(score, medians[name.lowercase()]) else null

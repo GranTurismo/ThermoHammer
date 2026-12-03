@@ -46,7 +46,7 @@ class VerdictTest {
         val us = Locale.US
         val m = "Galaxy A55 5G"
         Verdict.of(15400, m, stats, false, locale = us).let {
-            assertEquals("Among the fastest Galaxy A55 5Gs", it.pill)
+            assertEquals("Among the fastest of this model", it.pill)
             assertEquals(Verdict.Tone.TEAL, it.tone)
             assertEquals("Faster than the median Galaxy A55 5G", it.headline)
         }
@@ -66,12 +66,12 @@ class VerdictTest {
         assertEquals("Faster than the median Galaxy A55 5G",
             Verdict.of(15000, m, stats.copy(runs = 3), false, locale = us).headline)
         Verdict.of(14000, m, stats.copy(runs = 4), false, locale = us).let {
-            assertEquals("4 other Galaxy A55 5G runs so far", it.pill)
+            assertEquals("4 other runs of this model", it.pill)
             assertEquals(Verdict.Tone.NEUTRAL, it.tone)
             // the same fallback as fastest/normal on every platform: never "slower than the median"
             assertEquals("Close to a typical Galaxy A55 5G", it.headline)
         }
-        assertEquals("1 other Galaxy A55 5G run so far", Verdict.of(14000, m, stats.copy(runs = 1), false, locale = us).pill)
+        assertEquals("1 other run of this model", Verdict.of(14000, m, stats.copy(runs = 1), false, locale = us).pill)
         Verdict.of(14000, m, null, false, locale = us).let {
             assertNull(it.pill)
             assertEquals("14,000 points", it.headline)
@@ -82,22 +82,39 @@ class VerdictTest {
         assertEquals("Close to a typical Galaxy A55 5G", Verdict.of(14000, m, stats, false, firstHighlight = "  ", locale = us).headline)
     }
 
-    // "First {model} on the board" only once this run is on it; before that (not submitted, or not verified), no other is
+    // "First of its model on the board" only once this run is on it; before that (not submitted, or not verified): no others yet
     @Test fun firstPillSaysOnTheBoardOnlyWhenSubmittedAndVerified() {
         val us = Locale.US
         val m = "Galaxy A55 5G"
         Verdict.of(14000, m, stats.copy(runs = 0), false, locale = us).let {
             assertEquals(Verdict.State.FIRST, it.state)
-            assertEquals("No other Galaxy A55 5G on the board yet", it.pill)
+            assertEquals("No others of this model yet", it.pill)
             assertEquals(Verdict.Tone.TEAL, it.tone)
             assertEquals("14,000 points", it.headline)
         }
         // after the submit the server's statistics hold this run: 1 run, 0 others
         Verdict.of(14000, m, stats.copy(runs = 1), true, locale = us).let {
             assertEquals(Verdict.State.FIRST, it.state)
-            assertEquals("First Galaxy A55 5G on the board", it.pill)
+            assertEquals("First of its model on the board", it.pill)
             assertEquals(Verdict.Tone.TEAL, it.tone)
         }
+    }
+
+    // the pill never carries the model name (polish A1): it stays one line whatever the model is called
+    @Test fun pillsNeverNameTheModel() {
+        val long = "Samsung Galaxy Z Fold7 Enterprise Edition"
+        val pills = listOf(
+            Verdict.of(15400, long, stats, false, locale = Locale.US),
+            Verdict.of(14000, long, stats, false, locale = Locale.US),
+            Verdict.of(11240, long, stats, false, locale = Locale.US),
+            Verdict.of(14000, long, stats.copy(runs = 0), false, locale = Locale.US),
+            Verdict.of(14000, long, stats.copy(runs = 1), true, locale = Locale.US),
+            Verdict.of(14000, long, stats.copy(runs = 2), false, locale = Locale.US),
+        ).mapNotNull { it.pill }
+        assertEquals(listOf("Among the fastest of this model", "Normal for this model", "Below typical for this model",
+            "No others of this model yet", "First of its model on the board", "2 other runs of this model"), pills)
+        // the headline still names it
+        assertEquals("Faster than the median $long", Verdict.of(15400, long, stats, false, locale = Locale.US).headline)
     }
 
     @Test fun theOnlyOtherRunIsNotThisOne() {

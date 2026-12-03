@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.kit
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -135,6 +136,26 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Forge.in
 fun H1(text: String, modifier: Modifier = Modifier, size: Float = 30f, color: Color = Forge.ink0) =
     Text(text, style = Kit.h1(size, color), modifier = modifier)
 
+/**
+ * An H1 for names of any length (polish A2): one line, shrinking from [size] down to [minSize]; past that it wraps at
+ * words onto at most two lines (shrinking a little more only if two lines still don't hold it). Never an ellipsis.
+ */
+@Composable
+fun FittedH1(text: String, modifier: Modifier = Modifier, size: Float = 30f, minSize: Float = 22f, color: Color = Forge.ink0) =
+    BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val maxPx = constraints.maxWidth
+        val (fit, lines) = remember(text, maxPx) {
+            fun fitsOne(sz: Float) = measurer.measure(text, Kit.h1(sz, color), maxLines = 1, softWrap = false).size.width <= maxPx
+            fun fitsTwo(sz: Float) = !measurer.measure(text, Kit.h1(sz, color), maxLines = 2,
+                constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxPx)).hasVisualOverflow
+            if (maxPx == androidx.compose.ui.unit.Constraints.Infinity) size to 1
+            else generateSequence(size) { it - 1f }.takeWhile { it >= minSize }.firstOrNull { fitsOne(it) }?.let { it to 1 }
+                ?: (generateSequence(minSize) { it - 1f }.takeWhile { it >= 16f }.firstOrNull { fitsTwo(it) } ?: 16f).let { it to 2 }
+        }
+        Text(text, style = Kit.h1(fit, color), maxLines = lines, softWrap = lines > 1)
+    }
+
 // ── Surfaces ──
 
 @Composable
@@ -230,7 +251,8 @@ fun VerdictPill(text: String, tone: Verdict.Tone?, modifier: Modifier = Modifier
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(c))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = Kit.title(13f, c))
+        // one line on a 390-dp phone: the pill never names the model (polish A1), so it's short
+        Text(text, style = Kit.title(13f, c), maxLines = 1, softWrap = false)
     }
 }
 
@@ -334,8 +356,8 @@ fun TypicalRangeBar(total: Int, median: Int, p25: Int?, p75: Int?, best: Int?, s
     }
     val you = Verdict.position(total, scale)
     val description = if (showBand && p25 != null && p75 != null)
-        "Typical range %,d to %,d, median %,d; this run %,d".format(p25, p75, median, total)
-        else "Median %,d; this run %,d".format(median, total)
+        "Typical range %,d to %,d, median %,d; this run %,d".fmt(p25, p75, median, total)
+        else "Median %,d; this run %,d".fmt(median, total)
     Box(modifier.fillMaxWidth().height(height + if (labelYou) 26.dp else 8.dp).semantics { contentDescription = description }) {
         Canvas(Modifier.fillMaxSize()) {
             val top = if (labelYou) 26.dp.toPx() else 8.dp.toPx()
@@ -397,7 +419,7 @@ fun SectionBarRow(name: String, color: Color, score: Int, diffPct: Int?, plain: 
             }
         }
         Row(Modifier.width(104.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Text("%,d".format(score), style = Kit.mono(14f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+            Text("%,d".fmt(score), style = Kit.mono(14f, Forge.ink0, FontWeight.Bold), maxLines = 1)
             if (diffPct != null) {
                 Spacer(Modifier.width(8.dp))
                 Text(Verdict.diffText(diffPct), style = Kit.mono(11f, if (diffPct >= 0) Forge.teal else Forge.amber),
@@ -458,19 +480,22 @@ fun KitScreen(
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
     Column(
         Modifier.fillMaxSize().background(Forge.bg)
             .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
     ) {
         Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { PushedHeader(title, onClose, closeIcon, closeLabel, action) }
         Column(
-            Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Kit.screenPadding),
+            Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = Kit.screenPadding),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Spacer(Modifier.height(4.dp))
             content()
             Spacer(Modifier.height(12.dp))
         }
+        // a hairline over the bar while there's more above it to scroll to, so nothing seems to end at the bar
+        if (bottom != null && scroll.canScrollForward) Box(Modifier.fillMaxWidth().height(1.dp).background(Forge.hairline))
         if (bottom != null) Column(
             Modifier.fillMaxWidth().background(Forge.bg).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), content = bottom

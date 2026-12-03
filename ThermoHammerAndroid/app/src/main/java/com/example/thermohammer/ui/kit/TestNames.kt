@@ -36,14 +36,4 @@ internal fun testName(t: UxTest): String = sentenceCase(t.title).replace("Qr ", 
 /** "IMAGE CLASSIFICATION" → "Image classification". */
 internal fun testName(t: AiTest): String = sentenceCase(t.title)
 
-/** A section by its key (cpu, mem, gpu, ux, ai), as the What-the-benchmark-runs list names it; null for an unknown key. */
-internal fun sectionName(key: String): String? = when (key.lowercase()) {
-    "cpu" -> "CPU · Processor"
-    "mem" -> "MEM · Memory and storage"
-    "gpu" -> "GPU · Graphics"
-    "ux" -> "UX · Everyday apps"
-    "ai" -> "AI"
-    else -> null
-}
-
 private fun sentenceCase(s: String) = s.lowercase().replaceFirstChar { it.uppercase() }

@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.overlays
 
+import com.example.thermohammer.data.fmt
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -188,7 +189,7 @@ private fun Running(again: Boolean, progress: Float, rateNow: Double, windows: L
     val second = (progress * SpeedCheck.SECONDS).toInt().coerceAtMost(SpeedCheck.SECONDS)
     Eyebrow(if (again) "Second check · after your change" else "First check")
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(if (rateNow > 0) "%,.0f".format(rateNow) else "—", style = Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+        Text(if (rateNow > 0) "%,.0f".fmt(rateNow) else "—", style = Kit.mono(40f, Forge.ink0, FontWeight.Bold))
         Spacer(Modifier.width(8.dp))
         Text("work units a second", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
     }
@@ -220,7 +221,7 @@ private fun Diagnosis(m: SpeedMeasurement, d: SpeedCheck.Diagnosis, busy: Boolea
             Text("of its burst speed kept", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
         }
         Sparkline(m.perSecond, Modifier.fillMaxWidth().height(64.dp))
-        Text("Burst %,.0f a second · sustained %,.0f a second".format(m.burst, m.sustained), style = Kit.mono(12f, Forge.ink1))
+        Text("Burst %,.0f a second · sustained %,.0f a second".fmt(m.burst, m.sustained), style = Kit.mono(12f, Forge.ink1))
     }
     for (c in d.causes) CauseCard(c, onOpenSettings.takeIf {
         c.kind == SpeedCheck.Kind.POWER_SAVING || c.kind == SpeedCheck.Kind.HELD_BACK_WHILE_COOL })
@@ -252,7 +253,7 @@ private fun RunBars(title: String, m: SpeedMeasurement, top: Double, accent: Col
     Column(
         modifier.clip(RoundedCornerShape(16.dp)).background(Forge.surface).border(1.dp, Forge.hairline, RoundedCornerShape(16.dp))
             .padding(14.dp)
-            .semantics { contentDescription = "$title: burst %,.0f, sustained %,.0f work units a second".format(m.burst, m.sustained) },
+            .semantics { contentDescription = "$title: burst %,.0f, sustained %,.0f work units a second".fmt(m.burst, m.sustained) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Eyebrow(title)
@@ -261,7 +262,7 @@ private fun RunBars(title: String, m: SpeedMeasurement, top: Double, accent: Col
             for ((label, v) in listOf("Burst" to m.burst, "Sustained" to m.sustained)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom,
                     modifier = Modifier.fillMaxHeight()) {
-                    Text("%,.0f".format(v), style = Kit.mono(11f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+                    Text("%,.0f".fmt(v), style = Kit.mono(11f, Forge.ink0, FontWeight.Bold), maxLines = 1)
                     Spacer(Modifier.height(4.dp))
                     Box(Modifier.width(28.dp).fillMaxHeight((v / top).toFloat().coerceIn(0.02f, 0.78f))
                         .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
@@ -308,7 +309,7 @@ private fun Notices(busy: Boolean, error: String?) {
 @Composable
 private fun Sparkline(values: List<Double>, modifier: Modifier) {
     val description = if (values.isEmpty()) "Work per second: no samples yet"
-        else "Work per second over %d seconds, from %,.0f to %,.0f".format(values.size, values.first(), values.last())
+        else "Work per second over %d seconds, from %,.0f to %,.0f".fmt(values.size, values.first(), values.last())
     Canvas(modifier.clip(RoundedCornerShape(10.dp)).background(Forge.raised).semantics { contentDescription = description }) {
         if (values.size < 2) return@Canvas
         val top = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.1

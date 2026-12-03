@@ -49,7 +49,7 @@ object Challenges {
     /** The challenge card's text: the opponent and its score once known, otherwise that a friend sent one. */
     fun cardText(opponent: ChallengeOpponent?, locale: Locale = Locale.getDefault()): String =
         if (opponent == null) "A friend challenged you. Run the benchmark to answer."
-        else "${opponent.deviceModel} scored ${ShareLinks.points(opponent.totalScore, locale)}. Can your phone beat it?"
+        else "${opponent.deviceModel} scored ${Fmt.int(opponent.totalScore, locale)}. Can your phone beat it?"
 
     /** Ask again? Always at start ([lastCheck] 0), then every [ANSWERS_EVERY_MS]; a clock set back asks again. */
     fun shouldCheckAnswers(lastCheck: Long, now: Long): Boolean =

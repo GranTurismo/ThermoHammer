@@ -37,7 +37,7 @@ object ShareSheet {
             return
         }
         if (card.mine) com.example.thermohammer.telemetry.AppTelemetry.logResultShared(
-            if (card is RunCard.Stress) "stress" else "benchmark", onBoard = card.url != "${com.example.thermohammer.data.ShareLinks.SITE}/")
+            if (card is RunCard.Stress) "stress" else "benchmark", onBoard = card.onBoard)
         send(context, Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)

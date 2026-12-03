@@ -1,36 +1,21 @@
 package com.example.thermohammer.ui.theme
 
-import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.thermohammer.R
 import com.example.thermohammer.engine.Attribution
 import com.example.thermohammer.engine.BenchmarkTest
-import com.example.thermohammer.engine.RunPhase
 import com.example.thermohammer.engine.ThermalState
-import kotlin.random.Random
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THERMOHAMMER FORGE — design tokens
@@ -97,14 +82,6 @@ object Ramp {
     fun glow(t: Float, alpha: Float = 0.35f): Color = at(t).copy(alpha = alpha)
 }
 
-fun phaseColor(phase: RunPhase): Color = when (phase) {
-    RunPhase.IDLE        -> Forge.ink2
-    RunPhase.COOLDOWN    -> Forge.phaseCooldown
-    RunPhase.WARMUP      -> Forge.phaseWarmup
-    RunPhase.CALIBRATION -> Forge.phaseCalibration
-    RunPhase.MEASURED    -> Forge.phaseMeasured
-}
-
 /** Accent of each GPU benchmark test: lake violet, neon red, ray-traced ice blue. */
 fun benchmarkColor(test: BenchmarkTest?): Color = when (test) {
     BenchmarkTest.NEON_CITY -> Ramp.at(0.85f)
@@ -140,13 +117,6 @@ fun thermalStateColor(state: ThermalState): Color = when (state) {
     ThermalState.CRITICAL -> Ramp.at(0.85f)
 }
 
-fun thermalStateName(state: ThermalState): String = when (state) {
-    ThermalState.NOMINAL  -> "NOMINAL"
-    ThermalState.FAIR     -> "FAIR"
-    ThermalState.SERIOUS  -> "SERIOUS"
-    ThermalState.CRITICAL -> "CRITICAL"
-}
-
 // ── Attribution — "why did throughput drop" colors & labels ────────────────────
 
 fun attributionColor(a: Attribution): Color = when (a) {
@@ -175,85 +145,7 @@ val DisplayFont = FontFamily(
     Font(R.font.spacegrotesk_700, FontWeight.Bold)
 )
 
-object ThermoType {
-    fun hero(size: Float = 64f) = TextStyle(
-        color = Forge.ink0, fontSize = size.sp, fontFamily = DisplayFont,
-        fontWeight = FontWeight.Medium
-    )
-    fun title(size: Float = 12f, color: Color = Forge.ink1) = TextStyle(
-        color = color, fontSize = size.sp, fontFamily = InstrumentMono,
-        fontWeight = FontWeight.Black, letterSpacing = (size * 0.08f).sp
-    )
-    fun label(size: Float = 9f, color: Color = Forge.ink2) = TextStyle(
-        color = color, fontSize = size.sp, fontFamily = InstrumentMono,
-        fontWeight = FontWeight.Bold, letterSpacing = (size * 0.12f).sp
-    )
-    fun data(size: Float = 13f, color: Color = Forge.ink0, weight: FontWeight = FontWeight.Medium) = TextStyle(
-        color = color, fontSize = size.sp, fontFamily = InstrumentMono, fontWeight = weight
-    )
-    fun annotation(size: Float = 8f, color: Color = Forge.ink2) = TextStyle(
-        color = color, fontSize = size.sp, fontFamily = InstrumentMono,
-        letterSpacing = (size * 0.10f).sp
-    )
-}
-
 // ── Modifiers & drawing helpers ────────────────────────────────────────────────
-
-/** Corner ticks — instrument-bezel L marks instead of a full border. */
-fun Modifier.cornerTicks(
-    color: Color = Forge.ink2.copy(alpha = 0.6f),
-    tickLen: Dp = 10.dp,
-    stroke: Dp = 1.dp,
-    inset: Dp = 0.dp
-): Modifier = drawBehind {
-    val l = tickLen.toPx()
-    val s = stroke.toPx()
-    val i = inset.toPx()
-    val w = size.width - i
-    val h = size.height - i
-    // top-left
-    drawLine(color, Offset(i, i), Offset(i + l, i), s)
-    drawLine(color, Offset(i, i), Offset(i, i + l), s)
-    // top-right
-    drawLine(color, Offset(w, i), Offset(w - l, i), s)
-    drawLine(color, Offset(w, i), Offset(w, i + l), s)
-    // bottom-left
-    drawLine(color, Offset(i, h), Offset(i + l, h), s)
-    drawLine(color, Offset(i, h), Offset(i, h - l), s)
-    // bottom-right
-    drawLine(color, Offset(w, h), Offset(w - l, h), s)
-    drawLine(color, Offset(w, h), Offset(w, h - l), s)
-}
-
-private var grainBitmap: android.graphics.Bitmap? = null
-
-private fun getGrainBitmap(): android.graphics.Bitmap {
-    grainBitmap?.let { return it }
-    val size = 128
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val px = IntArray(size * size)
-    val rnd = Random(42)
-    for (i in px.indices) {
-        val v = rnd.nextInt(0, 256)
-        px[i] = (28 shl 24) or (v shl 16) or (v shl 8) or v // alpha≈11%, monochrome
-    }
-    bmp.setPixels(px, 0, size, 0, 0, size, size)
-    grainBitmap = bmp
-    return bmp
-}
-
-/** Filmic grain — 2–3% monochrome noise; one shader-tiled fill, zero GPU cost. */
-fun Modifier.forgeGrain(): Modifier = this.drawBehind {
-    val paint = android.graphics.Paint().apply {
-        shader = android.graphics.BitmapShader(
-            getGrainBitmap(),
-            android.graphics.Shader.TileMode.REPEAT,
-            android.graphics.Shader.TileMode.REPEAT
-        )
-        alpha = 56 // ~22% of the noise pixels' own ~11% alpha → ~2-3% effective
-    }
-    drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
-}
 
 /** Radial glow sprite — pre-baked gradient, cheap alternative to live blur. */
 fun DrawScope.bloom(center: Offset, radius: Float, color: Color, strength: Float = 0.35f) {
@@ -264,52 +156,6 @@ fun DrawScope.bloom(center: Offset, radius: Float, color: Color, strength: Float
         ),
         radius = radius, center = center
     )
-}
-
-/** A dashed-line stroke preset for "potential" / reference lines. */
-val PotentialStroke = Stroke(
-    width = 2f,
-    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-)
-
-// ── Micro components ───────────────────────────────────────────────────────────
-
-/** Engraved instrument label — uppercase spaced mono. */
-@Composable
-fun Engraved(text: String, color: Color = Forge.ink2, size: Float = 9f) {
-    Text(text, style = ThermoType.label(size, color))
-}
-
-/** Status LED — hollow (pending) → spinning (checking) → solid (result). */
-@Composable
-fun StatusLED(color: Color, active: Boolean = true, size: Dp = 8.dp) {
-    androidx.compose.foundation.Canvas(Modifier.size(size)) {
-        if (active) drawCircle(color) else drawCircle(color.copy(alpha = 0.35f), style = Stroke(1.5f))
-    }
-}
-
-/**
- * Lerped number ticker — value animates to target instead of snapping.
- * Suffix rendered at 70% size per the type spec.
- */
-@Composable
-fun TickerText(
-    value: Float,
-    format: (Float) -> String,
-    color: Color = Forge.ink0,
-    size: Float = 22f,
-    fontFamily: FontFamily = InstrumentMono,
-    weight: FontWeight = FontWeight.Bold,
-    enabled: Boolean = true
-) {
-    val animated by animateFloatAsState(
-        targetValue = if (enabled) value else value,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-        label = "ticker"
-    )
-    Text(format(animated), style = TextStyle(
-        color = color, fontSize = size.sp, fontFamily = fontFamily, fontWeight = weight
-    ))
 }
 
 // ── Haptics ────────────────────────────────────────────────────────────────────

@@ -1,25 +1,18 @@
 package com.example.thermohammer.ui.overlays
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.thermohammer.engine.AiAccel
 import com.example.thermohammer.engine.AiResult
 import com.example.thermohammer.engine.AiTest
@@ -32,235 +25,169 @@ import com.example.thermohammer.engine.UxTest
 import com.example.thermohammer.engine.ValidityFlag
 import com.example.thermohammer.engine.VideoCodec
 import com.example.thermohammer.engine.VideoGrid
-import com.example.thermohammer.ui.theme.*
+import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.KitCard
+import com.example.thermohammer.ui.kit.SectionDot
+import com.example.thermohammer.ui.kit.sectionLabel
+import com.example.thermohammer.ui.kit.testName
+import com.example.thermohammer.ui.theme.Forge
 
 // ── Every test of a finished run — the result screen's "Every test" list ─────
+// Each test is a kit card: the section's dot and plain name, the test's name, its points, then what it measured in
+// plain words (units after the label, never ALL-CAPS jargon).
 
-/** The per-test cards of a finished run, in run order: CPU, MEM, GPU, UX, then AI. */
+/** The per-test cards of a finished run, in run order: Processor, Memory, Graphics, Everyday, then AI. */
 @Composable
 internal fun BenchmarkTestDetails(result: BenchmarkResult) {
-    Column {
-        result.cpu?.let { cpu ->
-            for (t in com.example.thermohammer.engine.cpu.CpuTest.entries) {
-                CpuCard(t, cpu)
-                Spacer(Modifier.height(10.dp))
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        result.cpu?.let { cpu -> for (t in com.example.thermohammer.engine.cpu.CpuTest.entries) CpuCard(t, cpu) }
         result.mem?.let { mem ->
             RamCard(mem)
-            Spacer(Modifier.height(10.dp))
             StorageCard(mem)
-            Spacer(Modifier.height(10.dp))
             DatabaseCard(mem)
-            Spacer(Modifier.height(10.dp))
         }
-        for (t in result.tests) {
-            TestCard(t)
-            Spacer(Modifier.height(10.dp))
-        }
+        for (t in result.tests) TestCard(t)
         result.ux?.let { ux ->
             WebCard(ux)
-            Spacer(Modifier.height(10.dp))
             ScrollCard(ux)
-            Spacer(Modifier.height(10.dp))
             GalleryCard(ux)
-            Spacer(Modifier.height(10.dp))
             PhotoCard(ux)
-            Spacer(Modifier.height(10.dp))
             VideoCard(ux)
-            Spacer(Modifier.height(10.dp))
             ExportCard(ux)
-            Spacer(Modifier.height(10.dp))
             QrCard(ux)
-            Spacer(Modifier.height(10.dp))
             result.ai?.let { ai ->
                 AiSummaryCard(ai)
-                Spacer(Modifier.height(10.dp))
-                for (t in AiTest.entries) {
-                    AiCard(t, ai)
-                    Spacer(Modifier.height(10.dp))
+                for (t in AiTest.entries) AiCard(t, ai)
+            }
+            ux.error?.let { Note(it, Forge.amber) }
+        }
+    }
+}
+
+/** One test: the section ("Processor · test 2"), the test's name, its points, then [content]. */
+@Composable
+private fun DetailCard(section: String, label: String, title: String, points: Int?, sub: String? = null,
+                       content: @Composable ColumnScope.() -> Unit) {
+    KitCard(padding = 16.dp, gap = 10.dp) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionDot(com.example.thermohammer.ui.share.sectionColor(section))
+                    Spacer(Modifier.width(8.dp))
+                    Text(label, style = Kit.mono(11f, Forge.ink2), maxLines = 1)
                 }
+                Text(title, style = Kit.title(16f))
+                sub?.let { Text(it, style = Kit.mono(11f, Forge.ink2)) }
             }
-            ux.error?.let {
-                Text(it, style = ThermoType.annotation(9f, Ramp.at(0.85f)), modifier = Modifier.padding(bottom = 10.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun TestCard(t: BenchmarkTestResult) {
-    val accent = benchmarkColor(t.test)
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("GPU TEST ${t.test.number}", style = ThermoType.label(9f).copy(color = accent))
-                Text(t.test.title, style = ThermoType.data(13f, Forge.ink0, FontWeight.Black))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("%,d".format(t.points), style = ThermoType.data(16f, Forge.ink0, FontWeight.Black))
-                Text("POINTS", style = ThermoType.annotation(7f, Forge.ink2))
+            if (points != null) Row(verticalAlignment = Alignment.Bottom) {
+                Text("%,d".fmt(points), style = Kit.mono(17f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+                Spacer(Modifier.width(4.dp))
+                Text("pts", style = Kit.body(12f, Forge.ink2), modifier = Modifier.padding(bottom = 1.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
-        if (!t.supported) {
-            Text("This phone's GPU has no Vulkan ray tracing — the test can't run and scores 0.",
-                style = ThermoType.annotation(9f, Forge.ink1))
-            return@Column
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Metric("AVG FPS", "%.1f".format(t.avgFps), Forge.ink0)
-            Metric("1% LOW", "%.1f".format(t.lowFps), Forge.ink1)
-            Metric("STABILITY", "%.0f%%".format(t.stabilityPct), Ramp.forCapacity(t.stabilityPct))
-            Metric("TEMP", tempSpan(t.startTempC, t.endTempC), Forge.ink1)
-        }
-    }
-}
-
-@Composable
-private fun UxCard(test: UxTest, points: Int, content: @Composable ColumnScope.() -> Unit) {
-    val accent = uxColor(test)
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("UX TEST ${test.number}", style = ThermoType.label(9f).copy(color = accent))
-                Text(test.title, style = ThermoType.data(13f, Forge.ink0, FontWeight.Black))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("%,d".format(points), style = ThermoType.data(16f, Forge.ink0, FontWeight.Black))
-                Text("POINTS", style = ThermoType.annotation(7f, Forge.ink2))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
         content()
     }
 }
+
+private fun testLabel(section: String, number: Int, extra: String? = null) =
+    listOfNotNull("${sectionLabel(section)} · test $number", extra).joinToString(" · ")
+
+/** A row of numbers that wraps when the phone is narrow. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Metrics(content: @Composable () -> Unit) =
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        content()
+    }
+
+@Composable
+private fun Note(text: String, color: Color = Forge.ink2) = Text(text, style = Kit.body(12f, color))
+
+@Composable
+private fun TestCard(t: BenchmarkTestResult) = DetailCard("GPU", testLabel("GPU", t.test.number), testName(t.test), t.points) {
+    if (!t.supported) {
+        Note("This phone's GPU has no Vulkan ray tracing, so the test can't run and scores 0.", Forge.ink1)
+        return@DetailCard
+    }
+    Metrics {
+        Metric("Average fps", "%.1f".format(t.avgFps))
+        Metric("1% low fps", "%.1f".format(t.lowFps))
+        Metric("Steadiness", "%.0f%%".format(t.stabilityPct))
+        Metric("Temperature", tempSpan(t.startTempC, t.endTempC), Forge.ink1)
+    }
+}
+
+@Composable
+private fun UxCard(test: UxTest, points: Int, content: @Composable ColumnScope.() -> Unit) =
+    DetailCard("UX", testLabel("UX", test.number), testName(test), points, content = content)
+
+/** "MATRIX MULTIPLY" → "Matrix multiply"; FFT, RSA 1024, JSON, XML, AES-256-GCM, SHA-256 stay as they are. */
+private fun kernelName(k: String): String =
+    if (k.length <= 4 || k.any { it.isDigit() }) k else k.lowercase().replaceFirstChar { it.uppercase() }
 
 @Composable
 private fun CpuCard(test: com.example.thermohammer.engine.cpu.CpuTest, cpu: com.example.thermohammer.engine.CpuResult) {
-    val accent = cpuColor()
     val run = cpu.runs.firstOrNull { it.test == test }
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("CPU TEST ${test.number}" + if (test.multiCore) " · ALL CORES" else "",
-                    style = ThermoType.label(9f).copy(color = accent))
-                Text(test.title, style = ThermoType.data(13f, Forge.ink0, FontWeight.Black))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("%,d".format(cpu.points(test)), style = ThermoType.data(16f, Forge.ink0, FontWeight.Black))
-                Text("POINTS", style = ThermoType.annotation(7f, Forge.ink2))
-            }
-        }
-        if (run != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(run.rates.entries.joinToString("  ·  ") { (k, v) -> "$k " + if (v < 100) "%.1f".format(v) else "%,.0f".format(v) } + "  ops/s",
-                style = ThermoType.annotation(8f, Forge.ink1))
+    DetailCard("CPU", testLabel("CPU", test.number, if (test.multiCore) "all cores" else null), testName(test), cpu.points(test)) {
+        if (run != null) Metrics {
+            for ((k, v) in run.rates) Metric("${kernelName(k)} ops/s", if (v < 100) "%.1f".format(v) else "%,.0f".fmt(v))
         }
     }
 }
 
 @Composable
-private fun MemCard(test: MemTest, points: Int, content: @Composable ColumnScope.() -> Unit) {
-    val accent = memColor()
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("MEM TEST ${test.number}", style = ThermoType.label(9f).copy(color = accent))
-                Text(test.title, style = ThermoType.data(13f, Forge.ink0, FontWeight.Black))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("%,d".format(points), style = ThermoType.data(16f, Forge.ink0, FontWeight.Black))
-                Text("POINTS", style = ThermoType.annotation(7f, Forge.ink2))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        content()
-    }
-}
+private fun MemCard(test: MemTest, points: Int, content: @Composable ColumnScope.() -> Unit) =
+    DetailCard("MEM", testLabel("MEM", test.number), testName(test), points, content = content)
 
 @Composable
 private fun RamCard(mem: MemResult) = MemCard(MemTest.RAM, mem.ramPoints) {
     val r = mem.ram
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("READ GB/S", "%.1f".format(r.read), Forge.ink0)
-        Metric("WRITE GB/S", "%.1f".format(r.write), Forge.ink0)
-        Metric("COPY GB/S", "%.1f".format(r.copy), Forge.ink0)
-        Metric("LATENCY NS", "%.0f".format(r.latencyNs), Forge.ink0)
+    Metrics {
+        Metric("Read GB/s", "%.1f".format(r.read))
+        Metric("Write GB/s", "%.1f".format(r.write))
+        Metric("Copy GB/s", "%.1f".format(r.copy))
+        Metric("Latency ns", "%.0f".format(r.latencyNs))
     }
-    Spacer(Modifier.height(4.dp))
-    Text("Every core streaming a buffer far bigger than the caches; latency is one random access.",
-        style = ThermoType.annotation(8f, Forge.ink2))
+    Note("Every core streaming a buffer far bigger than the caches; latency is one random access.")
 }
 
 @Composable
 private fun StorageCard(mem: MemResult) = MemCard(MemTest.STORAGE, mem.storagePoints) {
     val r = mem.storage
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("SEQ READ MB/S", "%,.0f".format(r.seqRead), Forge.ink0)
-        Metric("SEQ WRITE MB/S", "%,.0f".format(r.seqWrite), Forge.ink0)
+    Metrics {
+        Metric("Read MB/s", "%,.0f".fmt(r.seqRead))
+        Metric("Write MB/s", "%,.0f".fmt(r.seqWrite))
+        Metric("Random reads a second", "%,.0f".fmt(r.randomRead))
+        Metric("Random writes a second", "%,.0f".fmt(r.randomWrite))
     }
-    Spacer(Modifier.height(6.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("RANDOM READ IOPS", "%,.0f".format(r.randomRead), Forge.ink0)
-        Metric("RANDOM WRITE IOPS", "%,.0f".format(r.randomWrite), Forge.ink0)
-    }
-    Spacer(Modifier.height(4.dp))
-    Text("%d MB test file, deleted afterwards. 4 MB sequential blocks; random 4 KB blocks from 4 threads. %s".format(
-        r.fileMb, if (r.direct) "Direct I/O." else "This phone's file system caches even direct I/O, so each block was dropped from RAM after use."),
-        style = ThermoType.annotation(8f, Forge.ink2))
+    Note("%d MB test file, deleted afterwards. 4 MB blocks in a row; random 4 KB blocks from 4 threads. %s".format(
+        r.fileMb, if (r.direct) "Direct I/O." else "This phone's file system caches even direct I/O, so each block was dropped from RAM after use."))
 }
 
 @Composable
 private fun DatabaseCard(mem: MemResult) = MemCard(MemTest.DATABASE, mem.dbPoints) {
     val r = mem.db
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("MESSAGES SAVED/S", "%,.0f".format(r.insert), Forge.ink0)
-        Metric("MARKED READ/S", "%,.0f".format(r.update), Forge.ink0)
-        Metric("CHATS OPENED/S", "%,.0f".format(r.query), Forge.ink0)
+    Metrics {
+        Metric("Messages saved a second", "%,.0f".fmt(r.insert))
+        Metric("Marked read a second", "%,.0f".fmt(r.update))
+        Metric("Chats opened a second", "%,.0f".fmt(r.query))
     }
-    Spacer(Modifier.height(4.dp))
-    Text("SQLite like a messaging app, with Android's own settings: 20,000 messages, each save its own transaction, each chat its latest 30 messages.",
-        style = ThermoType.annotation(8f, Forge.ink2))
+    Note("SQLite like a messaging app, with Android's own settings: ${"%,d".fmt(20000)} messages, each save its own transaction, each chat its latest 30 messages.")
 }
 
 @Composable
 private fun WebCard(ux: UxResult) = UxCard(UxTest.WEB, ux.webPoints) {
     val w = ux.web
     if (w == null) {
-        Text("The WebView test didn't finish on this phone.", style = ThermoType.annotation(9f, Forge.ink1))
+        Note("The web test didn't finish on this phone.", Forge.ink1)
         return@UxCard
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("LAYOUT", "%.0f".format(w.layout), Forge.ink0)
-        Metric("CANVAS", "%.0f".format(w.canvas), Forge.ink0)
-        Metric("CSS", "%.0f".format(w.css), Forge.ink0)
-        Metric("SVG", "%.0f".format(w.svg), Forge.ink0)
-        Metric("JS OPS/S", "%.0f".format(w.js), Forge.ink1)
+    Metrics {
+        Metric("Layout", "%.0f".format(w.layout))
+        Metric("Canvas", "%.0f".format(w.canvas))
+        Metric("CSS", "%.0f".format(w.css))
+        Metric("SVG", "%.0f".format(w.svg))
+        Metric("JavaScript ops/s", "%.0f".format(w.js), Forge.ink1)
     }
 }
 
@@ -268,12 +195,12 @@ private fun WebCard(ux: UxResult) = UxCard(UxTest.WEB, ux.webPoints) {
 private fun ScrollCard(ux: UxResult) = UxCard(UxTest.SCROLL, ux.scrollPoints) {
     val r = ux.scroll
     if (r == null) {
-        Text("The scrolling test didn't finish on this phone.", style = ThermoType.annotation(9f, Forge.ink1))
+        Note("The scrolling test didn't finish on this phone.", Forge.ink1)
         return@UxCard
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("SPEED HELD PX/S", "%,.0f".format(r.speed), Forge.ink0)
-        Metric("DROPPED FRAMES", "%.1f%%".format(r.droppedPct), Forge.ink1)
+    Metrics {
+        Metric("Speed held, px/s", "%,.0f".fmt(r.speed))
+        Metric("Dropped frames", "%.1f%%".format(r.droppedPct), Forge.ink1)
     }
 }
 
@@ -281,22 +208,20 @@ private fun ScrollCard(ux: UxResult) = UxCard(UxTest.SCROLL, ux.scrollPoints) {
 private fun GalleryCard(ux: UxResult) = UxCard(UxTest.GALLERY, ux.galleryPoints) {
     val r = ux.gallery
     if (r == null) {
-        Text("The gallery test didn't finish on this phone.", style = ThermoType.annotation(9f, Forge.ink1))
+        Note("The gallery test didn't finish on this phone.", Forge.ink1)
         return@UxCard
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("JPEG MP/S", "%.1f".format(r.jpeg), Forge.ink0)
-        Metric("WEBP MP/S", "%.1f".format(r.webp), Forge.ink0)
-        Metric("AVIF MP/S", if (r.avif > 0) "%.1f".format(r.avif) else "—", if (r.avif > 0) Forge.ink0 else Ramp.at(0.85f))
+    Metrics {
+        Metric("JPEG MP/s", "%.1f".format(r.jpeg))
+        Metric("WebP MP/s", "%.1f".format(r.webp))
+        Metric("AVIF MP/s", if (r.avif > 0) "%.1f".format(r.avif) else "—", if (r.avif > 0) Forge.ink0 else Forge.amber)
     }
 }
 
 @Composable
 private fun PhotoCard(ux: UxResult) = UxCard(UxTest.PHOTO, ux.photoPoints) {
-    Metric("MEGAPIXELS EDITED PER SECOND", "%.1f".format(ux.photoMps), Forge.ink0)
-    Spacer(Modifier.height(4.dp))
-    Text("Fisheye lens, blur, portrait bokeh, sharpening and a colour grade on a 12 MP photo, on the GPU.",
-        style = ThermoType.annotation(8f, Forge.ink2))
+    Metrics { Metric("Megapixels edited a second", "%.1f".format(ux.photoMps)) }
+    Note("Fisheye lens, blur, portrait bokeh, sharpening and a colour grade on a 12 MP photo, on the GPU.")
 }
 
 @Composable
@@ -306,16 +231,14 @@ private fun VideoCard(ux: UxResult) = UxCard(UxTest.VIDEO, ux.videoPoints) {
         Row(Modifier.fillMaxWidth()) {
             for (c in v.codecs.filter { it.clip.k8 == k8 }) {
                 CodecMetric(if (c.fps > 0) "%.0f".format(c.fps) else "—", "${c.clip.res} ${c.codec.short}",
-                    if (c.fps > 0) (if (c.hardware) "HW" else "SW") else "N/A", c.fps > 0, Modifier.weight(1f))
+                    if (c.fps > 0) (if (c.hardware) "hardware" else "software") else "can't", c.fps > 0, Modifier.weight(1f))
             }
             if (k8) Spacer(Modifier.weight(2f))                  // 8K: two clips under the four 4K ones
         }
-        Spacer(Modifier.height(6.dp))
     }
-    VideoGridTable(VideoCodec.entries.map { it.short to VideoGrid.playback(v, it) }, uxColor(UxTest.VIDEO))
-    Spacer(Modifier.height(6.dp))
-    Text("Frames per second decoding each clip flat out (an unsupported one 0); 4K counts three quarters, 8K one. " +
-        "The grid: what plays in real time with 10 % to spare.", style = ThermoType.annotation(8f, Forge.ink2))
+    VideoGridTable(VideoCodec.entries.map { it.short to VideoGrid.playback(v, it) }, com.example.thermohammer.ui.share.sectionColor("UX"))
+    Note("Frames a second decoding each clip flat out (one it can't play counts 0); 4K counts three quarters, 8K one. " +
+        "The grid: what plays in real time with 10% to spare.")
 }
 
 @Composable
@@ -325,46 +248,44 @@ private fun ExportCard(ux: UxResult) = UxCard(UxTest.EXPORT, ux.exportPoints) {
         for (r in e.jobs) {
             val ok = r.fps > 0 && r.psnr >= VideoGrid.MIN_PSNR
             CodecMetric(if (r.fps > 0) "%.0f".format(r.fps) else "—", "${r.job.res} ${r.job.label}",
-                if (r.fps <= 0) "N/A" else (if (r.hardware) "HW · " else "SW · ") + (if (ok) "%.1f dB".format(r.psnr) else "LOW %.1f dB".format(r.psnr)),
+                if (r.fps <= 0) "can't" else (if (r.hardware) "hw · " else "sw · ") + (if (ok) "%.1f dB".format(r.psnr) else "low %.1f dB".format(r.psnr)),
                 ok, Modifier.weight(1f))
         }
     }
-    Spacer(Modifier.height(6.dp))
     VideoGridTable(listOf(VideoCodec.AVC, VideoCodec.HEVC, VideoCodec.AV1).map { it.short to VideoGrid.export(e, it) },
-        uxColor(UxTest.EXPORT))
-    Spacer(Modifier.height(6.dp))
-    Text("Frames per second exporting a graded edit; each export is decoded again and compared with what went in — " +
-        "below %.0f dB it doesn't count.".format(VideoGrid.MIN_PSNR), style = ThermoType.annotation(8f, Forge.ink2))
+        com.example.thermohammer.ui.share.sectionColor("UX"))
+    Note("Frames a second exporting a graded edit; each export is decoded again and compared with what went in. " +
+        "Below %.0f dB it doesn't count.".format(VideoGrid.MIN_PSNR))
 }
 
-/** One clip or export: its rate, what it is, and how it ran (HW / SW, quality) — a column of a fixed width. */
+/** One clip or export: its rate, what it is, and how it ran (hardware / software, quality), a column of a fixed width. */
 @Composable
 private fun CodecMetric(value: String, name: String, how: String, ok: Boolean, modifier: Modifier) {
     Column(modifier) {
-        Text(value, style = ThermoType.data(12f, if (ok) Forge.ink0 else Ramp.at(0.85f), FontWeight.Bold), maxLines = 1)
-        Text(name, style = ThermoType.annotation(7f, Forge.ink2), maxLines = 1)
-        Text(how, style = ThermoType.annotation(7f, if (ok) Forge.ink1 else Ramp.at(0.85f)), maxLines = 1)
+        Text(value, style = Kit.mono(14f, if (ok) Forge.ink0 else Forge.amber, FontWeight.Bold), maxLines = 1)
+        Text(name, style = Kit.mono(10f, Forge.ink2), maxLines = 1)
+        Text(how, style = Kit.mono(10f, if (ok) Forge.ink1 else Forge.amber), maxLines = 1)
     }
 }
 
-/** Codec rows × 4K30 … 8K240: ✓ real time with 10 % to spare, – too slow, ✗ can't, · not tested. */
+/** Codec rows × 4K30 … 8K240: ✓ real time with 10% to spare, – too slow, ✗ can't, · not tested. */
 @Composable
 private fun VideoGridTable(rows: List<Pair<String, List<VideoGrid.Cell>>>, accent: Color) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.bg).padding(horizontal = 10.dp, vertical = 8.dp)) {
         Row {
             Spacer(Modifier.width(40.dp))
-            for (t in VideoGrid.TIERS) Text(t.label, style = ThermoType.annotation(7f, Forge.ink2), textAlign = TextAlign.Center,
+            for (t in VideoGrid.TIERS) Text(t.label, style = Kit.mono(9f, Forge.ink2), textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
         }
-        for ((name, cells) in rows) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = ThermoType.data(9f, Forge.ink1, FontWeight.Bold), modifier = Modifier.width(40.dp), maxLines = 1)
+        for ((name, cells) in rows) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = Kit.mono(10f, Forge.ink1, FontWeight.Bold), modifier = Modifier.width(40.dp), maxLines = 1)
             for (c in cells) Text(c.symbol, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
-                style = ThermoType.data(11f, when (c) {
+                style = Kit.mono(12f, when (c) {
                     VideoGrid.Cell.YES -> accent
                     VideoGrid.Cell.NO -> Forge.ink2
-                    VideoGrid.Cell.UNSUPPORTED -> Ramp.at(0.85f)
+                    VideoGrid.Cell.UNSUPPORTED -> Forge.amber
                     VideoGrid.Cell.NOT_TESTED -> Forge.ink2.copy(alpha = 0.4f)
-                }, FontWeight.Black))
+                }, FontWeight.Bold))
         }
     }
 }
@@ -372,83 +293,52 @@ private fun VideoGridTable(rows: List<Pair<String, List<VideoGrid.Cell>>>, accen
 @Composable
 private fun QrCard(ux: UxResult) = UxCard(UxTest.QR, ux.qrPoints) {
     val q = ux.qr ?: return@UxCard
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Metric("ZXING SCANS/S", "%.1f".format(q.zxingRate), Forge.ink0)
-        Metric("MISSED", "${q.zxingMissed}", if (q.zxingMissed > 0) Ramp.at(0.85f) else Forge.ink1)
-        Metric("ML KIT SCANS/S", q.mlkitRate?.let { "%.1f".format(it) } ?: "—", Forge.ink1)
+    Metrics {
+        Metric("ZXing scans a second", "%.1f".format(q.zxingRate))
+        Metric("Missed", "${q.zxingMissed}", if (q.zxingMissed > 0) Forge.amber else Forge.ink1)
+        Metric("ML Kit scans a second", q.mlkitRate?.let { "%.1f".format(it) } ?: "—", Forge.ink1)
     }
-    Spacer(Modifier.height(4.dp))
-    Text("ML Kit (Google's scanner) is shown for reference and not scored.", style = ThermoType.annotation(8f, Forge.ink2))
+    Note("ML Kit (Google's scanner) is shown for reference and not scored.")
 }
 
 @Composable
-private fun AiSummaryCard(ai: AiResult) {
-    val accent = aiColor()
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("AI · 6 MODELS · INT8", style = ThermoType.label(9f).copy(color = accent))
-                Text(ai.shown.joinToString(" · ") { it.label }, style = ThermoType.data(13f, Forge.ink0, FontWeight.Black))
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("%,d".format(ai.score), style = ThermoType.data(16f, Forge.ink0, FontWeight.Black))
-                Text("POINTS", style = ThermoType.annotation(7f, Forge.ink2))
-            }
+private fun AiSummaryCard(ai: AiResult) = DetailCard("AI", "AI · 6 models · 8-bit", ai.shown.joinToString(" · ") { it.label }, ai.score) {
+    Metrics {
+        for (a in ai.shown) {
+            val pts = ai.accelScore(a)
+            Metric("${a.label} points", if (pts > 0) "%,d".fmt(pts) else "—", if (pts > 0) Forge.ink0 else Forge.amber)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (a in ai.shown) {
-                val pts = ai.accelScore(a)
-                Metric("${a.label} POINTS", if (pts > 0) "%,d".format(pts) else "—", if (pts > 0) Forge.ink0 else Ramp.at(0.85f))
-            }
+    }
+    Note("The CPU and the GPU count half each." + if (AiAccel.NPU in ai.shown)
+        " NPU: ${ai.npuRuntime ?: ai.npuProblem ?: "not available"}; shown for reference, not scored." else "")
+}
+
+@Composable
+private fun AiCard(test: AiTest, ai: AiResult) = DetailCard("AI", testLabel("AI", test.number), testName(test), null, sub = test.model) {
+    Metrics {
+        for (a in ai.shown) {
+            val ips = ai.ips(test, a)
+            Metric("${a.label} answers a second", if (ips > 0) (if (ips < 100) "%.1f" else "%,.0f").fmt(ips) else "—",
+                if (ips > 0) Forge.ink0 else Forge.amber)
         }
-        Spacer(Modifier.height(4.dp))
-        Text("The CPU and the GPU count half each." + if (AiAccel.NPU in ai.shown)
-            " NPU: ${ai.npuRuntime ?: ai.npuProblem ?: "not available"} — report only, not scored." else "",
-            style = ThermoType.annotation(8f, Forge.ink2))
+    }
+    // why an accelerator has no number here. A phone without an NPU says so once, on the summary card above, and
+    // not on every model; any other reason (a wrong answer, a failure, a crash last time) belongs to its model
+    ai.runs.filter { it.test == test && it.error != null && !(it.accel == AiAccel.NPU && it.error == ai.npuProblem) }.forEach {
+        Note("${it.accel.label}: ${it.error}", Forge.amber)
     }
 }
 
 @Composable
-private fun AiCard(test: AiTest, ai: AiResult) {
-    val accent = aiColor()
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.surface)
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Text("AI TEST ${test.number}", style = ThermoType.label(9f).copy(color = accent))
-        Text(test.title, style = ThermoType.data(13f, Forge.ink0, FontWeight.Black))
-        Text(test.model, style = ThermoType.annotation(8f, Forge.ink2))
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (a in ai.shown) {
-                val ips = ai.ips(test, a)
-                Metric("${a.label} INF/S", if (ips > 0) (if (ips < 100) "%.1f" else "%,.0f").format(ips) else "—",
-                    if (ips > 0) Forge.ink0 else Ramp.at(0.85f))
-            }
-        }
-        // why an accelerator has no number here. A phone without an NPU says so once, on the summary card above, and
-        // not on every model; any other reason — a wrong answer, a failure, a crash last time — belongs to its model
-        ai.runs.filter { it.test == test && it.error != null && !(it.accel == AiAccel.NPU && it.error == ai.npuProblem) }.forEach {
-            Text("${it.accel.label}: ${it.error}", style = ThermoType.annotation(8f, Ramp.at(0.85f)))
-        }
-    }
-}
-
-
-@Composable
-private fun Metric(label: String, value: String, color: Color) {
+private fun Metric(label: String, value: String, color: Color = Forge.ink0) {
     Column {
-        Text(value, style = ThermoType.data(12f, color, FontWeight.Bold))
-        Text(label, style = ThermoType.annotation(7f, Forge.ink2))
+        Text(value, style = Kit.mono(14f, color, FontWeight.Bold), maxLines = 1)
+        Text(label, style = Kit.body(11f, Forge.ink2), maxLines = 1)
     }
 }
 
 private fun tempSpan(a: Float?, b: Float?): String =
-    if (a == null || b == null) "--" else "%.0f→%.0f°".format(a, b)
+    if (a == null || b == null) "—" else "%.0f→%.0f °C".format(a, b)
 
 internal fun validityNote(flags: Int): String {
     val notes = buildList {

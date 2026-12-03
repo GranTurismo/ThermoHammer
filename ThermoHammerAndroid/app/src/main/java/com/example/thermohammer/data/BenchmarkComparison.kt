@@ -46,22 +46,16 @@ data class Duel(val winner: Lead, val advantage: Double? = null) {
 
 data class ComparedRow(val label: String, val a: String?, val b: String?, val duel: Duel)
 
-data class ComparedGroup(val title: String, val pointsA: Int?, val pointsB: Int?, val duel: Duel, val rows: List<ComparedRow>) {
-    val shareA: Float get() = share(pointsA, pointsB)
-    val shareB: Float get() = share(pointsB, pointsA)
-}
+data class ComparedGroup(val title: String, val pointsA: Int?, val pointsB: Int?, val duel: Duel, val rows: List<ComparedRow>)
 
 data class ComparedSection(
     val key: String, val title: String, val scoreA: Int?, val scoreB: Int?, val duel: Duel, val groups: List<ComparedGroup>
 ) {
-    /** Each side's score as a share of the larger one: what the bars and the radar draw. */
-    val shareA: Float get() = share(scoreA, scoreB)
-    val shareB: Float get() = share(scoreB, scoreA)
-}
+    /** The section's code for names and colours: CPU, MEM, GPU, UX, AI (others as the server's key, upper case). */
+    val code: String get() = key.uppercase(Locale.ROOT)
 
-private fun share(x: Int?, y: Int?): Float {
-    val top = maxOf(x ?: 0, y ?: 0)
-    return if (top <= 0) 0f else (x ?: 0).coerceAtLeast(0).toFloat() / top
+    /** Who leads this section and by how many whole percent: the bar on the compare screen. */
+    val lead: CompareWords.SectionLead get() = CompareWords.sectionLead(scoreA, scoreB)
 }
 
 /**
@@ -74,31 +68,11 @@ class BenchmarkComparison private constructor(
     val total: Duel,
     val sections: List<ComparedSection>
 ) {
-    val winsA: Int get() = sections.count { it.duel.winner == Lead.A }
-    val winsB: Int get() = sections.count { it.duel.winner == Lead.B }
-    val even: Int get() = sections.count { it.duel.winner == Lead.EVEN }
-
-    /** Each run's total as a share of both together: the split bar. */
-    val totalShareA: Float get() = (a.totalScore.coerceAtLeast(0) + b.totalScore.coerceAtLeast(0)).let { if (it == 0) 0.5f else a.totalScore.coerceAtLeast(0).toFloat() / it }
-
     /** The same two runs the other way round. */
     fun swapped(): BenchmarkComparison = of(b, a)
 
-    /** One line on the overall result, e.g. "HONOR 600 Pro scores 23% higher overall". */
-    fun headline(nameA: String, nameB: String): String = when (total.winner) {
-        Lead.EVEN -> "Dead heat: within 1% of each other overall"
-        Lead.A -> total.advantage?.let { "$nameA scores ${percentText(it)} higher overall" } ?: "$nameA wins: the other has no total"
-        Lead.B -> total.advantage?.let { "$nameB scores ${percentText(it)} higher overall" } ?: "$nameB wins: the other has no total"
-        Lead.NONE -> "Neither run has a total score"
-    }
-
-    /** How the sections went, from the side of whoever leads, e.g. "Ahead in 4 of 6 sections · 1 even". */
-    fun sectionsLine(): String {
-        val lead = maxOf(winsA, winsB)
-        val counted = sections.count { it.duel.winner != Lead.NONE }
-        val base = if (winsA == winsB) "Sections split $winsA–$winsB" else "Ahead in $lead of $counted sections"
-        return if (even > 0) "$base · $even even" else base
-    }
+    /** The verdict line (polish B1): "{A} is 12% faster overall", or "About the same overall" within 3 %. */
+    fun overall(nameA: String, nameB: String): String = CompareWords.overall(a.totalScore, b.totalScore, nameA, nameB)
 
     companion object {
         fun of(a: BenchmarkDetailDto, b: BenchmarkDetailDto): BenchmarkComparison {
@@ -112,8 +86,12 @@ class BenchmarkComparison private constructor(
                 val s = (sa ?: sb)!!
                 ComparedSection(s.key, s.title, sa?.score, sb?.score, Duel.scores(sa?.score, sb?.score), groups)
             }
-            return BenchmarkComparison(a, b, Duel.scores(a.totalScore, b.totalScore), sections)
+            val ordered = sections.sortedBy { s -> ORDER.indexOf(s.key.lowercase(Locale.ROOT)).let { if (it < 0) ORDER.size else it } }
+            return BenchmarkComparison(a, b, Duel.scores(a.totalScore, b.totalScore), ordered)
         }
+
+        /** Processor, Memory, Graphics, Everyday, AI: the order every screen lists the sections in. */
+        private val ORDER = listOf("cpu", "mem", "gpu", "ux", "ai")
 
         /** Both lists matched by [key]: A's order first, then whatever only B has. */
         private fun <T, K> union(a: List<T>, b: List<T>, key: (T) -> K): List<Pair<T?, T?>> {
@@ -127,8 +105,59 @@ class BenchmarkComparison private constructor(
     }
 }
 
-/** "23%" or "4.2%": one decimal while it's small. */
-fun percentText(pct: Double): String = if (pct >= 9.95) "%.0f%%".format(Locale.US, pct) else "%.1f%%".format(Locale.US, pct)
+/**
+ * The words of both compare screens (polish B1 and B2), the same on iOS and Windows. Pure: no Android.
+ */
+object CompareWords {
+    /** Totals closer than this many whole percent read "About the same overall". */
+    const val SAME_WITHIN = 3
 
-/** "+23%": the badge next to the better result. */
-fun advantageText(pct: Double): String = "+" + percentText(pct)
+    /** How many whole percent the higher of two positive numbers beats the lower: round((hi ÷ lo − 1) × 100). */
+    fun leadPct(a: Double, b: Double): Int? {
+        if (a.isNaN() || b.isNaN() || a <= 0 || b <= 0) return null
+        return Math.round((maxOf(a, b) / minOf(a, b) - 1) * 100).toInt()
+    }
+
+    /** The two runs' names: "This run" and "That run" when both are the same model, else the model names. */
+    fun sides(nameA: String, nameB: String): Pair<String, String> =
+        if (sameModel(nameA, nameB)) "This run" to "That run" else nameA.trim() to nameB.trim()
+
+    fun sameModel(nameA: String, nameB: String): Boolean = nameA.trim().equals(nameB.trim(), ignoreCase = true)
+
+    /** "{A model} is 12% faster overall" from the faster side; within [SAME_WITHIN] % "About the same overall". */
+    fun overall(totalA: Int, totalB: Int, nameA: String, nameB: String): String {
+        val (sa, sb) = sides(nameA, nameB)
+        if (totalA <= 0 && totalB <= 0) return "Neither run has a total score"
+        if (totalB <= 0) return "Only $sa has a total score"
+        if (totalA <= 0) return "Only $sb has a total score"
+        val n = leadPct(totalA.toDouble(), totalB.toDouble()) ?: 0
+        if (n <= SAME_WITHIN) return "About the same overall"
+        return "${if (totalA > totalB) sa else sb} is $n% faster overall"
+    }
+
+    /**
+     * One section's bar: [side] A or B leads by [pct] whole percent; EVEN when it rounds to 0; NONE when a side has no
+     * score (shown "—", no bar) or nothing to divide by.
+     */
+    data class SectionLead(val side: Lead, val pct: Int? = null) {
+        /** "+12%" next to the leader's bar; null without one. */
+        val text: String? get() = if ((side == Lead.A || side == Lead.B) && pct != null) "+$pct%" else null
+    }
+
+    fun sectionLead(a: Int?, b: Int?): SectionLead {
+        if (a == null || b == null || a <= 0 || b <= 0) return SectionLead(Lead.NONE)
+        val n = leadPct(a.toDouble(), b.toDouble()) ?: return SectionLead(Lead.NONE)
+        if (n == 0) return SectionLead(Lead.EVEN, 0)
+        return SectionLead(if (a > b) Lead.A else Lead.B, n)
+    }
+
+    /** A row's lead ([Duel.advantage], %) as "+12%"; "+<1%" never shows: below 1 % a duel is even. */
+    fun advantage(pct: Double?): String? = pct?.let { "+${Math.round(it).coerceAtLeast(1)}%" }
+
+    /** The stress compare's headline (polish B2): "{A} keeps 91% of its speed, {B} keeps 78%". */
+    fun keeps(nameA: String, stabilityA: Float, nameB: String, stabilityB: Float): String {
+        val same = sameModel(nameA, nameB)
+        val (sa, sb) = sides(nameA, nameB)
+        return "$sa keeps ${Math.round(stabilityA)}% of its speed, ${if (same) "that run" else sb} keeps ${Math.round(stabilityB)}%"
+    }
+}

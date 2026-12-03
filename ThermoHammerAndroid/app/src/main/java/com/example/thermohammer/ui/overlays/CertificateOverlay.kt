@@ -5,10 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,15 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.thermohammer.data.ShareLinks
 import com.example.thermohammer.engine.ux.QrModules
 import com.example.thermohammer.engine.ux.QrNative
 import com.example.thermohammer.ui.theme.*
@@ -72,7 +63,7 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
     val qr = remember(text) { runCatching { QrNative.qr(text) }.getOrNull() }
     if (qr == null) {
         Box(modifier.clip(RoundedCornerShape(8.dp)).background(Forge.surface), contentAlignment = Alignment.Center) {
-            Text("QR code unavailable", style = ThermoType.annotation(9f, Ramp.at(0.85f)))
+            Text("QR code unavailable", style = com.example.thermohammer.ui.kit.Kit.body(12f, Forge.amber))
         }
         return
     }

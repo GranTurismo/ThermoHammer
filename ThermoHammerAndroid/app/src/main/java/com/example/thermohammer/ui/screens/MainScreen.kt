@@ -223,6 +223,8 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
         statsAsked = true
     }
     val deviceName = remember(modelStats) { MyDeviceName.get(context) }
+    // Home's title: never a raw code before the server has named the phone (the maker, and the code in the line under it)
+    val homeTitle = remember(modelStats) { MyDeviceName.shown(context) }
 
     fun submitBenchmark(record: BenchmarkRecord) {
         benchSubmitting = true; benchSubmitErr = null; benchSubmittingId = record.id; benchErrId = record.id
@@ -259,17 +261,24 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
             result, engine.getDeviceModel(), "${engine.getAndroidVersion()} (${engine.getOsBuild()})",
             engine.getSocModel().ifBlank { "?" }, appBuildLabel(context),
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(at)))
+    /** The verdict pill for the image and Present, as the result screen words it; none without the model's stats. */
+    fun pillFor(total: Int, onBoard: Boolean): com.example.thermohammer.data.Verdict.Answer? = modelStats?.let {
+        com.example.thermohammer.data.Verdict.of(total, it.deviceModel.ifBlank { deviceName },
+            com.example.thermohammer.data.Verdict.Stats(it.runs, it.total?.median, it.total?.p25, it.total?.p75, it.total?.best), onBoard)
+    }
     fun benchCard(result: com.example.thermohammer.engine.BenchmarkResult): RunCard.Benchmark {
         val rec = benchRecordOnScreen()
         val outcome = benchOutcome?.takeIf { it.recordId == rec?.id }
+        val v = pillFor(result.total, rec?.serverId != null && result.isVerified)
         return RunCard.ownBenchmark(result, MyDeviceName.get(context), engine.getAndroidVersion(),
             engine.getSocModel().ifBlank { null }, rec?.timestamp ?: System.currentTimeMillis(), rec?.serverId,
-            rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText)
+            rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText, pill = v?.pill, pillTone = v?.tone)
     }
     fun recordCard(rec: BenchmarkRecord): RunCard.Benchmark {
         val outcome = benchOutcome?.takeIf { it.recordId == rec.id }
+        val v = pillFor(rec.score, rec.serverId != null && rec.validityFlags == 0)
         return RunCard.ownRecord(rec, MyDeviceName.get(context), engine.getAndroidVersion(), engine.getSocModel().ifBlank { null },
-            rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText)
+            rank = outcome?.rank, highlight = outcome?.highlights?.firstOrNull()?.inlineText, pill = v?.pill, pillTone = v?.tone)
     }
     fun stressCard(): RunCard.Stress? {
         val card = state.scorecard ?: return null
@@ -614,8 +623,8 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 else -> {
                     val latest = myHistory.latest
                     HomeScreen(
-                        deviceName = deviceName,
-                        deviceLine = remember { deviceLine(context, engine) },
+                        deviceName = homeTitle.title,
+                        deviceLine = remember(homeTitle) { deviceLine(context, engine, homeTitle.code) },
                         lastCheck = {
                             if (latest != null) LastCheckCard(latest, modelStats, modelStats?.deviceModel?.ifBlank { null } ?: deviceName,
                                 benchOutcome?.takeIf { it.recordId == latest.id }?.highlights?.firstOrNull()?.text,
@@ -1055,14 +1064,17 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     }
 }
 
-/** "Snapdragon 8 Elite · Android 16 · 12 GB": the chip, the OS and the RAM it was sold with (rounded up from what Android reports). */
-private fun deviceLine(context: Context, engine: StressEngine): String {
+/**
+ * "Snapdragon 8 Elite · Android 16 · 12 GB": the chip, the OS and the RAM it was sold with (rounded up from what Android
+ * reports). While the title is only the maker, the phone's [code] leads instead: "2107113SG · Android 14 · 8 GB".
+ */
+private fun deviceLine(context: Context, engine: StressEngine, code: String? = null): String {
     val ram = runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         ceil(info.totalMem / 1073741824.0).toInt().takeIf { it > 0 }
     }.getOrNull()
-    return listOfNotNull(engine.getSocModel().ifBlank { null }, "Android ${engine.getAndroidVersion()}", ram?.let { "$it GB" })
+    return listOfNotNull(code ?: engine.getSocModel().ifBlank { null }, "Android ${engine.getAndroidVersion()}", ram?.let { "$it GB" })
         .joinToString(" · ")
 }
 

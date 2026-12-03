@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.overlays
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -90,9 +91,9 @@ fun PhoneCheckScreen(
                         }, style = Kit.title(17f))
                     Text(when (state) {
                             Verdict.State.NONE -> if (isNetworkConnected) "Couldn't reach our server to compare" else "Connect to compare with other units"
-                            Verdict.State.FIRST -> if (serverId != null) "The first $model on the board" else "No other $model on the board yet"
+                            Verdict.State.FIRST -> if (serverId != null) "First of its model on the board" else "No others of this model yet"
                             else -> if (others == 1) "Compared with 1 verified run of this model"
-                                else "Compared with %,d verified runs of this model".format(others)
+                                else "Compared with %,d verified runs of this model".fmt(others)
                         }, style = Kit.body(13f))
                 }
             }
@@ -100,20 +101,20 @@ fun PhoneCheckScreen(
 
         // what the run measured
         KitCard(padding = 16.dp, gap = 10.dp) {
-            CheckLine("Total score", "%,d points".format(total), null)
+            CheckLine("Total score", "%,d points".fmt(total), null)
             facts?.sections?.let { list ->
                 val medians = stats?.sections.orEmpty()
                 val compare = state != Verdict.State.FIRST && state != Verdict.State.NONE && medians.isNotEmpty()
                 for ((name, score) in list) {
                     val diff = if (compare) Verdict.sectionDiff(score, medians[name.lowercase()]) else null
                     RowDivider()
-                    CheckLine(name, "%,d".format(score), diff?.let { "${Verdict.diffText(it)} vs typical" }, sectionColor(name),
+                    CheckLine(name, "%,d".fmt(score), diff?.let { "${Verdict.diffText(it)} vs typical" }, sectionColor(name),
                         warn = diff != null && diff < -10)
                 }
             }
             if (facts?.storageReadMbs != null && facts.storageReadMbs > 0) {
                 RowDivider()
-                CheckLine("Storage", "read %,.0f MB/s · write %,.0f MB/s".format(facts.storageReadMbs, facts.storageWriteMbs ?: 0.0), "measured")
+                CheckLine("Storage", "read %,.0f MB/s · write %,.0f MB/s".fmt(facts.storageReadMbs, facts.storageWriteMbs ?: 0.0), "measured")
             }
             facts?.sustained?.let { (kept, minutes) ->
                 RowDivider()

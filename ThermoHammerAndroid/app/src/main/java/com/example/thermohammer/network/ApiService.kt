@@ -341,7 +341,7 @@ data class BenchmarkDetailDto(
     @SerializedName("answers") val answers: List<ChallengeAnswerDto>? = null   // who took this run's own challenge
 ) {
     /** What the app shows: every section but an LLM one (version 5 has no LLM test; a server may still send one). */
-    val shownSections: List<DetailSectionDto> get() = sections.filter { it.key != "llm" }
+    val shownSections: List<DetailSectionDto> get() = (sections as List<DetailSectionDto>?).orEmpty().filter { it.key != "llm" }   // Gson leaves a missing list null
 }
 
 data class DetailSectionDto(

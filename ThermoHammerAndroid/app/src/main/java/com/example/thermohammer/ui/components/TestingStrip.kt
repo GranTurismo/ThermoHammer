@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.components
 
+import com.example.thermohammer.data.fmt
 import com.example.thermohammer.ui.kit.testName
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -82,7 +83,7 @@ fun benchPosition(state: StressState): BenchPosition {
     return BenchPosition(idx, test, fill)
 }
 
-private fun num(v: Double) = if (v < 100) "%.1f".format(v) else "%,.0f".format(v)
+private fun num(v: Double) = if (v < 100) "%.1f".fmt(v) else "%,.0f".fmt(v)
 
 /** A stress run's progress, 0…1, and how long is left (s): warm-up + the starting-speed window + the chosen length. */
 fun stressProgress(state: StressState): Pair<Float, Int> {

@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.overlays
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -195,7 +196,7 @@ private fun EveryNumber(card: Scorecard, elapsedSec: Int, battStart: Float, batt
     var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val rows = buildList {
         if (elapsedSec > 0) add(Triple("Test time", RunFacts.clock(elapsedSec), null))
-        if (card.baselineIps > 0) add(Triple("Starting speed", "%,.0f work units/s".format(card.baselineIps), null))
+        if (card.baselineIps > 0) add(Triple("Starting speed", "%,.0f work units/s".fmt(card.baselineIps), null))
         add(Triple("Average ÷ starting speed", "%.1f%%".format(card.deliveredCapacity), "the stability above"))
         add(Triple("Last quarter ÷ starting speed", "%.1f%%".format(card.sustainedRatio), null))
         // what each counts, so they don't read as contradicting the First slowdown tile (10 s below 90 %)
@@ -206,7 +207,7 @@ private fun EveryNumber(card: Scorecard, elapsedSec: Int, battStart: Float, batt
         if (card.timeInThrottlePct > 0f) add(Triple("Time held back by heat", "%.0f%%".format(card.timeInThrottlePct), null))
         worst?.let { add(Triple("Hottest thermal state", com.example.thermohammer.ui.components.thermalName(it), "what Android reported")) }
         if (battStart > 0f && battEnd > 0f) add(Triple("Battery temperature", "%.1f → %.1f °C".format(battStart, battEnd), null))
-        card.perfPerWatt?.let { add(Triple("Work per watt", "%,.0f units/s per W".format(it * 1000f), "estimated from the battery gauge")) }
+        card.perfPerWatt?.let { add(Triple("Work per watt", "%,.0f units/s per W".fmt(it * 1000f), "estimated from the battery gauge")) }
         if (card.gpuBaselineFps > 0) {
             add(Triple("Graphics: starting frame rate", "%.1f fps".format(card.gpuBaselineFps), card.gpuName.ifBlank { null }))
             if (card.gpuDeliveredCapacity > 0f) add(Triple("Graphics: average ÷ start", "%.1f%%".format(card.gpuDeliveredCapacity), null))

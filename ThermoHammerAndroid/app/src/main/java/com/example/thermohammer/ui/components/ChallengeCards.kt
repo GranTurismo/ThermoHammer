@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.components
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -111,7 +112,7 @@ private fun DuelRow(s: DuelSectionDto, opponent: String) {
     val name = s.title ?: s.key?.uppercase().orEmpty()
     Row(verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 3.dp)
-            .semantics { contentDescription = "$name: you ${"%,d".format(s.mine)}, $opponent ${"%,d".format(s.theirs)}" }) {
+            .semantics { contentDescription = "$name: you ${"%,d".fmt(s.mine)}, $opponent ${"%,d".fmt(s.theirs)}" }) {
         Text(name, style = Kit.title(13f, Forge.ink0).copy(fontWeight = FontWeight.Medium),
             modifier = Modifier.width(76.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -120,8 +121,8 @@ private fun DuelRow(s: DuelSectionDto, opponent: String) {
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 52.dp)) {
-            Text("%,d".format(s.mine), style = Kit.mono(12f, Forge.ink0, FontWeight.Bold), maxLines = 1)
-            Text("%,d".format(s.theirs), style = Kit.mono(12f, Forge.ink1), maxLines = 1)
+            Text("%,d".fmt(s.mine), style = Kit.mono(12f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+            Text("%,d".fmt(s.theirs), style = Kit.mono(12f, Forge.ink1), maxLines = 1)
         }
     }
 }

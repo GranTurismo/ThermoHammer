@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.screens
 
+import com.example.thermohammer.data.fmt
 import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,7 +86,7 @@ fun HomeScreen(
         // this phone
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Eyebrow("This phone")
-            H1(deviceName, modifier = Modifier.semantics { heading() })
+            FittedH1(deviceName, modifier = Modifier.semantics { heading() })
             if (deviceLine.isNotBlank()) Text(deviceLine, style = Kit.mono(12f, Forge.ink1))
         }
 
@@ -142,7 +143,7 @@ fun LastCheckCard(record: BenchmarkRecord, stats: ModelStatsDto?, model: String,
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (verdict.pill != null) VerdictLine(verdict.pill, verdict.tone)
             // the score itself is right below: don't say it twice (offline, or a first run without a highlight)
-            if (verdict.headline != String.format(java.util.Locale.getDefault(), "%,d points", record.score))
+            if (verdict.headline != com.example.thermohammer.data.Fmt.points(record.score))
                 Text(verdict.headline, style = Kit.h1(22f).copy(letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified))
             verdict.note?.let { Text(it, style = Kit.body(13f)) }
         }
@@ -152,10 +153,10 @@ fun LastCheckCard(record: BenchmarkRecord, stats: ModelStatsDto?, model: String,
                 showBand = verdict.others >= Verdict.MIN_OTHERS, labelYou = false, height = 28.dp)
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("%,d".format(record.score), style = Kit.mono(20f, Forge.ink0, FontWeight.Bold))
+            Text("%,d".fmt(record.score), style = Kit.mono(20f, Forge.ink0, FontWeight.Bold))
             Spacer(Modifier.width(6.dp))
             Text("points", style = Kit.body(13f), modifier = Modifier.weight(1f).padding(bottom = 2.dp))
-            if (stats != null && verdict.others > 0) Text(if (verdict.others == 1) "1 verified run" else "%,d verified runs".format(verdict.others),
+            if (stats != null && verdict.others > 0) Text(if (verdict.others == 1) "1 verified run" else "%,d verified runs".fmt(verdict.others),
                 style = Kit.mono(11f, Forge.ink2))
         }
     }
@@ -270,7 +271,7 @@ fun StressUpdateNotice(insight: UpdateImpact.Insight, onRetest: (RunRecord) -> U
 fun ChallengeBanner(challenge: com.example.thermohammer.data.PendingChallenge, onTake: () -> Unit, onNotNow: () -> Unit) {
     val o = challenge.opponent
     HomeBanner(KitIcons.compare, "A friend challenged you",
-        o?.let { "${it.deviceModel} · ${com.example.thermohammer.data.ShareLinks.points(it.totalScore)} points" } ?: "Run the benchmark to answer",
+        o?.let { "${it.deviceModel} · ${com.example.thermohammer.data.Fmt.int(it.totalScore)} points" } ?: "Run the benchmark to answer",
         "Take it", onTake, onNotNow, tint = Forge.teal, detail = com.example.thermohammer.data.Challenges.cardText(o))
 }
 

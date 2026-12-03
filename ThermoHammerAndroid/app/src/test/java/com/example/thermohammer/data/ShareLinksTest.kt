@@ -152,10 +152,11 @@ class ShareLinksTest {
         val c = RunCard.leaderboardStress(entry, stamps)
         assertEquals("Google Pixel 9 Pro", c.device)
         assertEquals(15, c.minutes)
-        assertEquals("SPEED KEPT · 15-MIN CPU LOAD", c.label)
+        assertEquals("15-min CPU load, all cores", c.loadText)
         assertEquals(listOf(100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 70.0, 70.0, 70.0, 70.0), c.curve)
         assertEquals(7, c.onsetSec)
-        assertEquals("Throttled after 0:07", c.onsetText)
+        assertNull(c.slowdown)                                   // 10 s of samples can't tell a slowdown
+        assertEquals("0:10", c.endLabel)                          // the curve spans what the samples cover
         assertEquals("https://thermohammer.gtgroup.dev/stress/12/", c.url)
         assertEquals("Google Pixel 9 Pro kept 81% of its speed through a 15-minute ThermoHammer stress test. " +
             "https://thermohammer.gtgroup.dev/stress/12/", c.shareText)
@@ -166,8 +167,8 @@ class ShareLinksTest {
         val c = RunCard.ownStress("HONOR 600 Pro", "16", "SM8750", 0L, serverId = null, verified = true, capacity = 87.5,
             durationType = 0, stressMode = 2, threadingType = 1, stamps = stamps, baselineIps = 200.0, onsetSec = null)
         assertEquals(listOf(100.0, 100.0, 75.0, 75.0), c.curve)
-        assertEquals("Never throttled", c.onsetText)
-        assertEquals("5-MIN CPU+GPU LOAD · MULTI THREAD", c.settings)
+        assertNull(c.slowdown)
+        assertEquals("5-min CPU+GPU load, all cores", c.loadText)
         assertEquals(110.0, c.yMax, 0.0)
         assertEquals("https://thermohammer.gtgroup.dev/", c.url)
     }

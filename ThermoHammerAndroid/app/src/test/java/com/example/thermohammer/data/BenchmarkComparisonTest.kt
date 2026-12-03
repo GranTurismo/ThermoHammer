@@ -65,8 +65,8 @@ class BenchmarkComparisonTest {
         val ai = c.sections[2]
         assertNull(ai.scoreA)
         assertEquals(Lead.B, ai.duel.winner)
-        assertEquals(0f, ai.shareA)
-        assertEquals(1f, ai.shareB)
+        assertEquals(Lead.NONE, ai.lead.side)                            // "—" on A's side, no bar
+        assertNull(ai.lead.text)
     }
 
     @Test
@@ -76,13 +76,11 @@ class BenchmarkComparisonTest {
         val c = BenchmarkComparison.of(a, b)
 
         assertEquals(Lead.A, c.total.winner)
-        assertEquals(2, c.winsA)                                         // cpu, ai
-        assertEquals(1, c.winsB)                                         // ux
-        assertEquals(1, c.even)                                          // gpu within 1 %
-        assertEquals("Alpha scores 20% higher overall", c.headline("Alpha", "Beta"))
-        assertEquals("Ahead in 2 of 4 sections · 1 even", c.sectionsLine())
-        assertEquals(6000f / 7000f, c.sections[2].shareA, 1e-6f)
-        assertEquals(36000f / 66000f, c.totalShareA, 1e-6f)
+        assertEquals("Alpha is 20% faster overall", c.overall("Alpha", "Beta"))
+        assertEquals(listOf(Lead.A, Lead.EVEN, Lead.B, Lead.A), c.sections.map { it.lead.side })   // cpu, gpu, ux, ai
+        assertEquals("+20%", c.sections[0].lead.text)                    // 6000 against 5000
+        assertEquals("+17%", c.sections[2].lead.text)                    // 7000 against 6000, B's
+        assertEquals("+200%", c.sections[3].lead.text)
     }
 
     @Test
@@ -94,14 +92,15 @@ class BenchmarkComparisonTest {
         assertEquals(Lead.B, c.sections[0].groups[0].rows[0].duel.winner)
         assertEquals(Lead.A, s.sections[0].groups[0].rows[0].duel.winner)
         assertEquals(Lead.B, s.total.winner)
-        assertEquals("Beta scores 20% higher overall", s.headline("Alpha", "Beta"))
+        assertEquals("Beta is 20% faster overall", s.overall("Alpha", "Beta"))
     }
 
     @Test
-    fun `percentages read naturally`() {
-        assertEquals("4.2%", percentText(4.24))
-        assertEquals("10%", percentText(9.96))
-        assertEquals("+23%", advantageText(23.4))
+    fun `sections come in the five sections' order, whatever order the server sends`() {
+        val a = detail(30000, section("ai", 1), section("ux", 1), section("gpu", 1), section("mem", 1), section("cpu", 1), section("npu2", 1))
+        val b = detail(30000, section("cpu", 1))
+        assertEquals(listOf("cpu", "mem", "gpu", "ux", "ai", "npu2"), BenchmarkComparison.of(a, b).sections.map { it.key })
+        assertEquals("CPU", BenchmarkComparison.of(a, b).sections[0].code)
     }
 
     private fun Duel.rounded() = copy(advantage = advantage?.let { Math.round(it * 1000) / 1000.0 })

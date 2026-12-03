@@ -1,5 +1,6 @@
 package com.example.thermohammer.ui.screens
 
+import com.example.thermohammer.data.fmt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -155,7 +156,7 @@ private fun RunRow(row: MyRuns.Row, online: Boolean, sending: Boolean, onOpen: (
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("%,d".format(r.score), style = Kit.mono(15f, Forge.ink0, FontWeight.Bold))
+            Text("%,d".fmt(r.score), style = Kit.mono(15f, Forge.ink0, FontWeight.Bold))
             row.changePct?.let { Text(MyRuns.changeText(it), style = Kit.mono(11f, if (it < -2) Forge.amber else Forge.ink2)) }
         }
         if (row.canSubmit && online) {
@@ -175,12 +176,12 @@ private fun HistoryChart(runs: List<BenchmarkRecord>) {
         (1 until runs.size).filter { runs[it].osVersion != null && runs[it - 1].osVersion != null && runs[it].osVersion != runs[it - 1].osVersion }
     }
     val saver = runs.map { it.validityFlags and ValidityFlag.ENV_CAPPED != 0 }
-    val description = "Your ${runs.size} runs from %,d to %,d points".format(lo, hi) +
+    val description = "Your ${runs.size} runs from %,d to %,d points".fmt(lo, hi) +
         (if (osChanges.isNotEmpty()) "; Android updated to " + osChanges.joinToString(", ") { runs[it].osVersion!! } else "") +
         (if (saver.any { it }) "; ${saver.count { it }} with battery saver on" else "")
     KitCard(padding = 16.dp, gap = 8.dp) {
         Row(Modifier.fillMaxWidth()) {
-            Text("%,d".format(hi), style = Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
+            Text("%,d".fmt(hi), style = Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
             Text("Total score", style = Kit.mono(11f, Forge.ink2))
         }
         Box(Modifier.fillMaxWidth().height(150.dp)) {

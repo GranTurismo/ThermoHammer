@@ -1,5 +1,6 @@
 package com.example.thermohammer.engine
 
+import com.example.thermohammer.data.fmt
 import com.example.thermohammer.data.BenchmarkRecord
 import com.example.thermohammer.engine.cpu.CpuTest
 import com.example.thermohammer.network.ModelStatsDto
@@ -154,7 +155,7 @@ object PhoneHealth {
             val date = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(best.timestamp))
             if (total < best.score * OWN_DROP) {
                 val update = best.osVersion?.takeIf { it != osVersion }?.let { " — before the update to Android $osVersion" } ?: ""
-                findings += Finding("%d%% below this phone's best run (%s, %,d)%s.".format(
+                findings += Finding("%d%% below this phone's best run (%s, %,d)%s.".fmt(
                     ((1 - total.toDouble() / best.score) * 100).roundToInt(), date, best.score, update), if (compared) 1 else 2)
             } else if (total >= best.score) {
                 findings += Finding("This phone's best run so far.", 0)
