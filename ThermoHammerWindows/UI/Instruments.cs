@@ -5,8 +5,9 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// FORGE INSTRUMENTS — the phones' main-screen instruments, drawn in OnRender:
-// PhaseRail · ThermalReactor · ThroughputRibbon · CoreConstellation · ThermalHorizon
+// LIVE INSTRUMENTS — the stress test's live visuals, drawn in OnRender, in the
+// redesign's words and colours: the speed gauge, the speed ribbon, the cores
+// and the heat. (The live visuals stay; their labels are plain words.)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>A custom-drawn instrument that can animate (redrawn every frame while <see cref="Animating"/>).</summary>
@@ -28,6 +29,16 @@ public abstract class Instrument : FrameworkElement
     private void Unhook() { if (hooked) { CompositionTarget.Rendering -= Tick; hooked = false; } }
     private void Tick(object? s, EventArgs e) { if (Animating) InvalidateVisual(); }
 
+    /// <summary>The kit's card behind an instrument: surface, radius 18, the hair border.</summary>
+    protected static void Panel(DrawingContext dc, double w, double h) =>
+        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1), new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), 18, 18);
+
+    /// <summary>A phase's colour, as the live strip's progress bar has it: cooling ice, warming up and measuring violet, under load teal.</summary>
+    protected static Color PhaseTint(RunPhase p) => p switch
+    {
+        RunPhase.Cooldown => D.Ice, RunPhase.Warmup or RunPhase.Calibration => D.Gpu, RunPhase.Measured => D.Teal, _ => D.Ink2,
+    };
+
     protected static StreamGeometry Arc(Point c, double r, double startDeg, double sweepDeg)
     {
         var g = new StreamGeometry();
@@ -44,78 +55,9 @@ public abstract class Instrument : FrameworkElement
     }
 }
 
-/// <summary>PRE-FLIGHT ▸ COOLDOWN ▸ WARM-UP ▸ CALIBRATION ▸ MEASURED ▸ VERDICT, and the current phase's progress.</summary>
-public sealed class PhaseRail : Instrument
-{
-    private static readonly string[] Phases = ["PRE-FLIGHT", "COOLDOWN", "WARM-UP", "CALIBRATE", "MEASURED", "VERDICT"];
-    private RunPhase phase;
-    private bool preflight, completed;
-    private double progress, shown;
-    private string label = "";
-
-    public PhaseRail() { Height = 74; }
-
-    public void Update(RunPhase p, bool preflightActive, bool done, double prog, string progressLabel)
-    {
-        phase = p; preflight = preflightActive; completed = done; progress = prog; label = progressLabel;
-        InvalidateVisual();
-    }
-
-    protected override bool Animating => Math.Abs(shown - progress) > 0.001;
-
-    private static Color Seg(int i) => i switch
-    {
-        0 => Forge.PhasePreFlight, 1 => Forge.PhaseCooldown, 2 => Forge.PhaseWarmup, 3 => Forge.PhaseCalibration, 4 => Forge.PhaseMeasured,
-        _ => Ramp.At(0.05),
-    };
-
-    private int Active => completed ? 5 : phase switch
-    {
-        RunPhase.Measured => 4, RunPhase.Calibration => 3, RunPhase.Warmup => 2, RunPhase.Cooldown => 1, _ => preflight ? 0 : -1,
-    };
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(Forge.Surface.Brush(), null, new Rect(0, 0, w, h), 12, 12);
-        double x0 = 14, inner = w - 28, colW = inner / Phases.Length;
-        int active = Active;
-        shown += (progress - shown) * 0.2;
-        for (int i = 0; i < Phases.Length; i++)
-        {
-            bool on = i == active;
-            Color seg = i < active ? Seg(i).WithAlpha(0.55) : on ? Seg(i) : Forge.Ink2.WithAlpha(0.30);
-            Color line = i <= active ? Seg(i).WithAlpha(0.5) : Forge.Ink2.WithAlpha(0.18);
-            double cx = x0 + colW * (i + 0.5), cy = 16;
-            if (i > 0) dc.DrawLine(line.Pen(1), new Point(x0 + colW * i, cy), new Point(cx - 4, cy));
-            if (i < Phases.Length - 1) dc.DrawLine(line.Pen(1), new Point(cx + 4, cy), new Point(x0 + colW * (i + 1), cy));
-            double r = on ? 3.5 : 2.5;
-            if (on) dc.DrawEllipse(seg.WithAlpha(0.25).Brush(), null, new Point(cx, cy), 7, 7);
-            dc.DrawEllipse(seg.Brush(), null, new Point(cx, cy), r, r);
-            dc.DrawText(Phases[i], 7.5, seg, new Point(cx, cy + 9), 0.5, 0, on ? Forge.W.Black : Forge.W.Bold, tracking: 0.4);
-        }
-        if (active < 0) return;
-        Color fill = completed ? Ramp.At(0.05) : preflight ? Forge.PhasePreFlight : Forge.PhaseColor(phase);
-        double by = 44;
-        dc.DrawRoundedRectangle(Forge.Ink2.WithAlpha(0.18).Brush(), null, new Rect(x0, by, inner, 4), 2, 2);
-        for (int q = 1; q < 4; q++) dc.DrawRectangle(Forge.Bg.Brush(), null, new Rect(x0 + inner * q / 4, by, 1.5, 4));
-        double fw = inner * Math.Clamp(shown, 0, 1);
-        if (fw > 0)
-        {
-            dc.DrawRoundedRectangle(fill.WithAlpha(0.25).Brush(), null, new Rect(x0, by - 1.5, fw, 7), 3.5, 3.5);
-            dc.DrawRoundedRectangle(fill.Brush(), null, new Rect(x0, by, fw, 4), 2, 2);
-        }
-        if (label.Length > 0)
-        {
-            dc.DrawText(Phases[Math.Max(0, active)], 8, fill.WithAlpha(0.8), new Point(x0, by + 10), w: Forge.W.Bold, tracking: 1);
-            dc.DrawText(label, 8, Forge.Ink1, new Point(x0 + inner, by + 10), 1, 0, Forge.W.Bold);
-        }
-    }
-}
-
 /// <summary>
-/// Thermal Reactor — hero instrument. Outer ring: one arc per core type (worker throughput ratio) with a tick per
-/// worker; middle ring: thermal coolant (the firmware's level mapped to headroom); centre: delivered capacity.
+/// The speed gauge — the stress test's hero visual. Outer ring: one arc per core type (its workers' share of the work) with a tick per
+/// worker; middle ring: the thermal headroom (the firmware's level); centre: the speed now as % of the starting speed.
 /// </summary>
 public sealed class ThermalReactor : Instrument
 {
@@ -156,7 +98,7 @@ public sealed class ThermalReactor : Instrument
         double R = Math.Min(ActualWidth, ActualHeight) / 2;
         shownCapacity += (Capacity - shownCapacity) * 0.15;
         var ramp = Ramp.ForCapacity(shownCapacity);
-        var phaseCol = Forge.PhaseColor(state.Phase);
+        var phaseCol = PhaseTint(state.Phase);
 
         if (Running)
         {
@@ -169,7 +111,7 @@ public sealed class ThermalReactor : Instrument
         double outerR = R * 0.92, gap = 6;
         int n = Math.Max(1, topology.Clusters.Count);
         double segSweep = 360.0 / n;
-        dc.DrawEllipse(null, Forge.Hairline.WithAlpha(Idle ? 0.5 : 0.35).Pen(2), c, outerR, outerR);
+        dc.DrawEllipse(null, D.Hair2.WithAlpha(Idle ? 0.5 : 0.35).Pen(2), c, outerR, outerR);
         for (int ci = 0; ci < topology.Clusters.Count; ci++)
         {
             var cores = topology.Clusters[ci];
@@ -178,10 +120,10 @@ public sealed class ThermalReactor : Instrument
             double ratio = Math.Clamp(rs.Count == 0 ? 0 : rs.Average(), 0, 1);
             if (Idle)
             {
-                dc.DrawGeometry(null, Forge.Ink2.WithAlpha(0.45).Pen(2), Arc(c, outerR, start, sweep));
+                dc.DrawGeometry(null, D.Ink2.WithAlpha(0.45).Pen(2), Arc(c, outerR, start, sweep));
                 continue;
             }
-            dc.DrawGeometry(null, Forge.Hairline.Pen(7), Arc(c, outerR, start, sweep));
+            dc.DrawGeometry(null, D.Hair2.Pen(7), Arc(c, outerR, start, sweep));
             dc.DrawGeometry(null, Ramp.At(1 - ratio).WithAlpha(Arming ? 0.55 : 1).Pen(7), Arc(c, outerR, start, sweep * ratio));
             for (int k = 0; k < cores.Length; k++)
             {
@@ -196,9 +138,9 @@ public sealed class ThermalReactor : Instrument
 
         // MIDDLE — thermal coolant
         double midR = R * 0.70;
-        dc.DrawEllipse(null, Forge.Hairline.Pen(3), c, midR, midR);
+        dc.DrawEllipse(null, D.Hair2.Pen(3), c, midR, midR);
         if (!Idle) dc.DrawGeometry(null, Ramp.At(1 - Headroom).WithAlpha(0.9).Pen(3.5, cap: PenLineCap.Round), Arc(c, midR, -90, 360 * Headroom));
-        if (Idle) dc.DrawEllipse(null, Forge.Ink2.WithAlpha(0.15).Pen(1.5), c, R * 0.55, R * 0.55);
+        if (Idle) dc.DrawEllipse(null, D.Ink2.WithAlpha(0.15).Pen(1.5), c, R * 0.55, R * 0.55);
 
         // arming radar sweep
         if (Arming)
@@ -207,38 +149,38 @@ public sealed class ThermalReactor : Instrument
             dc.DrawGeometry(null, phaseCol.WithAlpha(0.8).Pen(2.5), Arc(c, R * 0.80, angle - 60, 60));
         }
 
-        // centre readout
+        // centre readout, in plain words
         if (Idle)
         {
-            dc.DrawText("STANDBY", 16, Forge.Ink2.WithAlpha(0.9), new Point(c.X, c.Y - 10), 0.5, 0.5, Forge.W.Bold, tracking: 4);
-            dc.DrawText("THERMAL REACTOR", 8, Forge.Ink2, new Point(c.X, c.Y + 10), 0.5, 0.5, Forge.W.Bold, tracking: 1);
+            dc.DrawText("Ready", 18, D.Ink1, new Point(c.X, c.Y - 10), 0.5, 0.5, Forge.W.Bold, display: true);
+            dc.DrawText("speed gauge", 12, D.Ink2, new Point(c.X, c.Y + 12), 0.5, 0.5, Forge.W.Medium, display: true);
         }
         else if (state.Phase != RunPhase.Measured)
         {
-            string sub = state.Phase switch
+            (string head, string sub) = state.Phase switch
             {
-                RunPhase.Cooldown => $"{state.Thermal.Name()} → NOMINAL · {(int)state.CooldownElapsed}s",
-                RunPhase.Warmup => "SETTLING SCHEDULER + JIT",
-                _ => "LOCKING BASELINE",
+                RunPhase.Cooldown => ("Cooling down", $"{D.ThermalWord(state.Thermal)} · {(int)state.CooldownElapsed} s"),
+                RunPhase.Warmup => ("Warming up", "letting the PC settle"),
+                _ => ("Measuring", "its starting speed"),
             };
-            dc.DrawText(state.Phase.Label(), 15, phaseCol, new Point(c.X, c.Y - 9), 0.5, 0.5, Forge.W.Black, tracking: 2);
-            dc.DrawText(sub, 8, Forge.Ink2, new Point(c.X, c.Y + 11), 0.5, 0.5, Forge.W.Bold, tracking: 0.9);
+            dc.DrawText(head, 18, phaseCol, new Point(c.X, c.Y - 10), 0.5, 0.5, Forge.W.Bold, display: true);
+            dc.DrawText(sub, 12, D.Ink2, new Point(c.X, c.Y + 12), 0.5, 0.5, Forge.W.Medium, display: true);
         }
         else
         {
-            dc.DrawText($"{shownCapacity.F(1)}%", 44, ramp, new Point(c.X, c.Y - 22), 0.5, 0.5, display: true);
-            dc.DrawText("DELIVERED CAPACITY", 7.5, Forge.Ink2, new Point(c.X, c.Y + 8), 0.5, 0.5, Forge.W.Bold, tracking: 0.9);
+            dc.DrawText($"{shownCapacity.F(1)}%", 44, ramp, new Point(c.X, c.Y - 22), 0.5, 0.5, Forge.W.Bold, display: true);
+            dc.DrawText("of its starting speed", 12, D.Ink2, new Point(c.X, c.Y + 8), 0.5, 0.5, Forge.W.Medium, display: true);
             int remaining = Math.Max(0, (int)(state.Duration - state.Elapsed));
-            dc.DrawText($"T-{remaining / 60:00}:{remaining % 60:00}", 10, Forge.Ink1, new Point(c.X, c.Y + 24), 0.5, 0.5);
+            dc.DrawText($"{remaining / 60}:{remaining % 60:00} left", 12, D.Ink1, new Point(c.X, c.Y + 26), 0.5, 0.5);
             if (OnsetSec() is { } onset)
-                dc.DrawText($"◇ ONSET {onset / 60}:{onset % 60:00}", 9, Ramp.At(0.68), new Point(c.X, c.Y + 40), 0.5, 0.5, Forge.W.Bold);
+                dc.DrawText($"slowed at {onset / 60}:{onset % 60:00}", 12, D.Amber, new Point(c.X, c.Y + 43), 0.5, 0.5, Forge.W.Medium);
         }
     }
 }
 
 /// <summary>
-/// Throughput Ribbon — the ghost prefix (warm-up steel + calibration violet) then the measured ribbon, each segment
-/// tinted by its stamp's attribution.
+/// The speed ribbon — the warm-up and the measuring of its starting speed (faint, first), then the speed under load as % of that
+/// start, each segment tinted by what the engine says slowed it.
 /// </summary>
 public sealed class ThroughputRibbon : Instrument
 {
@@ -265,11 +207,12 @@ public sealed class ThroughputRibbon : Instrument
     {
         double w = ActualWidth, h = ActualHeight;
         double Y(double pct) => h - Math.Clamp(pct, 0, 1.05) / 1.05 * h;
-        dc.DrawRectangle(Forge.PhaseWarmup.WithAlpha(0.06).Brush(), null, new Rect(0, 0, w * 0.22 * (WarmupS / 32), h));
-        dc.DrawRectangle(Forge.PhaseCalibration.WithAlpha(0.08).Brush(), null, new Rect(w * 0.22 * (WarmupS / 32), 0, w * 0.22 * (CalS / 32), h));
-        dc.DrawLine(Forge.Ink2.WithAlpha(0.5).Pen(1, new DashStyle([8, 6], 0)), new Point(0, Y(1)), new Point(w, Y(1)));
+        dc.DrawRectangle(D.Gpu.WithAlpha(0.05).Brush(), null, new Rect(0, 0, w * 0.22 * (WarmupS / 32), h));
+        dc.DrawRectangle(D.Gpu.WithAlpha(0.09).Brush(), null, new Rect(w * 0.22 * (WarmupS / 32), 0, w * 0.22 * (CalS / 32), h));
+        dc.DrawLine(D.Ink1.WithAlpha(0.35).Pen(1, new DashStyle([4, 4], 0)), new Point(0, Y(1)), new Point(w, Y(1)));
+        dc.DrawText("100%", 11, D.Ink2, new Point(w - 2, Y(1) - 3), 1, 1);
         double x0 = w * 0.22;
-        dc.DrawLine(Forge.Ink2.WithAlpha(0.7).Pen(1, new DashStyle([4, 4], 0)), new Point(x0, 0), new Point(x0, h));
+        dc.DrawLine(D.Hair2.Pen(1), new Point(x0, 0), new Point(x0, h));
 
         if (preRun.Count > 1)
         {
@@ -284,7 +227,7 @@ public sealed class ThroughputRibbon : Instrument
                 }
             }
             g.Freeze();
-            dc.DrawGeometry(null, Forge.Ink1.WithAlpha(0.55).Pen(1.5), g);
+            dc.DrawGeometry(null, D.Ink1.WithAlpha(0.55).Pen(1.5), g);
         }
 
         if (stamps.Count >= 2)
@@ -298,19 +241,19 @@ public sealed class ThroughputRibbon : Instrument
                 ctx.LineTo(new Point(pts[^1].p.X, h), false, false);
             }
             area.Freeze();
-            dc.DrawGeometry(Forge.PhaseMeasured.WithAlpha(0.10).Brush(), null, area);
+            dc.DrawGeometry(D.Teal.WithAlpha(0.10).Brush(), null, area);
             for (int i = 1; i < pts.Count; i++) dc.DrawLine(Forge.AttributionColor(pts[i].a).Pen(2.5, cap: PenLineCap.Round), pts[i - 1].p, pts[i].p);
             var last = pts[^1];
             var lc = Forge.AttributionColor(last.a);
             dc.DrawEllipse(lc.WithAlpha(0.3).Brush(), null, last.p, 5, 5);
             dc.DrawEllipse(lc.Brush(), null, last.p, 2.5, 2.5);
         }
-        dc.DrawText("-32s PRE-RUN", 7.5, Forge.Ink2, new Point(w * 0.11, h - 7), 0.5, 0.5);
-        dc.DrawText("▸ MEASURED", 7.5, Forge.Ink2, new Point(x0 + 26, h - 7), 0.5, 0.5);
+        dc.DrawText("warm-up", 11, D.Ink2, new Point(w * 0.11, h - 8), 0.5, 0.5);
+        dc.DrawText("under load →", 11, D.Ink2, new Point(x0 + 8, h - 8), 0, 0.5);
     }
 }
 
-/// <summary>Core Constellation — per core type: each worker's throughput gauge and the cores' clock from Windows.</summary>
+/// <summary>The cores — per core type: each worker's share of the work and the cores' clock from Windows.</summary>
 public sealed class CoreConstellation : Instrument
 {
     private ClusterTopology topology = ClusterTopology.Flat(1);
@@ -321,47 +264,54 @@ public sealed class CoreConstellation : Instrument
     public void Update(ClusterTopology t, double[] workerRatios, int activeWorkers, TelemetrySample telemetry)
     {
         topology = t; ratios = workerRatios; active = activeWorkers; tel = telemetry;
-        Height = 34 + topology.Clusters.Count * 44 + 16;
+        Height = 48 + topology.Clusters.Count * 48 + 30;
         InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(Forge.Surface.Brush(), null, new Rect(0, 0, w, h), 12, 12);
-        dc.DrawText("CORE CONSTELLATION", 9, Forge.Ink2, new Point(12, 12), w: Forge.W.Bold, tracking: 1.1);
-        dc.DrawText(topology.Describe(), 8, Forge.Ink1, new Point(w - 12, 13), 1, 0, Forge.W.Bold, tracking: 1);
-        double y = 34;
+        Panel(dc, w, h);
+        double pad = 16;
+        dc.DrawText("Cores", 15, D.Ink0, new Point(pad, pad), w: Forge.W.Bold, display: true);
+        dc.DrawText(string.Join(" + ", topology.Clusters.Select((c, i) => $"{c.Length} {ClusterWord(i)}")), 12, D.Ink2, new Point(w - pad, pad + 2), 1, 0);
+        double y = 48;
         for (int ci = 0; ci < topology.Clusters.Count; ci++)
         {
             var cores = topology.Clusters[ci];
-            string name = ci < topology.Names.Count ? topology.Names[ci] : "CPU";
-            var col = ci == topology.SlowestClusterIdx && topology.Clusters.Count > 1 ? Forge.PhaseCalibration : Forge.PhaseMeasured;
-            dc.DrawText(name, 8, col, new Point(12, y + 2), w: Forge.W.Bold, tracking: 1);
+            var col = ci == topology.SlowestClusterIdx && topology.Clusters.Count > 1 ? D.Gpu : D.Teal;
+            dc.DrawText(ClusterWord(ci), 12, col, new Point(pad, y + 2), w: Forge.W.Bold, display: true);
             // the cores' clock now (Windows' per-processor counters)
             var mhz = cores.Where(k => k < tel.CoreMhz.Length).Select(k => tel.CoreMhz[k]).ToList();
-            if (mhz.Count > 0) dc.DrawText($"{mhz.Average() / 1000:0.0} GHz", 8, Forge.Ink1, new Point(12, y + 16), w: Forge.W.Bold);
-            double gx = 70, gw = w - gx - 12, gap = cores.Length > 16 ? 2 : 4;
+            if (mhz.Count > 0) dc.DrawText($"{mhz.Average() / 1000:0.0} GHz", 12, D.Ink1, new Point(pad, y + 19));
+            double gx = 92, gw = w - gx - pad, gap = cores.Length > 16 ? 2 : 4;
             double cw = (gw - gap * (cores.Length - 1)) / Math.Max(1, cores.Length);
             for (int k = 0; k < cores.Length; k++)
             {
                 int core = cores[k];
                 bool on = core < active;
                 double r = Math.Clamp(on && core < ratios.Length ? ratios[core] : 0, 0, 1);
-                var rect = new Rect(gx + k * (cw + gap), y, Math.Max(1, cw), 34);
-                dc.DrawRoundedRectangle(Forge.Hairline.Brush(), null, rect, 2, 2);
+                var rect = new Rect(gx + k * (cw + gap), y, Math.Max(1, cw), 36);
+                dc.DrawRoundedRectangle(D.Ink0.WithAlpha(0.06).Brush(), null, rect, 3, 3);
                 double fh = rect.Height * r;
-                dc.DrawRoundedRectangle((on ? Ramp.At(1 - r) : Forge.Ink2.WithAlpha(0.3)).Brush(), null, new Rect(rect.X, rect.Bottom - fh, rect.Width, fh), 2, 2);
+                dc.DrawRoundedRectangle((on ? Ramp.At(1 - r) : D.Ink2.WithAlpha(0.3)).Brush(), null, new Rect(rect.X, rect.Bottom - fh, rect.Width, fh), 3, 3);
             }
-            y += 44;
+            y += 48;
         }
-        dc.DrawText(tel.HasClocks ? "gauges: each worker's throughput share · clocks: Windows' processor counters"
-                                  : "Windows reports no clocks here — gauges show worker throughput share",
-            7, Forge.Ink2.WithAlpha(0.8), new Point(12, h - 14), w: Forge.W.Bold, tracking: 0.5);
+        dc.DrawText(tel.HasClocks ? "Bars: each core's share of the work. Clocks: Windows' processor counters."
+                                  : "Bars: each core's share of the work. Windows reports no clocks on this PC.",
+            11, D.Ink2, new Point(pad, h - 22));
+    }
+
+    /// <summary>"performance cores" / "efficiency cores" on a hybrid chip, "cores" otherwise.</summary>
+    private string ClusterWord(int i)
+    {
+        string n = i < topology.Names.Count ? topology.Names[i] : "CPU";
+        return n.Contains("PERF", StringComparison.OrdinalIgnoreCase) ? "performance" : n.Contains("EFF", StringComparison.OrdinalIgnoreCase) ? "efficiency" : "cores";
     }
 }
 
-/// <summary>Thermal Horizon — the level, its history, and the power context.</summary>
+/// <summary>The heat — the firmware's thermal state, its history over the run, and the power context, in plain words.</summary>
 public sealed class ThermalHorizon : Instrument
 {
     private ThermalLevel level;
@@ -369,7 +319,7 @@ public sealed class ThermalHorizon : Instrument
     private List<int> history = [];
     private TelemetrySample tel = new();
 
-    public ThermalHorizon() { Height = 112; }
+    public ThermalHorizon() { Height = 132; }
 
     public void Update(ThermalLevel t, double systemLoad, List<int> h, TelemetrySample telemetry)
     {
@@ -380,15 +330,16 @@ public sealed class ThermalHorizon : Instrument
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(Forge.Surface.Brush(), null, new Rect(0, 0, w, h), 12, 12);
-        dc.DrawText("THERMAL HORIZON", 9, Forge.Ink2, new Point(12, 12), w: Forge.W.Bold, tracking: 1.1);
-        dc.DrawText(tel.HasBattery ? $"BATT {tel.BatteryPct?.ToString() ?? "--"}%" : "MAINS POWER", 8, Forge.Ink1, new Point(w - 12, 13), 1, 0, Forge.W.Bold, tracking: 1);
-        var col = Forge.ThermalColor(level);
-        dc.DrawText(level.Name(), 19, col, new Point(62, 52), 0.5, 0.5, display: true, w: Forge.W.Bold);
-        dc.DrawText("SYSTEM STATE", 7, Forge.Ink2, new Point(62, 68), 0.5, 0.5, Forge.W.Bold, tracking: 0.8);
+        Panel(dc, w, h);
+        double pad = 16;
+        dc.DrawText("Heat", 15, D.Ink0, new Point(pad, pad), w: Forge.W.Bold, display: true);
+        dc.DrawText(tel.HasBattery ? $"battery {tel.BatteryPct?.ToString() ?? "--"}%" : "plugged in", 12, D.Ink2, new Point(w - pad, pad + 2), 1, 0);
+        var col = D.ThermalColor(level);
+        dc.DrawText(D.ThermalWord(level), 22, col, new Point(pad, 62), 0, 0.5, Forge.W.Bold, display: true);
+        dc.DrawText("thermal state", 11, D.Ink2, new Point(pad, 82), 0, 0.5);
         if (history.Count >= 2)
         {
-            double sx = 126, sw = w - sx - 12, sy = 36, sh = 34;
+            double sx = 130, sw = w - sx - pad, sy = 46, sh = 34;
             var g = new StreamGeometry();
             using (var ctx = g.Open())
                 for (int i = 0; i < history.Count; i++)
@@ -399,16 +350,16 @@ public sealed class ThermalHorizon : Instrument
             g.Freeze();
             dc.DrawGeometry(null, col.WithAlpha(0.8).Pen(1.5), g);
         }
-        double x = 12, cy = h - 18;
+        double x = pad, cy = h - 24;
         void Chip(string s, Color c)
         {
-            dc.DrawText(s, 7.5, c, new Point(x, cy), w: Forge.W.Bold, tracking: 0.9);
-            x += Forge.Text(s, 7.5, c, Forge.W.Bold).Width + s.Length * 0.9 + 12;
+            dc.DrawText(s, 11, c, new Point(x, cy), w: Forge.W.Medium);
+            x += Forge.Text(s, 11, c, Forge.W.Medium).Width + 16;
         }
-        Chip($"AMBIENT LOAD {(int)(load * 100)}%", Forge.Ink2);
-        if (tel.PerfLimitPct is { } l) Chip($"PERF LIMIT {l:0}%", l < 95 ? Ramp.At(0.5) : Forge.Ink2);
-        if (tel.ZoneTempC is { } z) Chip($"ZONE {z:0}°C", z >= 85 ? Ramp.At(0.62) : Forge.Ink2);
-        if (tel.LowPower) Chip(tel.BatterySaver ? "BATTERY SAVER" : "POWER EFFICIENCY", Ramp.At(0.5));
-        if (tel.HasBattery && !tel.OnAc) Chip("ON BATTERY", Ramp.At(0.5));
+        Chip($"background load {(int)(load * 100)}%", D.Ink2);
+        if (tel.PerfLimitPct is { } l) Chip($"speed limit {l:0}%", l < 95 ? D.Amber : D.Ink2);
+        if (tel.ZoneTempC is { } z) Chip($"sensor {z:0} °C", z >= 85 ? D.Amber : D.Ink2);
+        if (tel.LowPower) Chip(tel.BatterySaver ? "battery saver" : "best power efficiency", D.Amber);
+        if (tel.HasBattery && !tel.OnAc) Chip("on battery", D.Amber);
     }
 }

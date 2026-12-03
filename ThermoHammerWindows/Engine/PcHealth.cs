@@ -145,7 +145,7 @@ public static class PcHealth
             if (total < best.Score * OwnDrop)
             {
                 string update = best.OsVersion is { } o && o != osVersion ? $" — before the update to Windows {osVersion}" : "";
-                findings.Add(new($"{(int)Math.Round((1 - (double)total / best.Score) * 100)}% below this PC's best run ({date}, {best.Score:N0}){update}.",
+                findings.Add(new($"{(int)Math.Round((1 - (double)total / best.Score) * 100)}% below this PC's best run ({date}, {Num.Group(best.Score)}){update}.",
                     percent == null ? 2 : 1, "own"));
             }
             else if (total >= best.Score) findings.Add(new("This PC's best run so far.", 0, "own"));

@@ -75,8 +75,8 @@ public sealed class CertificateView : Grid
         var accent = v.State == VerdictState.Below ? D.Amber : v.State is VerdictState.Fastest or VerdictState.Normal ? D.Teal : D.Hair2;
         var verdict = Ui.VStack(6, D.Title(line, 19, v.State == VerdictState.Below ? D.Amber : D.Ink0));
         if (v.State != VerdictState.None)
-            verdict.Children.Add(D.Caption(v.Others == 0 ? $"It's the first {model} on the board." :
-                $"Compared with {v.Others:N0} verified run{(v.Others == 1 ? "" : "s")} of this model.", 13));
+            verdict.Children.Add(D.Caption(v.Others == 0 ? $"{v.Pill}." :
+                $"Compared with {v.Others.N0()} verified run{(v.Others == 1 ? "" : "s")} of this model.", 13));
         if (RunWords.Range(record.Score, v, stats) is { } range) verdict.Children.Add(range.Pad(0, 8, 0, 0));
         col.Children.Add(D.Card(verdict, 20, accent));
         col.Children.Add(Checks(model));
@@ -98,13 +98,13 @@ public sealed class CertificateView : Grid
         var rows = new List<UIElement>();
         var s = record.Sections();
         int? median = stats?.Total?.Median is int m && m > 0 ? m : null;
-        rows.Add(Row("Overall score", $"{record.Score:N0} points", median is { } md ? $"{Math.Round(record.Score * 100.0 / md):0}% of a typical {model}" : null, true));
+        rows.Add(Row("Overall score", $"{record.Score.N0()} points", median is { } md ? $"{Math.Round(record.Score * 100.0 / md):0}% of a typical {model}" : null, true));
         foreach (var key in SectionScores.Keys)
         {
             if (s[key] <= 0) continue;
             int? diff = ResultVerdict.SectionDiff(s[key], ModelStatsCache.SectionMedian(stats, key));
             bool ok = diff is not < -15;
-            rows.Add(Row(D.SectionName(key), diff is { } d ? $"{ResultVerdict.DiffText(d)} vs typical" : $"{s[key]:N0} points",
+            rows.Add(Row(D.SectionName(key), diff is { } d ? $"{ResultVerdict.DiffText(d)} vs typical" : $"{s[key].N0()} points",
                 diff is < -15 ? "below typical" : null, ok, D.Section(key)));
         }
         if (parts != null && parts.TryGetValue("mem.storage", out int st) && stats?.Parts?.TryGetValue("mem.storage", out int sm) == true && sm > 0)

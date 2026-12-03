@@ -31,8 +31,8 @@ public sealed class RangeBar : FrameworkElement
         this.total = total; this.stats = stats; this.band = band;
         Height = 52;
         AutomationProperties.SetName(this, band
-            ? $"Your run {total:N0}; typical for this model {stats.P25:N0} to {stats.P75:N0}; median {stats.Median:N0}"
-            : $"Your run {total:N0}; median of this model {stats.Median:N0}");
+            ? $"Your run {total.N0()}; typical for this model {stats.P25.N0()} to {stats.P75.N0()}; median {stats.Median.N0()}"
+            : $"Your run {total.N0()}; median of this model {stats.Median.N0()}");
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -102,7 +102,7 @@ public static class SectionBars
         foreach (var (key, score) in rows)
         {
             var bar = new PlainBar(score / max, BenchmarkScore.RefPoints / max, D.Section(key)) { Height = 12 };
-            AutomationProperties.SetName(bar, $"{D.SectionName(key)}: {score:N0} points; the reference is {BenchmarkScore.RefPoints:N0}");
+            AutomationProperties.SetName(bar, $"{D.SectionName(key)}: {score.N0()} points; the reference is {BenchmarkScore.RefPoints.N0()}");
             col.Children.Add(Line(key, bar, score.N0(), D.Ink0));
         }
         return col;
@@ -211,7 +211,7 @@ public sealed class TotalsChart : FrameworkElement
         Height = 200;
         int changes = Enumerable.Range(1, Math.Max(0, points.Count - 1)).Count(i => OsChanged(i));
         AutomationProperties.SetName(this, points.Count == 0 ? "No runs yet" :
-            $"{points.Count} runs from {points.Min(p => p.Total):N0} to {points.Max(p => p.Total):N0} points; the latest {points[^1].Total:N0}" +
+            $"{points.Count} runs from {points.Min(p => p.Total).N0()} to {points.Max(p => p.Total).N0()} points; the latest {points[^1].Total.N0()}" +
             (changes > 0 ? $"; Windows changed {changes} time{(changes == 1 ? "" : "s")}" : ""));
     }
 
@@ -278,68 +278,62 @@ public sealed class TotalsChart : FrameworkElement
     }
 }
 
-/// <summary>The stress test's speed over time (% of its starting speed, teal), with the first slowdown marked when there was one.</summary>
+/// <summary>
+/// Speed over time, as % of each run's own starting speed (RunArt.SpeedCurve): the stress result's one teal curve with its first
+/// slowdown, or two runs (compare: A teal, B ice), each drawn over its whole length. The pointer reads out the values under it.
+/// </summary>
 public sealed class SpeedChart : FrameworkElement
 {
     protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
 
-    private readonly IReadOnlyList<(double sec, double pct)> curve;
+    private readonly IReadOnlyList<CurveLine> lines;
     private readonly int minutes;
-    private readonly int? slowdownSec;
+    private double? pointerX;
 
     public SpeedChart(IReadOnlyList<(double sec, double pct)> curve, int minutes, int? slowdownSec)
+        : this([new CurveLine(curve, D.Teal, slowdownSec)], minutes) { }
+
+    public SpeedChart(IReadOnlyList<CurveLine> lines, int minutes)
     {
-        this.curve = curve; this.minutes = Math.Max(1, minutes); this.slowdownSec = slowdownSec;
+        this.lines = lines; this.minutes = Math.Max(1, minutes);
         Height = 200;
-        AutomationProperties.SetName(this, curve.Count == 0 ? "No speed recorded" :
-            $"Speed over {minutes} minutes: from {curve[0].pct:0}% to {curve[^1].pct:0}% of the starting speed, lowest {curve.Min(c => c.pct):0}%" +
-            (slowdownSec is { } s ? $"; first slowdown at {StressSlowdown.Clock(s)}" : ""));
+        string Say(CurveLine l) => l.Points.Count == 0 ? "no speed recorded" :
+            $"from {l.Points[0].Pct:0}% to {l.Points[^1].Pct:0}% of the starting speed, lowest {l.Points.Min(c => c.Pct):0}%" +
+            (l.SlowdownSec is { } s ? $"; first slowdown at {StressSlowdown.Clock(s)}" : "");
+        AutomationProperties.SetName(this, $"Speed over {minutes} minutes: " + string.Join("; against ", lines.Select(Say)));
     }
+
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e) { pointerX = e.GetPosition(this).X; InvalidateVisual(); }
+    protected override void OnMouseLeave(System.Windows.Input.MouseEventArgs e) { pointerX = null; InvalidateVisual(); }
+
+    private double End => Math.Max(minutes * 60, lines.Where(l => l.Points.Count > 0).Select(l => l.Points[^1].Sec).DefaultIfEmpty(0).Max());
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        if (w < 60) return;
-        double left = 44, right = 10, top = 20, bottom = 24;
-        double end = Math.Max(minutes * 60, curve.Count > 0 ? curve[^1].sec : 0);
-        double yLo = Math.Min(50, curve.Count > 0 ? Math.Floor(curve.Min(c => c.pct) / 25) * 25 : 50), yHi = Math.Max(100, curve.Count > 0 ? curve.Max(c => c.pct) : 100);
-        double Y(double v) => top + (h - top - bottom) * (1 - (v - yLo) / (yHi - yLo));
-        double X(double s) => left + (w - left - right) * Math.Clamp(s / end, 0, 1);
-        var grid = Color.FromArgb(15, 255, 255, 255).Pen(1);
-        for (double v = yLo; v <= 100.01; v += 25)
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));   // the whole chart takes the pointer
+        RunArt.SpeedCurve(dc, new Rect(0, 0, w, h), lines, End, 1, Forge.PixelsPerDip);
+        if (pointerX is not { } px) return;
+        // the plot's left edge as SpeedCurve lays it out: the "100%" label and its gap
+        double left = Forge.Text("100%", 11, D.Ink2).Width + 10, right = w - 10;
+        if (px < left || px > right) return;
+        double sec = (px - left) / (right - left) * End;
+        var parts = new List<(string, Color)>();
+        foreach (var l in lines)
         {
-            double y = Math.Round(Y(v)) + 0.5;
-            dc.DrawLine(grid, new Point(left, y), new Point(w - right, y));
-            dc.DrawText($"{v:0}%", 11, D.Ink2, new Point(left - 8, y), 1, 0.5);
+            if (l.Points.Count == 0 || sec > l.Points[^1].Sec + 1) continue;
+            var near = l.Points.MinBy(p => Math.Abs(p.Sec - sec));
+            parts.Add(($"{near.Pct:0}%", l.Color));
         }
-        int step = minutes <= 5 ? 1 : 5;
-        for (int m = 0; m <= minutes; m += step)
-            dc.DrawText(m == minutes ? $"{m} min" : $"{m}", 11, D.Ink2, new Point(X(m * 60), h - 4), m == 0 ? 0 : m == minutes ? 1 : 0.5, 1);
-        if (slowdownSec is { } s)
-        {
-            double x = Math.Round(X(s)) + 0.5;
-            dc.DrawLine(D.Amber.WithAlpha(0.8).Pen(1.5, new DashStyle([3, 3], 0)), new Point(x, top - 4), new Point(x, h - bottom));
-            dc.DrawText($"first slowdown {StressSlowdown.Clock(s)}", 11, D.Amber, new Point(Math.Min(x + 4, w - 4), 2), x > w - 140 ? 1 : 0, 0, Forge.W.Medium);
-        }
-        if (curve.Count < 2) return;
-        var line = new StreamGeometry();
-        var fill = new StreamGeometry();
-        using (var c = line.Open())
-        {
-            c.BeginFigure(new Point(X(curve[0].sec), Y(curve[0].pct)), false, false);
-            foreach (var p in curve.Skip(1)) c.LineTo(new Point(X(p.sec), Y(p.pct)), true, true);
-        }
-        using (var c = fill.Open())
-        {
-            c.BeginFigure(new Point(X(curve[0].sec), h - bottom), true, true);
-            foreach (var p in curve) c.LineTo(new Point(X(p.sec), Y(p.pct)), true, true);
-            c.LineTo(new Point(X(curve[^1].sec), h - bottom), true, true);
-        }
-        line.Freeze(); fill.Freeze();
-        dc.DrawGeometry(new LinearGradientBrush(D.Teal.WithAlpha(0.22), D.Teal.WithAlpha(0), 90), null, fill);
-        var pen = new Pen(D.Teal.Brush(), 2) { LineJoin = PenLineJoin.Round };
-        pen.Freeze();
-        dc.DrawGeometry(null, pen, line);
+        if (parts.Count == 0) return;
+        dc.DrawLine(D.Ink1.WithAlpha(0.4).Pen(1, new DashStyle([3, 3], 0)), new Point(px, 16), new Point(px, h - 24));
+        string clock = StressSlowdown.Clock((int)sec);
+        var texts = new List<FormattedText> { Forge.Text(clock, 11, D.Ink1, Forge.W.Medium) };
+        texts.AddRange(parts.Select(p => Forge.Text(p.Item1, 11, p.Item2, Forge.W.Bold)));
+        double width = texts.Sum(t => t.Width) + 10 * (texts.Count - 1) + 16, x = Math.Clamp(px - width / 2, 0, Math.Max(0, w - width));
+        dc.DrawRoundedRectangle(D.Raised.Brush(), D.Hair2.Pen(1), new Rect(x, 0, width, 18), 9, 9);
+        double at = x + 8;
+        foreach (var t in texts) { dc.DrawText(t, new Point(at, 9 - t.Height / 2)); at += t.Width + 10; }
     }
 }
 

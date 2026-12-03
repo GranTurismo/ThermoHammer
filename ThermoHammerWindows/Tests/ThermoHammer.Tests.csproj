@@ -24,6 +24,7 @@
     <Compile Include="..\Engine\BenchmarkUpdateImpact.cs" Link="Engine\BenchmarkUpdateImpact.cs" />
     <Compile Include="..\Engine\Challenges.cs" Link="Engine\Challenges.cs" />
     <Compile Include="..\Engine\CrashText.cs" Link="Engine\CrashText.cs" />
+    <Compile Include="..\Engine\DisplayText.cs" Link="Engine\DisplayText.cs" />
     <Compile Include="..\Engine\MyRuns.cs" Link="Engine\MyRuns.cs" />
     <Compile Include="..\Engine\Native.cs" Link="Engine\Native.cs" />
     <Compile Include="..\Engine\ResultVerdict.cs" Link="Engine\ResultVerdict.cs" />

@@ -1,346 +1,194 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Shapes;
 using ThermoHammer.Engine;
 
 namespace ThermoHammer.UI;
 
 /// <summary>
-/// Two leaderboard runs head to head — the phones' BenchmarkCompareOverlay: who leads overall and by how much, the shape of
-/// both across the five sections, every section as mirrored bars that open into each test's numbers (the better one lit in
-/// its side's colour), and the facts of both machines. The board opens it with both runs loaded.
+/// Two runs from the rankings head to head (redesign polish B1): run A (teal) and run B (ice) side by side — model, OS, the score and
+/// "Verified" — then who is faster overall, the five sections with a bar from the centre toward the leader, each opening into its
+/// tests' numbers, and the facts of both machines. The rankings open it with both runs loaded; Swap and Close are in its footer.
 /// </summary>
 public static class BenchmarkCompareView
 {
-    public static Color ColorA => DualStabilityChart.ColorA;
-    public static Color ColorB => DualStabilityChart.ColorB;
+    public static Color ColorA => D.Teal;
+    public static Color ColorB => D.Ice;
 
-    public static Color Of(Lead lead) => lead == Lead.A ? ColorA : lead == Lead.B ? ColorB : Forge.Ink1;
-
-    private static Color SectionColor(string key) => key switch
-    {
-        "cpu" => BenchColor.Cpu,
-        "mem" => BenchColor.Mem,
-        "gpu" => Forge.PhaseCalibration,
-        "ai" => BenchColor.Ai,
-        _ => Forge.PhaseMeasured,
-    };
-
-    private static bool Lit(Duel d, Lead side) => d.Winner == side || d.Winner == Lead.Even;
-    private static bool Beaten(Duel d, Lead side) => d.Winner is Lead.A or Lead.B && d.Winner != side;
-
-    /// <summary>Which colour is which, kept in view above the scrolling body.</summary>
-    public static FrameworkElement Legend(BenchmarkDto a, BenchmarkDto b)
-    {
-        var row = Ui.HStack(10,
-            Ui.HStack(6, Dot(ColorA), Ui.Text(a.Name, 11, ColorA, Forge.W.Bold).Grow()).Grow(),
-            Ui.Text("VS", 9, Forge.Ink2, Forge.W.Black),
-            Ui.HStack(6, Ui.Text(b.Name, 11, ColorB, Forge.W.Bold, align: TextAlignment.Right).Grow(), Dot(ColorB)).Grow());
-        row.Stretch = false;
-        foreach (FrameworkElement c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
-        return row;
-    }
-
-    private static Ellipse Dot(Color c) => new() { Width = 8, Height = 8, Fill = c.Brush(), VerticalAlignment = VerticalAlignment.Center };
+    public static Color Of(Lead lead) => lead == Lead.A ? ColorA : lead == Lead.B ? ColorB : D.Ink1;
 
     public static FrameworkElement Body(BenchmarkComparison c, BenchmarkDto ea, int rankA, BenchmarkDto eb, int rankB)
     {
-        var col = Ui.VStack(12);
-        col.Children.Add(Ui.HStack(10, DeviceCard(ea, rankA, c.A, "A", ColorA).Grow(),
-            Ui.Text("VS", 10, Forge.Ink2, Forge.W.Black).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
-            DeviceCard(eb, rankB, c.B, "B", ColorB).Grow()));
-        col.Children.Add(Verdict(c, ea.Name, eb.Name));
-        col.Children.Add(Panel(Ui.VStack(4, Ui.Text("PROFILE", 10, Forge.Ink1, Forge.W.Black),
-            Ui.Text("Each axis: the better of the two reaches the edge", 9, Forge.Ink2), new CompareRadar(c.Sections))));
+        bool same = CompareWords.SameModel(ea.Name, eb.Name);
+        var col = Ui.VStack(18);
+        col.Children.Add(Pair(Side(ea, rankA, c.A, same ? "This run" : "Run A", ColorA), Side(eb, rankB, c.B, same ? "That run" : "Run B", ColorB)));
+        col.Children.Add(D.Title(CompareWords.BenchmarkVerdict(c.A.TotalScore, c.B.TotalScore, ea.Name, eb.Name, same), 24));
 
-        // every section as mirrored bars, each opening into its groups and rows
-        var details = new List<FrameworkElement>();
-        var openAll = Ui.Text("OPEN ALL", 9, Forge.PhaseMeasured, Forge.W.Black);
-        void Refresh() => openAll.Text = details.All(d => d.Visibility == Visibility.Visible) ? "CLOSE ALL" : "OPEN ALL";
-        var openAllButton = Ui.Button(openAll, () =>
-        {
-            bool all = details.All(d => d.Visibility == Visibility.Visible);
-            foreach (var d in details) d.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
-            Refresh();
-        }, Colors.Transparent, 6, 6, 4);
-        col.Children.Add(Ui.HStack(8, Ui.Text("SECTION BY SECTION", 10, Forge.Ink1, Forge.W.Black).Align(HorizontalAlignment.Left, VerticalAlignment.Center),
-            Ui.Spacer(), openAllButton).Pad(2, 4, 2, 0));
-        foreach (var s in c.Sections)
-        {
-            var (view, detail) = SectionDuel(s, Refresh);
-            details.Add(detail);
-            col.Children.Add(view);
-        }
+        // the five sections, in the result's order; one missing on both sides isn't listed
+        var sections = SectionScores.Keys.Select(k => c.Sections.FirstOrDefault(s => string.Equals(s.Key, k, StringComparison.OrdinalIgnoreCase)))
+            .Where(s => s != null && (s.ScoreA != null || s.ScoreB != null)).Select(s => s!).ToList();
+        int scaleTo = Math.Max(25, sections.Select(s => CompareWords.Lead(s.ScoreA, s.ScoreB)?.Percent ?? 0).DefaultIfEmpty(0).Max());
+        col.Children.Add(D.Card(Ui.VStack(4, D.Row(8, D.Eyebrow("Section by section").Grow(), D.Caption("click a section for its tests", 12, D.Ink2)),
+            D.Rows(sections.Select(s => SectionRow(s, scaleTo)), 4)), 18));
         col.Children.Add(Facts(c, ea, eb));
         return col;
     }
 
-    private static Border Panel(UIElement child) => Ui.Box(child, Forge.Surface, 16, 16, Forge.Hairline);
-
-    private static FrameworkElement DeviceCard(BenchmarkDto e, int rank, BenchmarkDetail d, string letter, Color color)
+    /// <summary>Two elements in equal columns, 12 apart.</summary>
+    private static Grid Pair(UIElement a, UIElement b)
     {
-        var badge = Ui.Box(Ui.Text(letter, 12, Forge.Bg, Forge.W.Black, align: TextAlignment.Center)
-            .Align(HorizontalAlignment.Center, VerticalAlignment.Center), color, 12).Size(24, 24);
-        var top = Ui.HStack(8, badge, Ui.Spacer(), rank > 0 ? Ui.Text($"#{rank}", 13, Forge.Ink1, Forge.W.Black) : null);
-        top.Stretch = false;
-        var chips = string.Join(" · ", new[] { d.SocModel ?? e.SocModel, d.GpuName ?? e.GpuName }.Where(s => !string.IsNullOrEmpty(s)));
-        var col = Ui.VStack(3, top,
-            Ui.Text(e.Name, 14, Forge.Ink0, Forge.W.Bold, wrap: true).Pad(0, 6, 0, 0),
-            Ui.Text(chips, 9, Forge.Ink0.WithAlpha(0.45), wrap: true),
-            Ui.Text(DeviceInfo.OsLabel(d.Os, d.OsVersion), 9, Forge.Ink0.WithAlpha(0.45)),
-            Ui.Spacer(),
-            Ui.Text(d.TotalScore.N0(), 24, color, Forge.W.Black).Pad(0, 8, 0, 0),
-            Ui.Text("TOTAL POINTS", 8, Forge.Ink2, Forge.W.Bold));
-        return Ui.Box(col, color.WithAlpha(0.07), 16, 14, color.WithAlpha(0.4));
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(b, 2);
+        g.Children.Add(a);
+        g.Children.Add(b);
+        return g;
     }
 
-    private static FrameworkElement Verdict(BenchmarkComparison c, string nameA, string nameB)
+    /// <summary>One side: its dot and letter, the model, its OS, the score big and "Verified" (the rankings keep verified runs only).</summary>
+    private static FrameworkElement Side(BenchmarkDto e, int rank, BenchmarkDetail d, string label, Color color)
     {
-        var color = c.Total.Winner is Lead.A or Lead.B ? Of(c.Total.Winner) : Forge.Ink0;
-        var totals = Ui.HStack(8, Ui.Text(c.A.TotalScore.N0(), 12, ColorA, Forge.W.Black), Ui.Spacer(),
-            Ui.Text("SHARE OF BOTH TOTALS", 8, Forge.Ink2, Forge.W.Bold).Align(HorizontalAlignment.Center, VerticalAlignment.Center), Ui.Spacer(),
-            Ui.Text(c.B.TotalScore.N0(), 12, ColorB, Forge.W.Black));
-        return Panel(Ui.VStack(6,
-            Ui.Text(c.Headline(nameA, nameB), 16, color, Forge.W.Black, wrap: true),
-            Ui.Text(c.SectionsLine(), 10, Forge.Ink1),
-            new CompareSplitBar(c.TotalShareA).Pad(0, 8, 0, 0),
-            totals));
+        var col = Ui.VStack(6,
+            D.Row(8, D.Dot(color, 10), D.Mono(label, 12, color, Forge.W.Bold)),
+            D.Title(e.Name, 18),
+            D.Mono(DeviceInfo.OsLabel(d.Os, d.OsVersion), 12, D.Ink2),
+            D.Row(8, D.Mono(d.TotalScore.N0(), 34, D.Ink0, Forge.W.Bold), D.Caption("points", 13, D.Ink2).Pad(0, 14, 0, 0)),
+            D.Row(6, Ui.Text("✓", 12, D.Teal, Forge.W.Bold), D.Caption(rank > 0 ? $"Verified · #{rank} in the rankings" : "Verified", 12, D.Ink1)));
+        return D.Card(col, 18, color.WithAlpha(0.35));
     }
 
-    private static (FrameworkElement view, FrameworkElement detail) SectionDuel(ComparedSection s, Action changed)
+    /// <summary>
+    /// A section: its name, A's score, a bar from the centre toward the leader in the leader's colour with "+N%", B's score; a section
+    /// one side lacks shows "—" and no bar. A click opens its tests' numbers.
+    /// </summary>
+    private static FrameworkElement SectionRow(ComparedSection s, int scaleTo)
     {
-        var accent = SectionColor(s.Key);
-        var chevron = Ui.Text("▸", 10, Forge.Ink2, align: TextAlignment.Center);
-        var head = Ui.HStack(8,
-            ScoreCell(s.ScoreA, s.Duel, Lead.A).Size(w: 96),
-            new CompareHalfBar(s.ShareA, ColorA, Lit(s.Duel, Lead.A), towardLeft: true, height: 8).Grow(),
-            Ui.VStack(1, Ui.Text(s.Short, 12, accent, Forge.W.Black, align: TextAlignment.Center), chevron).Size(w: 70),
-            new CompareHalfBar(s.ShareB, ColorB, Lit(s.Duel, Lead.B), towardLeft: false, height: 8).Grow(),
-            ScoreCell(s.ScoreB, s.Duel, Lead.B).Size(w: 96));
-        head.Stretch = false;
-        head.Background = Brushes.Transparent;   // the whole line takes the click, not just its text
-        head.Cursor = Cursors.Hand;
-        foreach (FrameworkElement c in head.Children) c.VerticalAlignment = VerticalAlignment.Center;
+        var lead = CompareWords.Lead(s.ScoreA, s.ScoreB);
+        Color? leader = lead is { Even: false } l ? (l.ALeads ? ColorA : ColorB) : null;
+        var chevron = Ui.Text(s.Groups.Count > 0 ? "⌄" : "", 15, D.Ink2);
+        var g = new Grid { Background = Brushes.Transparent, MinHeight = 40 };
+        foreach (var w in new[] { new GridLength(140), new GridLength(84), new GridLength(1, GridUnitType.Star), new GridLength(84), new GridLength(22) })
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        void Put(FrameworkElement e, int column) { e.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(e, column); g.Children.Add(e); }
+        Put(D.Row(8, D.Dot(D.Section(s.Key)), D.Title(D.SectionName(s.Key), 15)), 0);
+        Put(D.Mono(s.ScoreA?.N0() ?? "—", 15, lead is { Even: false, ALeads: true } ? ColorA : D.Ink0, Forge.W.Bold, TextAlignment.Right), 1);
+        Put(new CenterBar(lead, leader, scaleTo) { Height = 28, Margin = new Thickness(12, 0, 12, 0) }, 2);
+        Put(D.Mono(s.ScoreB?.N0() ?? "—", 15, lead is { Even: false, ALeads: false } ? ColorB : D.Ink0, Forge.W.Bold), 3);
+        Put(chevron.Align(HorizontalAlignment.Right, VerticalAlignment.Center), 4);
+        AutomationProperties.SetName(g, $"{D.SectionName(s.Key)}: {s.ScoreA?.N0() ?? "none"} against {s.ScoreB?.N0() ?? "none"}" +
+            (lead is { } x ? x.Even ? ", even" : $", {(x.ALeads ? "A" : "B")} leads by {x.Percent}%" : ""));
 
-        var detail = Ui.VStack(4);
+        var detail = Ui.VStack(8);
         detail.Visibility = Visibility.Collapsed;
-        foreach (var g in s.Groups) detail.Children.Add(GroupDuel(g, accent));
-
-        var box = Ui.Box(Ui.VStack(6, head, detail), Forge.Surface, 14, 12, accent.WithAlpha(0.18));
-        detail.IsVisibleChanged += (_, _) =>
+        detail.Margin = new Thickness(0, 4, 0, 10);
+        foreach (var grp in s.Groups) detail.Children.Add(Group(grp));
+        if (s.Groups.Count > 0)
         {
-            chevron.Text = detail.Visibility == Visibility.Visible ? "▾" : "▸";
-            box.BorderBrush = accent.WithAlpha(detail.Visibility == Visibility.Visible ? 0.45 : 0.18).Brush();
-        };
-        head.MouseLeftButtonUp += (_, _) =>
-        {
-            detail.Visibility = detail.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-            changed();
-        };
-        return (box, detail);
-    }
-
-    private static FrameworkElement ScoreCell(int? score, Duel d, Lead side)
-    {
-        bool won = d.Winner == side;
-        var align = side == Lead.B ? TextAlignment.Right : TextAlignment.Left;
-        var color = won ? Of(side) : Beaten(d, side) ? Forge.Ink0.WithAlpha(0.45) : Forge.Ink0;
-        string note = won ? (d.Advantage is { } p ? BenchmarkComparison.AdvantageText(p) : " ") : d.Winner == Lead.Even ? "EVEN" : " ";
-        return Ui.VStack(1, Ui.Text(score is { } v ? v.N0() : "—", 15, color, Forge.W.Black, align: align),
-            Ui.Text(note, 9, won ? Of(side) : Forge.Ink2, Forge.W.Black, align: align));
-    }
-
-    private static FrameworkElement GroupDuel(ComparedGroup g, Color accent)
-    {
-        var col = Ui.VStack(5);
-        col.Margin = new Thickness(0, 10, 0, 0);
-        col.Children.Add(Mirrored(
-            Ui.Text(g.PointsA is { } a ? $"{a.N0()} PTS" : "", 10, PointsColor(g.Duel, Lead.A), Forge.W.Black, align: TextAlignment.Right),
-            Ui.Text(g.Title.ToUpperInvariant(), 9, accent, Forge.W.Black, wrap: true, align: TextAlignment.Center),
-            Ui.Text(g.PointsB is { } b ? $"{b.N0()} PTS" : "", 10, PointsColor(g.Duel, Lead.B), Forge.W.Black)));
-        if (g.PointsA != null || g.PointsB != null)
-            col.Children.Add(Mirrored(new CompareHalfBar(g.ShareA, ColorA, Lit(g.Duel, Lead.A), true, 4), null,
-                new CompareHalfBar(g.ShareB, ColorB, Lit(g.Duel, Lead.B), false, 4)));
-        foreach (var r in g.Rows)
-            col.Children.Add(Mirrored(Value(r.A, r.Duel, Lead.A), Ui.Text(r.Label, 10, Forge.Ink2, wrap: true, align: TextAlignment.Center),
-                Value(r.B, r.Duel, Lead.B)));
-        return col;
-    }
-
-    private static Color PointsColor(Duel d, Lead side) => d.Winner == side ? Of(side) : Beaten(d, side) ? Forge.Ink0.WithAlpha(0.45) : Forge.Ink1;
-
-    /// <summary>One mirrored line: A toward the middle from the left, the label in the middle, B toward the middle from the right.</summary>
-    private static Grid Mirrored(UIElement? left, UIElement? middle, UIElement? right)
-    {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        void Put(UIElement? e, int column)
-        {
-            if (e == null) return;
-            if (e is FrameworkElement fe && column != 1) fe.Margin = new Thickness(column == 0 ? 0 : 10, 0, column == 0 ? 10 : 0, 0);
-            Grid.SetColumn(e, column);
-            grid.Children.Add(e);
+            g.Cursor = Cursors.Hand;
+            g.MouseLeftButtonUp += (_, _) =>
+            {
+                bool open = detail.Visibility != Visibility.Visible;
+                detail.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                chevron.Text = open ? "⌃" : "⌄";
+            };
         }
-        Put(left, 0);
-        Put(middle, 1);
-        Put(right, 2);
-        return grid;
+        return Ui.VStack(0, g, detail);
     }
 
-    /// <summary>One run's value; the better one lit in its side's colour, with how far ahead it is on the outer side.</summary>
-    private static TextBlock Value(string? text, Duel d, Lead side)
+    /// <summary>A test group inside a section: its title and points on both sides, then each measurement, the better one in its side's colour.</summary>
+    private static FrameworkElement Group(ComparedGroup grp)
     {
-        bool won = d.Winner == side;
-        var color = won ? Of(side) : Beaten(d, side) ? Forge.Ink0.WithAlpha(0.42) : Forge.Ink0.WithAlpha(0.85);
-        var t = Ui.Text("", 11, color, won ? Forge.W.Bold : Forge.W.Regular, wrap: true, align: side == Lead.A ? TextAlignment.Right : TextAlignment.Left);
-        var (family, weight) = Forge.Mono(Forge.W.Black);
-        Run Badge(double p) => new(BenchmarkComparison.AdvantageText(p)) { FontSize = 9, FontFamily = family, FontWeight = weight };
-        t.Inlines.Clear();
-        if (won && side == Lead.A && d.Advantage is { } pa) { t.Inlines.Add(Badge(pa)); t.Inlines.Add(new Run("  ")); }
-        t.Inlines.Add(new Run(text ?? "—"));
-        if (won && side == Lead.B && d.Advantage is { } pb) { t.Inlines.Add(new Run("  ")); t.Inlines.Add(Badge(pb)); }
-        return t;
+        var col = Ui.VStack(6);
+        col.Children.Add(Line(D.Eyebrow(grp.Title), grp.PointsA is { } a ? $"{a.N0()} pts" : "", grp.PointsB is { } b ? $"{b.N0()} pts" : "", grp.Duel, 12));
+        foreach (var r in grp.Rows) col.Children.Add(Line(D.Caption(r.Label, 13), r.A ?? "—", r.B ?? "—", r.Duel, 13));
+        return D.Card(col, 14, null, D.Raised, 12);
     }
 
+    /// <summary>A label and A's and B's values in two right-aligned columns; the better value lit in its side's colour.</summary>
+    private static Grid Line(FrameworkElement label, string a, string b, Duel d, double size)
+    {
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        TextBlock V(string v, Lead side) => D.Mono(v, size, d.Winner == side ? Of(side) : D.Ink1, d.Winner == side ? Forge.W.Bold : Forge.W.Regular, TextAlignment.Right)
+            .Also(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(8, 0, 0, 0); });
+        label.VerticalAlignment = VerticalAlignment.Center;
+        var va = V(a, Lead.A);
+        var vb = V(b, Lead.B);
+        Grid.SetColumn(va, 1);
+        Grid.SetColumn(vb, 2);
+        g.Children.Add(label);
+        g.Children.Add(va);
+        g.Children.Add(vb);
+        return g;
+    }
+
+    /// <summary>Both machines, fact by fact.</summary>
     private static FrameworkElement Facts(BenchmarkComparison c, BenchmarkDto ea, BenchmarkDto eb)
     {
         var rows = new (string label, string? a, string? b)[]
         {
-            ("CHIP", c.A.SocModel, c.B.SocModel),
-            ("GPU", c.A.GpuName, c.B.GpuName),
-            ("SYSTEM", DeviceInfo.OsLabel(c.A.Os, c.A.OsVersion), DeviceInfo.OsLabel(c.B.Os, c.B.OsVersion)),
-            ("BUILD", c.A.OsBuild, c.B.OsBuild),
-            ("APP", c.A.AppVersion, c.B.AppVersion),
-            ("RUN DATE", c.A.Date, c.B.Date),   // UTC, like the phones
-            ("RUNS ON THE BOARD", ea.Runs.ToString(), eb.Runs.ToString()),
+            ("Processor", c.A.SocModel, c.B.SocModel),
+            ("Graphics", c.A.GpuName, c.B.GpuName),
+            ("System", DeviceInfo.OsLabel(c.A.Os, c.A.OsVersion), DeviceInfo.OsLabel(c.B.Os, c.B.OsVersion)),
+            ("Build", c.A.OsBuild, c.B.OsBuild),
+            ("App", c.A.AppVersion, c.B.AppVersion),
+            ("Run date", c.A.Date, c.B.Date),   // UTC, like the phones
+            ("Runs on the rankings", ea.Runs.ToString(), eb.Runs.ToString()),
         };
-        var col = Ui.VStack(6, Ui.Text("DEVICES", 10, Forge.Ink1, Forge.W.Black));
+        var col = Ui.VStack(10, D.Eyebrow("The two machines"));
         foreach (var (label, a, b) in rows)
-            col.Children.Add(Mirrored(Ui.Text(a ?? "—", 10, ColorA.WithAlpha(0.9), wrap: true, align: TextAlignment.Right),
-                Ui.Text(label, 8, Forge.Ink2, Forge.W.Bold, align: TextAlignment.Center),
-                Ui.Text(b ?? "—", 10, ColorB.WithAlpha(0.9), wrap: true)));
-        return Panel(col);
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            var l = D.Caption(label, 13, D.Ink2);
+            var va = D.Mono(a ?? "—", 12, D.Ink0).Also(t => t.TextWrapping = TextWrapping.Wrap);
+            var vb = D.Mono(b ?? "—", 12, D.Ink0).Also(t => t.TextWrapping = TextWrapping.Wrap);
+            Grid.SetColumn(va, 1);
+            Grid.SetColumn(vb, 3);
+            g.Children.Add(l);
+            g.Children.Add(va);
+            g.Children.Add(vb);
+            col.Children.Add(g);
+        }
+        return D.Card(col, 18);
     }
 }
 
-/// <summary>Grows from 0 to 1 once the element is on screen: the bars and the radar draw themselves in.</summary>
-public abstract class RevealElement : FrameworkElement
+/// <summary>
+/// A lead as a bar from the centre: toward A (left) or B (right), in the leader's colour, as long as its lead against [scaleTo] % (the
+/// largest lead of the five), with "+N%" at its tip; "Even" in the middle for a tie; nothing but the centre line when a side is missing.
+/// </summary>
+public sealed class CenterBar(CompareWords.SectionLead? lead, Color? color, int scaleTo) : FrameworkElement
 {
-    public static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(nameof(Progress), typeof(double), typeof(RevealElement),
-        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
-
-    protected RevealElement(int milliseconds)
-    {
-        Loaded += (_, _) => BeginAnimation(ProgressProperty,
-            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-    }
-}
-
-/// <summary>A hexagon of the sections: each axis scaled so the better of the two touches the edge, A drawn over B.</summary>
-public sealed class CompareRadar : RevealElement
-{
-    private readonly List<ComparedSection> sections;
-
-    public CompareRadar(List<ComparedSection> sections) : base(900)
-    {
-        this.sections = sections;
-        Height = 300;
-    }
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
 
     protected override void OnRender(DrawingContext dc)
     {
-        int n = sections.Count;
-        if (n < 3) return;
-        var c = new Point(ActualWidth / 2, ActualHeight / 2);
-        double r = Math.Min(ActualWidth, ActualHeight) / 2 * 0.72;
-        Point At(int i, double f)
+        double w = ActualWidth, h = ActualHeight, mid = w / 2, y = h / 2, bar = 8;
+        if (w < 20) return;
+        dc.DrawRoundedRectangle(D.Ink0.WithAlpha(0.05).Brush(), null, new Rect(0, y - bar / 2, w, bar), bar / 2, bar / 2);
+        dc.DrawLine(D.Hair2.Pen(1), new Point(Math.Round(mid) + 0.5, y - 9), new Point(Math.Round(mid) + 0.5, y + 9));
+        if (lead is not { } l) return;
+        if (l.Even || color is not { } c)
         {
-            double angle = -Math.PI / 2 + 2 * Math.PI * i / n;
-            return new Point(c.X + Math.Cos(angle) * r * f, c.Y + Math.Sin(angle) * r * f);
+            dc.DrawText("Even", 11, D.Ink2, new Point(mid, y - 10), 0.5, 1, Forge.W.Medium);
+            return;
         }
-        StreamGeometry Polygon(IReadOnlyList<double> fractions)
-        {
-            var g = new StreamGeometry();
-            using (var ctx = g.Open())
-            {
-                ctx.BeginFigure(At(0, fractions[0]), true, true);
-                for (int i = 1; i < n; i++) ctx.LineTo(At(i, fractions[i]), true, true);
-            }
-            g.Freeze();
-            return g;
-        }
-        for (int level = 1; level <= 4; level++)
-            dc.DrawGeometry(null, new Pen(Forge.Ink0.WithAlpha(level == 4 ? 0.16 : 0.06).Brush(), 1), Polygon(Enumerable.Repeat(level / 4.0, n).ToList()));
-        var spoke = new Pen(Forge.Ink0.WithAlpha(0.07).Brush(), 1);
-        for (int i = 0; i < n; i++) dc.DrawLine(spoke, c, At(i, 1));
-
-        void Shape(IEnumerable<double> shares, Color color)
-        {
-            var f = shares.Select(s => s * Progress).ToList();
-            dc.DrawGeometry(color.WithAlpha(0.16).Brush(), new Pen(color.Brush(), 2) { LineJoin = PenLineJoin.Round }, Polygon(f));
-            for (int i = 0; i < n; i++) dc.DrawEllipse(color.Brush(), null, At(i, f[i]), 3, 3);
-        }
-        Shape(sections.Select(s => s.ShareB), BenchmarkCompareView.ColorB);
-        Shape(sections.Select(s => s.ShareA), BenchmarkCompareView.ColorA);
-        for (int i = 0; i < n; i++)
-            dc.DrawText(sections[i].Short, 11, BenchmarkCompareView.Of(sections[i].Duel.Winner), At(i, 1.2), 0.5, 0.5, Forge.W.Black);
-    }
-}
-
-/// <summary>One side's half of a mirrored bar: A grows from the middle to the left, B to the right.</summary>
-public sealed class CompareHalfBar : RevealElement
-{
-    private readonly double share;
-    private readonly Color color;
-    private readonly bool strong, towardLeft;
-
-    public CompareHalfBar(double share, Color color, bool strong, bool towardLeft, double height) : base(700)
-    {
-        this.share = share;
-        this.color = color;
-        this.strong = strong;
-        this.towardLeft = towardLeft;
-        Height = height;
-        VerticalAlignment = VerticalAlignment.Center;
-    }
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(Forge.Ink0.WithAlpha(0.05).Brush(), null, new Rect(0, 0, w, h), h / 2, h / 2);
-        double fw = w * Math.Clamp(share, 0, 1) * Progress;
-        if (fw <= 0) return;
-        dc.DrawRoundedRectangle(color.WithAlpha(strong ? 1 : 0.4).Brush(), null, new Rect(towardLeft ? w - fw : 0, 0, fw, h), h / 2, h / 2);
-    }
-}
-
-/// <summary>The totals as one bar: A's share from the left, B's from the right.</summary>
-public sealed class CompareSplitBar : RevealElement
-{
-    private readonly double shareA;
-
-    public CompareSplitBar(double shareA) : base(800)
-    {
-        this.shareA = shareA;
-        Height = 12;
-    }
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double w = ActualWidth, h = ActualHeight, gap = 2;
-        double f = Math.Clamp(0.5 + (shareA - 0.5) * Progress, 0.02, 0.98);
-        double wa = (w - gap) * f;
-        var a = BenchmarkCompareView.ColorA;
-        var b = BenchmarkCompareView.ColorB;
-        dc.DrawRoundedRectangle(new LinearGradientBrush(a.WithAlpha(0.55), a, 0), null, new Rect(0, 0, wa, h), h / 2, h / 2);
-        dc.DrawRoundedRectangle(new LinearGradientBrush(b, b.WithAlpha(0.55), 0), null, new Rect(wa + gap, 0, Math.Max(0, w - wa - gap), h), h / 2, h / 2);
+        var label = Forge.Text(CompareWords.LeadText(l), 12, c, Forge.W.Bold);
+        double room = mid - label.Width - 8;
+        double len = Math.Max(bar, Math.Min(room, mid * Math.Min(1, l.Percent / (double)Math.Max(1, scaleTo))));
+        var r = l.ALeads ? new Rect(mid - len, y - bar / 2, len, bar) : new Rect(mid, y - bar / 2, len, bar);
+        dc.DrawRoundedRectangle(c.Brush(), null, r, bar / 2, bar / 2);
+        double tx = l.ALeads ? r.Left - 6 - label.Width : r.Right + 6;
+        dc.DrawText(label, new Point(tx, y - label.Height / 2));
     }
 }

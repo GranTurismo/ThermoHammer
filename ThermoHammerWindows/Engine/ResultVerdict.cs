@@ -57,7 +57,7 @@ public static class ResultVerdict
     }
 
     /// <summary>"14,820 points" — the headline when there is nothing to compare with and no highlight.</summary>
-    public static string ScoreLine(int total) => $"{total.ToString("N0", CultureInfo.InvariantCulture)} points";
+    public static string ScoreLine(int total) => Num.Points(total);
 
     /// <summary>
     /// The verdict for a run of [total] points against its model ([stats] null: offline or the request failed). [countedInStats]: the run
@@ -77,21 +77,33 @@ public static class ResultVerdict
         {
             case VerdictState.First:
                 // "first on the board" is only true once this run is on it (submitted and verified)
-                return new Verdict(state, others, countedInStats ? $"First {model} on the board" : $"No other {model} on the board yet",
-                    VerdictTone.Good, highlight ?? ScoreLine(total), null, null);
+                return new Verdict(state, others, Pill(state, others, countedInStats), VerdictTone.Good, highlight ?? ScoreLine(total), null, null);
             case VerdictState.Few:
-                return new Verdict(state, others, $"{others} other {model} {(others == 1 ? "run" : "runs")} so far", VerdictTone.Neutral,
-                    highlight ?? MedianHeadline(), null, null);
+                return new Verdict(state, others, Pill(state, others, countedInStats), VerdictTone.Neutral, highlight ?? MedianHeadline(), null, null);
             case VerdictState.Fastest:
-                return new Verdict(state, others, $"Among the fastest {model}s", VerdictTone.Good, highlight ?? MedianHeadline(), null, null);
+                return new Verdict(state, others, Pill(state, others, countedInStats), VerdictTone.Good, highlight ?? MedianHeadline(), null, null);
             case VerdictState.Normal:
-                return new Verdict(state, others, "Normal for this model", VerdictTone.Good, highlight ?? MedianHeadline(), null, null);
+                return new Verdict(state, others, Pill(state, others, countedInStats), VerdictTone.Good, highlight ?? MedianHeadline(), null, null);
             default:
                 int better = Better(total, stats.Median);
-                return new Verdict(state, others, "Below typical for this model", VerdictTone.Attention,
+                return new Verdict(state, others, Pill(state, others, countedInStats), VerdictTone.Attention,
                     $"Your {model} can do about {better}% better", better, null);
         }
     }
+
+    /// <summary>
+    /// The pill's words — never the model's name, so the pill stays on one line whatever the model is called (the name is in the title).
+    /// The same strings on Android, iOS and Windows. Null: no pill (no statistics).
+    /// </summary>
+    public static string? Pill(VerdictState state, int others, bool countedInStats) => state switch
+    {
+        VerdictState.First => countedInStats ? "First of its model on the board" : "No others of this model yet",
+        VerdictState.Few => others == 1 ? "1 other run of this model" : $"{others} other runs of this model",
+        VerdictState.Fastest => "Among the fastest of this model",
+        VerdictState.Normal => "Normal for this model",
+        VerdictState.Below => "Below typical for this model",
+        _ => null,
+    };
 
     /// <summary>The PC check's verdict line: typical, below typical, or not enough runs yet (null offline).</summary>
     public static string? CheckLine(VerdictState state, string model) => state switch

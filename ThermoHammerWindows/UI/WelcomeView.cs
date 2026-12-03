@@ -25,16 +25,16 @@ public sealed class WelcomeView : Grid
     [
         new("THERMOHAMMER", "The benchmark that tells the truth",
             "Five sections, scored on our server, the same test on every device — and the only one that also tells you when your PC gets too hot to keep up.",
-            Forge.PhaseMeasured),
+            D.Teal),
         new("01 · FIVE SECTIONS", "One honest score",
             "Processor, memory and storage, 3D graphics with ray tracing, everyday apps, and AI image and sound models on the CPU and the GPU. Each test is 9,000 points on a Snapdragon 8 Elite phone.",
             Ramp.At(0.25)),
         new("02 · SAME WORK EVERYWHERE", "Byte-identical on every platform",
             "Windows, Android, iPhone and Mac run the very same C++, the same 3D scenes and the same AI models. A score means the same thing on every device.",
-            Forge.PhaseCooldown),
+            D.Ice),
         new("03 · CAN'T BE GAMED", "Scored where no one can tune for it",
             "Makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, nothing else running, no power saving — reach the rankings.",
-            Forge.PhaseCalibration),
+            D.Gpu),
         new("04 · HOW IT COMPARES", "Is your PC as fast as it should be?",
             "Every run is compared with other units of your model and with your own past runs. If it's slower, you find out why: heat, background apps, a full drive or an update.",
             Ramp.At(0.5)),
@@ -177,8 +177,9 @@ public sealed class WelcomeArt : Instrument
         dc.Pop();
     }
 
+    /// <summary>The illustrations' words: the kit's caption type (Space Grotesk), plain sentence case.</summary>
     private static void Label(DrawingContext dc, string s, Point at, Color c, double size, bool bold = false, double ax = 0, double ay = 0) =>
-        dc.DrawText(s, size, c, at, ax, ay, bold ? Forge.W.Black : Forge.W.Bold, tracking: size * 0.06);
+        dc.DrawText(s, size + 2, c, at, ax, ay, bold ? Forge.W.Bold : Forge.W.Medium, display: true);
 
     /// <summary>The instrument: rings of the thermal ramp turning around a glowing core, a strike every few seconds.</summary>
     private static void Reactor(DrawingContext dc, double w, double h, double t, double a)
@@ -235,8 +236,8 @@ public sealed class WelcomeArt : Instrument
     /// <summary>Five tiles (three above two) light up one after another, each running its own little workload, the total counting up.</summary>
     private static void Sections(DrawingContext dc, double w, double h, double t, double a)
     {
-        string[] names = ["CPU", "MEM", "GPU", "UX", "AI"];
-        Color[] colors = [BenchColor.Cpu, BenchColor.Mem, Forge.PhaseCalibration, Forge.PhaseMeasured, BenchColor.Ai];
+        string[] names = ["Processor", "Memory", "Graphics", "Everyday", "AI"];
+        Color[] colors = [BenchColor.Cpu, BenchColor.Mem, D.Gpu, D.Teal, BenchColor.Ai];
         double gap = 10, tileH = (h * 0.72 - gap) / 2;
         for (int i = 0; i < names.Length; i++)
         {
@@ -244,7 +245,7 @@ public sealed class WelcomeArt : Instrument
             double tileW = (w - gap * (perRow - 1)) / perRow;
             double p = Stage(a, i * 0.09, 0.4), x = k * (tileW + gap), y = (i < 3 ? 0 : tileH + gap) + (1 - p) * 30;
             var rect = new Rect(x, y, tileW, tileH);
-            dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(p).Brush(), colors[i].WithAlpha(0.55 * p).Pen(1), rect, 14, 14);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), colors[i].WithAlpha(0.55 * p).Pen(1), rect, 14, 14);
             Label(dc, names[i], new Point(x + 12, y + 10), colors[i].WithAlpha(p), 11);
             int bars = 7;
             double bw = (tileW - 24) / (bars * 1.6);
@@ -256,21 +257,21 @@ public sealed class WelcomeArt : Instrument
         }
         int total = (int)(36026 * Stage(a, 0.45, 0.55));   // about the reference phone's total
         double ty = h * 0.80;
-        Label(dc, "TOTAL", new Point(0, ty), Forge.Ink2, 10);
+        Label(dc, "Total", new Point(0, ty), Forge.Ink2, 10);
         Label(dc, total.N0(), new Point(0, ty + 14), Forge.Ink0, 30, true);
-        Label(dc, "CPU + MEM + GPU + UX + AI", new Point(w * 0.42, ty + 26), Forge.Ink2, 9);
+        Label(dc, "five sections, one score", new Point(w * 0.42, ty + 26), Forge.Ink2, 9);
     }
 
     /// <summary>The same packets, in the same order, flowing from one seed into a PC, an Android phone, an iPhone and a Mac.</summary>
     private static void SameWork(DrawingContext dc, double w, double h, double t, double a)
     {
-        Color[] packet = [BenchColor.Cpu, BenchColor.Mem, Forge.PhaseCalibration, Forge.PhaseMeasured, BenchColor.Ai];
+        Color[] packet = [BenchColor.Cpu, BenchColor.Mem, D.Gpu, D.Teal, BenchColor.Ai];
         var src = new Point(w / 2, h * 0.12);
-        dc.DrawRoundedRectangle(Forge.Surface.Brush(), Forge.PhaseCooldown.WithAlpha(0.6).Pen(1), new Rect(src.X - 62, src.Y - 16, 124, 32), 10, 10);
-        Label(dc, "ONE TEST · ONE SEED", src, Forge.PhaseCooldown, 9, ax: 0.5, ay: 0.5);
+        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Ice.WithAlpha(0.6).Pen(1), new Rect(src.X - 62, src.Y - 16, 124, 32), 10, 10);
+        Label(dc, "One test, one seed", src, D.Ice, 9, ax: 0.5, ay: 0.5);
         double devY = h * 0.62;
         double[] xs = [w * 0.13, w * 0.38, w * 0.62, w * 0.87];
-        string[] names = ["WINDOWS", "ANDROID", "iPHONE", "MAC"];
+        string[] names = ["Windows", "Android", "iPhone", "Mac"];
         int[] kinds = [3, 0, 1, 2];
         for (int k = 0; k < 4; k++)
         {
@@ -290,7 +291,7 @@ public sealed class WelcomeArt : Instrument
             Device(dc, kinds[k], new Point(x, devY), p);
             Label(dc, names[k], new Point(x, devY + 70), Forge.Ink1.WithAlpha(p), 9, ax: 0.5, ay: 0.5);
             string shown = "26f8354e"[..(int)(8 * Stage(a, 0.55 + k * 0.05, 0.35))];
-            Label(dc, shown, new Point(x, devY), Forge.PhaseCooldown.WithAlpha(p), 9, ax: 0.5, ay: 0.5);
+            Label(dc, shown, new Point(x, devY), D.Ice.WithAlpha(p), 9, ax: 0.5, ay: 0.5);
         }
         Label(dc, "same code · same scenes · same models · same result", new Point(w / 2, h * 0.97), Forge.Ink2.WithAlpha(a), 9, ax: 0.5, ay: 0.5);
     }
@@ -301,25 +302,25 @@ public sealed class WelcomeArt : Instrument
         if (kind < 2)
         {
             var r = new Rect(c.X - 27, c.Y - 56, 54, 112);
-            dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 12, 12);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 12, 12);
             if (kind == 0) dc.DrawEllipse(col.Brush(), null, new Point(c.X, r.Y + 8), 2.5, 2.5);
             else dc.DrawRoundedRectangle(col.Brush(), null, new Rect(c.X - 9, r.Y + 6, 18, 5), 3, 3);
         }
         else if (kind == 2)
         {
             var r = new Rect(c.X - 46, c.Y - 36, 92, 60);
-            dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 6, 6);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 6, 6);
             dc.DrawRoundedRectangle(col.Brush(), null, new Rect(r.X - 10, r.Bottom + 2, r.Width + 20, 5), 3, 3);
         }
         else
         {
             // a monitor on a stand, and the Windows logo's four panes
             var r = new Rect(c.X - 46, c.Y - 40, 92, 62);
-            dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 4, 4);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 4, 4);
             dc.DrawLine(col.Pen(2), new Point(c.X, r.Bottom), new Point(c.X, r.Bottom + 10));
             dc.DrawRoundedRectangle(col.Brush(), null, new Rect(c.X - 18, r.Bottom + 10, 36, 4), 2, 2);
             for (int q = 0; q < 4; q++)
-                dc.DrawRectangle(Forge.PhasePreFlight.WithAlpha(0.35 * p).Brush(), null, new Rect(c.X - 11 + q % 2 * 12, r.Y + 8 + q / 2 * 12, 10, 10));
+                dc.DrawRectangle(D.Amber.WithAlpha(0.35 * p).Brush(), null, new Rect(c.X - 11 + q % 2 * 12, r.Y + 8 + q / 2 * 12, 10, 10));
         }
     }
 
@@ -332,11 +333,11 @@ public sealed class WelcomeArt : Instrument
         for (int u = 0; u < 3; u++)
         {
             var r = new Rect(srv.X - 38, srv.Y - 46 + u * 32, 76, 26);
-            dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(a).Brush(), Forge.PhaseCalibration.WithAlpha(0.6 * a).Pen(1), r, 6, 6);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(a).Brush(), D.Gpu.WithAlpha(0.6 * a).Pen(1), r, 6, 6);
             for (int l = 0; l < 3; l++)
             {
                 bool on = Math.Sin(t * 5 + u * 1.7 + l * 2.3) > 0.2;
-                dc.DrawEllipse((on ? Forge.PhaseMeasured : Forge.Ink2).WithAlpha(a).Brush(), null, new Point(r.X + 12 + l * 9, r.Y + 13), 2.5, 2.5);
+                dc.DrawEllipse((on ? D.Teal : Forge.Ink2).WithAlpha(a).Brush(), null, new Point(r.X + 12 + l * 9, r.Y + 13), 2.5, 2.5);
             }
         }
         double y = pc.Y;
@@ -345,19 +346,19 @@ public sealed class WelcomeArt : Instrument
         for (int j = 0; j < 3; j++)
         {
             double u = (t * 0.45 + j / 3.0) % 1, x = pc.X + 50 + u * (srv.X - pc.X - 96);
-            dc.DrawRoundedRectangle(Forge.PhaseCalibration.WithAlpha(a * Math.Sin(u * Math.PI)).Brush(), null, new Rect(x - 9, y - 6, 18, 12), 3, 3);
+            dc.DrawRoundedRectangle(D.Gpu.WithAlpha(a * Math.Sin(u * Math.PI)).Brush(), null, new Rect(x - 9, y - 6, 18, 12), 3, 3);
         }
         var lc = new Point(w / 2, y - 22);
-        dc.DrawGeometry(null, Forge.PhaseCalibration.WithAlpha(a).Pen(2), ArcAt(new Point(lc.X, lc.Y - 4), 7, 180, 180));
-        dc.DrawRoundedRectangle(Forge.PhaseCalibration.WithAlpha(a).Brush(), null, new Rect(lc.X - 10, lc.Y - 4, 20, 15), 3, 3);
-        Label(dc, "SIGNED · SCORED ON THE SERVER", new Point(w / 2, y + 22), Forge.Ink2.WithAlpha(a), 9, ax: 0.5, ay: 0.5);
-        string[] checks = ["STARTED COOL", "NOTHING ELSE RUNNING", "IN FRONT THE WHOLE RUN", "NO POWER SAVING"];
+        dc.DrawGeometry(null, D.Gpu.WithAlpha(a).Pen(2), ArcAt(new Point(lc.X, lc.Y - 4), 7, 180, 180));
+        dc.DrawRoundedRectangle(D.Gpu.WithAlpha(a).Brush(), null, new Rect(lc.X - 10, lc.Y - 4, 20, 15), 3, 3);
+        Label(dc, "Signed, scored on the server", new Point(w / 2, y + 22), Forge.Ink2.WithAlpha(a), 9, ax: 0.5, ay: 0.5);
+        string[] checks = ["Started cool", "Nothing else running", "In front the whole run", "No power saving"];
         for (int i = 0; i < checks.Length; i++)
         {
             double p = Stage(a, 0.3 + i * 0.13, 0.3), cy = h * 0.62 + i * 26, x0 = w * 0.18;
-            dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(p).Brush(), null, new Rect(x0, cy - 10, w * 0.64, 21), 7, 7);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), null, new Rect(x0, cy - 10, w * 0.64, 21), 7, 7);
             bool ok = p >= 1;
-            dc.DrawEllipse((ok ? Forge.PhaseMeasured : Forge.Ink2).WithAlpha(p).Brush(), null, new Point(x0 + 14, cy), 6, 6);
+            dc.DrawEllipse((ok ? D.Teal : Forge.Ink2).WithAlpha(p).Brush(), null, new Point(x0 + 14, cy), 6, 6);
             if (ok)
             {
                 var tick = new StreamGeometry();
@@ -402,16 +403,16 @@ public sealed class WelcomeArt : Instrument
         dc.DrawGeometry(fill, null, area);
         dc.DrawRectangle(Ramp.At(0.25).WithAlpha(0.12 * grow).Brush(), null, new Rect(0.47 * w, bas - hh, 0.16 * w, hh));
         dc.DrawLine(Forge.Ink0.WithAlpha(0.6 * grow).Pen(1.5), new Point(0.55 * w, bas - hh * 1.05), new Point(0.55 * w, bas));
-        Label(dc, "TYPICAL", new Point(0.55 * w, bas - hh * 1.12), Forge.Ink1.WithAlpha(grow), 9, ax: 0.5, ay: 0.5);
+        Label(dc, "Typical", new Point(0.55 * w, bas - hh * 1.12), Forge.Ink1.WithAlpha(grow), 9, ax: 0.5, ay: 0.5);
         dc.DrawLine(Forge.Ink2.Pen(1), new Point(0, bas), new Point(w, bas));
         double you = 0.08 + (0.36 - 0.08) * Stage(a, 0.45, 0.4) + 0.004 * Math.Sin(t * 2), ux = you * w;
         var accent = Ramp.At(0.5);
         dc.DrawLine(accent.Pen(2), new Point(ux, bas - hh * 0.6), new Point(ux, bas));
         dc.DrawEllipse(accent.Brush(), null, new Point(ux, bas - hh * 0.6), 6, 6);
-        Label(dc, "YOU · 86%", new Point(ux, bas - hh * 0.6 - 16), accent, 10, true, 0.5, 0.5);
+        Label(dc, "You · 86%", new Point(ux, bas - hh * 0.6 - 16), accent, 10, true, 0.5, 0.5);
         double rr = Stage(a, 0.8, 0.25);
         var box = new Rect(0, bas + 18 + (1 - rr) * 12, w, 54);
-        dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(rr).Brush(), accent.WithAlpha(0.5 * rr).Pen(1), box, 10, 10);
+        dc.DrawRoundedRectangle(D.Surface.WithAlpha(rr).Brush(), accent.WithAlpha(0.5 * rr).Pen(1), box, 10, 10);
         Label(dc, "▲ GPU 18% BELOW OTHER UNITS", new Point(12, box.Y + 9), Ramp.At(0.85).WithAlpha(rr), 10, true);
         Label(dc, "It throttled. Check the fans and the vents.", new Point(12, box.Y + 28), Forge.Ink1.WithAlpha(rr), 10);
     }
@@ -420,7 +421,7 @@ public sealed class WelcomeArt : Instrument
     private static void Heat(DrawingContext dc, double w, double h, double t, double a)
     {
         double top = h * 0.1, bottom = h * 0.78;
-        for (int g = 0; g <= 4; g++) { double y = top + (bottom - top) * g / 4; dc.DrawLine(Forge.Hairline.Pen(1), new Point(0, y), new Point(w, y)); }
+        for (int g = 0; g <= 4; g++) { double y = top + (bottom - top) * g / 4; dc.DrawLine(D.Hair2.Pen(1), new Point(0, y), new Point(w, y)); }
         double sweep = Math.Min(1, t % 7 / 6), onset = 0.42;
         double Perf(double x) => x < onset ? 0.92 - 0.02 * Math.Sin(x * 30) : 0.92 - 0.34 * (1 - Math.Exp(-(x - onset) * 6)) - 0.02 * Math.Sin(x * 30);
         static double Temp(double x) => 0.15 + 0.7 * (1 - Math.Exp(-x * 3.2));
@@ -443,14 +444,14 @@ public sealed class WelcomeArt : Instrument
         tg.GradientStops.Add(new GradientStop(Ramp.At(0.55), 0.5));
         tg.GradientStops.Add(new GradientStop(Ramp.At(0.85), 1));
         dc.DrawGeometry(null, new Pen(tg, 2.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, tp);
-        dc.DrawGeometry(null, Forge.PhaseMeasured.Pen(2.5, cap: PenLineCap.Round), pp);
+        dc.DrawGeometry(null, D.Teal.Pen(2.5, cap: PenLineCap.Round), pp);
         if (sweep > onset)
         {
             double ox = onset * w;
             dc.DrawLine(Ramp.At(0.85).WithAlpha(0.8).Pen(1.5, new DashStyle([5, 4], 0)), new Point(ox, top), new Point(ox, bottom));
-            Label(dc, "THROTTLING STARTS · 4:12", new Point(ox + 6, top + 2), Ramp.At(0.85), 9, true);
+            Label(dc, "Slows down at 4:12", new Point(ox + 6, top + 2), Ramp.At(0.85), 9, true);
         }
-        Label(dc, "PERFORMANCE", new Point(0, bottom + 12), Forge.PhaseMeasured, 10, true);
-        Label(dc, "TEMPERATURE", new Point(w * 0.5, bottom + 12), Ramp.At(0.6), 10, true);
+        Label(dc, "Speed", new Point(0, bottom + 12), D.Teal, 10, true);
+        Label(dc, "Temperature", new Point(w * 0.5, bottom + 12), Ramp.At(0.6), 10, true);
     }
 }

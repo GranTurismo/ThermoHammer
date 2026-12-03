@@ -30,7 +30,7 @@ public static class ShareLinks
     }
 
     /// <summary>"12,345" — the app's thousands separators whatever the PC's region.</summary>
-    public static string Points(int v) => v.ToString("N0", CultureInfo.InvariantCulture);
+    public static string Points(int v) => Num.Group(v);
 
     /// <summary>A capacity as the texts give it: a whole percent.</summary>
     public static string Percent(double v) => Math.Round(v, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);

@@ -27,9 +27,7 @@ public static class Forge
     public static readonly Color Ink1 = Hex(0x9FB4BC);      // secondary text
     public static readonly Color Ink2 = Hex(0x5A6B73);      // engraved labels / annotations
 
-    public static readonly Color PhasePreFlight = Hex(0x4A9EFF);   // signal blue
     public static readonly Color PhaseCooldown = Hex(0x5BC8FF);    // ice blue — shedding heat
-    public static readonly Color PhaseWarmup = Hex(0x5A6B73);      // dormant steel
     public static readonly Color PhaseCalibration = Hex(0x9D7BFF); // arc violet
     public static readonly Color PhaseMeasured = Hex(0x3DE8C2);    // forge teal
 
@@ -54,12 +52,6 @@ public static class Forge
         return p;
     }
 
-    public static Color PhaseColor(RunPhase p) => p switch
-    {
-        RunPhase.Cooldown => PhaseCooldown, RunPhase.Warmup => PhaseWarmup, RunPhase.Calibration => PhaseCalibration,
-        RunPhase.Measured => PhaseMeasured, _ => Ink2,
-    };
-
     public static Color ThermalColor(ThermalLevel t) => t switch
     {
         ThermalLevel.Fair => Ramp.At(0.30), ThermalLevel.Serious => Ramp.At(0.62), ThermalLevel.Critical => Ramp.At(0.85), _ => Ramp.At(0.05),
@@ -67,13 +59,7 @@ public static class Forge
 
     public static Color AttributionColor(Attribution a) => a switch
     {
-        Attribution.Thermal => Ramp.At(0.62), Attribution.Contention => PhasePreFlight, Attribution.Unknown => Ink2, _ => Ramp.At(0.05),
-    };
-
-    public static string AttributionLabel(Attribution a) => a switch
-    {
-        Attribution.Thermal => "THERMAL / POWER LIMIT", Attribution.Contention => "EXTERNAL LOAD", Attribution.Unknown => "TELEMETRY LIMITED",
-        _ => "CLEAN RUN",
+        Attribution.Thermal => Ramp.At(0.62), Attribution.Contention => D.Amber, Attribution.Unknown => Ink2, _ => Ramp.At(0.05),
     };
 
     // ── typography — the phones' bundled JetBrains Mono + Space Grotesk ──
@@ -136,8 +122,10 @@ public static class Forge
 
     // ── number formatting (the phones' "1,234") ──
 
-    public static string N0(this int v) => v.ToString("N0", CultureInfo.InvariantCulture);
-    public static string N0(this double v) => v.ToString("N0", CultureInfo.InvariantCulture);
+    /// <summary>Every grouped number on screen: <see cref="Num.Group(long, CultureInfo?)"/>.</summary>
+    public static string N0(this int v) => Num.Group(v);
+    public static string N0(this long v) => Num.Group(v);
+    public static string N0(this double v) => Num.Group(v);
     public static string F(this double v, int d = 1) => v.ToString("F" + d, CultureInfo.InvariantCulture);
 }
 
@@ -271,10 +259,6 @@ public static class Ui
         return t;
     }
 
-    /// <summary>Engraved instrument label — uppercase spaced mono.</summary>
-    public static FrameworkElement Engraved(string s, Color? color = null, double size = 9) =>
-        new EngravedText { Label = s.ToUpperInvariant(), Color = color ?? Forge.Ink2, Size = size };
-
     public static Flex VStack(double spacing, params UIElement?[] children) => Stack(false, spacing, children);
     public static Flex HStack(double spacing, params UIElement?[] children) => Stack(true, spacing, children);
 
@@ -312,15 +296,6 @@ public static class Ui
             Child = child, Background = (bg ?? Colors.Transparent).Brush(), CornerRadius = new CornerRadius(radius),
             Padding = new Thickness(pad), BorderBrush = stroke?.Brush(), BorderThickness = new Thickness(stroke != null ? strokeWidth : 0),
         };
-    }
-
-    /// <summary>A surface card with the instrument-bezel corner ticks.</summary>
-    public static FrameworkElement Card(UIElement child, double pad = 12, Color? bg = null, double radius = 12)
-    {
-        var g = new Grid();
-        g.Children.Add(Box(child, bg ?? Forge.Surface, radius, pad));
-        g.Children.Add(new CornerTicks());
-        return g;
     }
 
     /// <summary>A flat button: label on a fill, a hand cursor, and a lighter fill under the pointer.</summary>
@@ -393,26 +368,6 @@ public static class Ui
     }
 }
 
-/// <summary>Instrument-bezel L marks at the four corners, instead of a full border.</summary>
-public sealed class CornerTicks : FrameworkElement
-{
-    public Color Color { get; set; } = Forge.Ink2.WithAlpha(0.6);
-    public double TickLen { get; set; } = 10;
-
-    public CornerTicks() { IsHitTestVisible = false; }
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double l = TickLen, w = ActualWidth, h = ActualHeight;
-        var pen = Color.Pen(1);
-        void L(double x0, double y0, double x1, double y1) => dc.DrawLine(pen, new Point(x0, y0), new Point(x1, y1));
-        L(0.5, 0.5, l, 0.5); L(0.5, 0.5, 0.5, l);
-        L(w - 0.5, 0.5, w - l, 0.5); L(w - 0.5, 0.5, w - 0.5, l);
-        L(0.5, h - 0.5, l, h - 0.5); L(0.5, h - 0.5, 0.5, h - l);
-        L(w - 0.5, h - 0.5, w - l, h - 0.5); L(w - 0.5, h - 0.5, w - 0.5, h - l);
-    }
-}
-
 /// <summary>Uppercase spaced mono — the instrument's engraved labels (letter spacing, which TextBlock can't do).</summary>
 public sealed class EngravedText : FrameworkElement
 {
@@ -432,18 +387,4 @@ public sealed class EngravedText : FrameworkElement
 
     protected override void OnRender(DrawingContext dc) =>
         dc.DrawText(Label, Size, Color, new Point(0, 0), w: Weight, tracking: Tracking);
-}
-
-/// <summary>Status LED — hollow (pending) vs solid (result).</summary>
-public sealed class StatusLed : FrameworkElement
-{
-    public Color Color { get; set; }
-    public bool Active { get; set; } = true;
-    public StatusLed(Color c, double size = 8) { Color = c; Width = Height = size; }
-    protected override void OnRender(DrawingContext dc)
-    {
-        double r = Math.Min(ActualWidth, ActualHeight) / 2;
-        var c = new Point(ActualWidth / 2, ActualHeight / 2);
-        dc.DrawEllipse(Active ? Color.Brush() : null, Color.WithAlpha(0.5).Pen(1.5), c, r - 0.75, r - 0.75);
-    }
 }

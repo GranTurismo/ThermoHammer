@@ -38,10 +38,10 @@ public class VerdictTests
     {
         var v = ResultVerdict.Of(14000, Twenty with { Runs = 0 }, false, Model);
         Assert.Equal(VerdictState.First, v.State);
-        Assert.Equal("No other ThinkPad X1 on the board yet", v.Pill);
+        Assert.Equal("No others of this model yet", v.Pill);
         Assert.Equal(VerdictTone.Good, v.Tone);
         // once this run is on the board (submitted and verified), it is the first
-        Assert.Equal("First ThinkPad X1 on the board", ResultVerdict.Of(14000, Twenty with { Runs = 1 }, true, Model).Pill);
+        Assert.Equal("First of its model on the board", ResultVerdict.Of(14000, Twenty with { Runs = 1 }, true, Model).Pill);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class VerdictTests
     {
         var v = ResultVerdict.Of(14000, Twenty with { Runs = 4 }, false, Model);
         Assert.Equal(VerdictState.Few, v.State);
-        Assert.Equal("4 other ThinkPad X1 runs so far", v.Pill);
+        Assert.Equal("4 other runs of this model", v.Pill);
         Assert.Equal(VerdictTone.Neutral, v.Tone);
     }
 
@@ -81,7 +81,27 @@ public class VerdictTests
     [Fact]
     public void One_other_run_is_singular()
     {
-        Assert.Equal("1 other ThinkPad X1 run so far", ResultVerdict.Of(14000, Twenty with { Runs = 1 }, false, Model).Pill);
+        Assert.Equal("1 other run of this model", ResultVerdict.Of(14000, Twenty with { Runs = 1 }, false, Model).Pill);
+    }
+
+    [Fact]
+    public void The_pill_never_names_the_model()
+    {
+        // the A1 table: the same strings on every platform
+        Assert.Equal("First of its model on the board", ResultVerdict.Pill(VerdictState.First, 0, countedInStats: true));
+        Assert.Equal("No others of this model yet", ResultVerdict.Pill(VerdictState.First, 0, countedInStats: false));
+        Assert.Equal("1 other run of this model", ResultVerdict.Pill(VerdictState.Few, 1, false));
+        Assert.Equal("3 other runs of this model", ResultVerdict.Pill(VerdictState.Few, 3, false));
+        Assert.Equal("Among the fastest of this model", ResultVerdict.Pill(VerdictState.Fastest, 20, false));
+        Assert.Equal("Normal for this model", ResultVerdict.Pill(VerdictState.Normal, 20, false));
+        Assert.Equal("Below typical for this model", ResultVerdict.Pill(VerdictState.Below, 20, false));
+        Assert.Null(ResultVerdict.Pill(VerdictState.None, 0, false));
+        // a long model name changes no pill
+        const string longName = "ASUS ROG Zephyrus G16 GU605MV-QR123W Special Edition";
+        foreach (int total in new[] { 15400, 14000, 11240 })
+            Assert.DoesNotContain("Zephyrus", ResultVerdict.Of(total, Twenty, false, longName).Pill);
+        Assert.DoesNotContain("Zephyrus", ResultVerdict.Of(14000, Twenty with { Runs = 2 }, false, longName).Pill);
+        Assert.DoesNotContain("Zephyrus", ResultVerdict.Of(14000, Twenty with { Runs = 0 }, false, longName).Pill);
     }
 
     // ── headlines ──
@@ -105,7 +125,7 @@ public class VerdictTests
         Assert.Equal("Faster than the median ThinkPad X1", ResultVerdict.Of(14411, Twenty, false, Model).Headline);
         Assert.Equal("Close to a typical ThinkPad X1", ResultVerdict.Of(14410, Twenty, false, Model).Headline);
         Assert.Equal("Close to a typical ThinkPad X1", ResultVerdict.Of(13900, Twenty, false, Model).Headline);
-        Assert.Equal("Among the fastest ThinkPad X1s", ResultVerdict.Of(15400, Twenty, false, Model).Pill);
+        Assert.Equal("Among the fastest of this model", ResultVerdict.Of(15400, Twenty, false, Model).Pill);
         Assert.Equal("Normal for this model", ResultVerdict.Of(14000, Twenty, false, Model).Pill);
         // a blank highlight is no highlight
         Assert.Equal("Close to a typical ThinkPad X1", ResultVerdict.Of(14000, Twenty, false, Model, "  ").Headline);

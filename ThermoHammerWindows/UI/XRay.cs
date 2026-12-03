@@ -19,7 +19,8 @@ namespace ThermoHammer.UI;
 //     · power    — mains or battery, and Windows' power mode
 //     · battery  — charge level (laptops)
 //
-//   Everything else is hatched and says NO SENSOR. Part positions are schematic.
+//   Everything else is hatched and says "no sensor". Part positions are
+//   schematic. Labels are plain words in the redesign's type and colours.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public sealed class ThermalXRay : Instrument
@@ -31,7 +32,7 @@ public sealed class ThermalXRay : Instrument
 
     private sealed record Node(Region Region, string Label, bool Left, double Slot, Func<Rect, Point> Anchor);
 
-    private const double BodyW = 200, Aspect = 0.80, Pad = 16, HeaderH = 34, FooterH = 70, CalloutH = 38;
+    private const double BodyW = 200, Aspect = 0.80, Pad = 16, HeaderH = 48, FooterH = 92, CalloutH = 38;
     private static double BodyH => BodyW / Aspect;
 
     private static Point At(Rect b, double ux, double uy) => new(b.X + ux * b.Width, b.Y + uy * b.Height);
@@ -48,14 +49,14 @@ public sealed class ThermalXRay : Instrument
 
     private static readonly Node[] Nodes =
     [
-        new(Region.Board, "BOARD · ACPI ZONE", true, 0.12, b => Mid(Board(b))),
-        new(Region.Cpu, "CPU", true, 0.32, b => At(b, 0.30, 0.17)),
-        new(Region.Gpu, "GPU", true, 0.58, b => At(b, 0.18, 0.58)),
-        new(Region.Storage, "STORAGE", true, 0.80, b => Mid(Storage(b))),
-        new(Region.Power, "POWER", false, 0.12, b => Mid(Power(b))),
-        new(Region.Mem, "MEMORY", false, 0.32, b => Mid(Ram(b))),
-        new(Region.Skin, "THERMAL STATE", false, 0.55, b => At(b, 1.0, 0.47)),
-        new(Region.Battery, "BATTERY", false, 0.82, b => Mid(Battery(b))),
+        new(Region.Board, "Board sensor", true, 0.12, b => Mid(Board(b))),
+        new(Region.Cpu, "Processor", true, 0.32, b => At(b, 0.30, 0.17)),
+        new(Region.Gpu, "Graphics", true, 0.58, b => At(b, 0.18, 0.58)),
+        new(Region.Storage, "Storage", true, 0.80, b => Mid(Storage(b))),
+        new(Region.Power, "Power", false, 0.12, b => Mid(Power(b))),
+        new(Region.Mem, "Memory", false, 0.32, b => Mid(Ram(b))),
+        new(Region.Skin, "Thermal state", false, 0.55, b => At(b, 1.0, 0.47)),
+        new(Region.Battery, "Battery", false, 0.82, b => Mid(Battery(b))),
     ];
 
     private StressState state = new();
@@ -96,25 +97,25 @@ public sealed class ThermalXRay : Instrument
     {
         var o = new Dictionary<Region, Lit>();
         var level = PeakMode ? (ThermalLevel)Math.Max((int)state.Thermal, state.Stamps.Max(s => s.ThermalState)) : state.Thermal;
-        o[Region.Skin] = new Lit(Forge.ThermalColor(level), new[] { 0.15, 0.4, 0.7, 1.0 }[(int)level], level.Name(),
-            tel.PerfLimitPct is { } l ? $"CAP {l:0}% · NOT °C" : "FROM THE FIRMWARE · NOT °C", PeakMode ? "WORST STATE" : null);
+        o[Region.Skin] = new Lit(D.ThermalColor(level), new[] { 0.15, 0.4, 0.7, 1.0 }[(int)level], D.ThermalWord(level),
+            tel.PerfLimitPct is { } l ? $"speed limit {l:0}%, not °C" : "from the firmware, not °C", PeakMode ? "Worst thermal state" : null);
         o[Region.Cpu] = CpuLit();
         if (tel.ZoneTempC is { } z)
         {
             var c = Ramp.At(Math.Clamp((z - 30) / (95 - 30), 0, 1));
             o[Region.Board] = new Lit(c, Math.Clamp((z - 30) / 65, 0, 1), $"{z:0}°C",
-                tel.PassiveLimitPct is < 100 and { } p ? $"PASSIVE COOLING {p:0}%" : "HOTTEST ZONE");
+                tel.PassiveLimitPct is < 100 and { } p ? $"passive cooling {p:0}%" : "hottest zone");
         }
         var mem = Win32.Memory();
-        o[Region.Mem] = new Lit(Forge.PhasePreFlight, 0, $"{mem.MemoryLoad}%", $"IN USE · {mem.TotalPhys / 1e9:0} GB", "MEMORY · LOAD",
+        o[Region.Mem] = new Lit(D.Ice, 0, $"{mem.MemoryLoad}%", $"in use of {mem.TotalPhys / 1e9:0} GB", "Memory in use",
             FillLevel: mem.MemoryLoad / 100.0);
-        o[Region.Power] = new Lit(Forge.PhasePreFlight, 0.3, tel.OnAc ? "MAINS" : "BATTERY",
-            tel.BatterySaver ? "BATTERY SAVER" : tel.PowerMode, "POWER · SOURCE");
+        o[Region.Power] = new Lit(D.Ice, 0.3, tel.OnAc ? "Plugged in" : "Battery",
+            tel.BatterySaver ? "battery saver" : tel.PowerMode.ToLowerInvariant(), "Power");
         if (tel.HasBattery && tel.BatteryPct is { } b)
-            o[Region.Battery] = new Lit(Forge.PhasePreFlight, 0, $"{b}%", tel.Charging ? "CHARGING · NO TEMP" : tel.OnAc ? "PLUGGED IN · NO TEMP" : "NO TEMP SENSOR",
-                "BATTERY · LEVEL", FillLevel: b / 100.0);
+            o[Region.Battery] = new Lit(D.Ice, 0, $"{b}%", tel.Charging ? "charging, no temperature" : tel.OnAc ? "plugged in, no temperature" : "no temperature sensor",
+                "Battery level", FillLevel: b / 100.0);
         else
-            o[Region.Battery] = new Lit(Forge.Ink2, 0, "NONE", "MAINS-POWERED PC", "BATTERY", Dormant: true);
+            o[Region.Battery] = new Lit(D.Ink2, 0, "None", "a plugged-in PC", "Battery", Dormant: true);
         return o;
     }
 
@@ -125,24 +126,24 @@ public sealed class ThermalXRay : Instrument
         if (PeakMode)
         {
             double worst = Math.Min(110, state.Stamps.Min(s => s.IpsTotal) / state.BaselineIps * 100);
-            return new Lit(Ramp.ForCapacity(worst), Math.Clamp((100 - worst) / 55, 0, 1), $"{worst:0}%", "LOWEST CAPACITY", "CPU · WORST");
+            return new Lit(Ramp.ForCapacity(worst), Math.Clamp((100 - worst) / 55, 0, 1), $"{worst:0}%", "its lowest speed", "Processor at worst");
         }
         switch (state.Phase)
         {
             case RunPhase.Idle:
                 return tel.HasClocks
-                    ? new Lit(Forge.PhaseMeasured, 0.15, clock, $"CLOCK NOW · BASE {tel.BaseMhz / 1000:0.0}", "CPU · CLOCK", Cores: new double[n])
-                    : new Lit(Forge.Ink2, 0, "STANDBY", "run a test to light", "CPU", Cores: new double[n], Dormant: true);
+                    ? new Lit(D.Teal, 0.15, clock, $"clock now, base {tel.BaseMhz / 1000:0.0} GHz", "Processor clock", Cores: new double[n])
+                    : new Lit(D.Ink2, 0, "Idle", "run a test to light it", "Processor", Cores: new double[n], Dormant: true);
             case RunPhase.Cooldown:
-                return new Lit(Forge.PhaseCooldown, 0, "COOLING", "no load applied", "CPU", Cores: new double[n], Dormant: true);
+                return new Lit(D.Ice, 0, "Cooling", "no load yet", "Processor", Cores: new double[n], Dormant: true);
             case RunPhase.Warmup:
             case RunPhase.Calibration:
-                return new Lit(Forge.PhaseColor(state.Phase), 0.2, state.Phase == RunPhase.Warmup ? "WARM-UP" : "CALIBRATING",
-                    clock.Length > 0 ? $"BUILDING BASELINE · {clock}" : "building baseline", "CPU", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
+                return new Lit(D.Gpu, 0.2, state.Phase == RunPhase.Warmup ? "Warming up" : "Measuring",
+                    clock.Length > 0 ? $"its starting speed · {clock}" : "its starting speed", "Processor", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
             default:
                 double cap = state.BaselineIps > 0 ? Math.Min(110, state.LiveIps / state.BaselineIps * 100) : 100;
                 return new Lit(Ramp.ForCapacity(cap), Math.Clamp((100 - cap) / 55, 0, 1), $"{cap:0}%",
-                    clock.Length > 0 ? $"CAPACITY · {clock}" : "DELIVERED CAPACITY", "CPU · THROUGHPUT", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
+                    clock.Length > 0 ? $"of its starting speed · {clock}" : "of its starting speed", "Processor speed", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
         }
     }
 
@@ -151,16 +152,15 @@ public sealed class ThermalXRay : Instrument
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(Forge.Surface.Brush(), null, new Rect(0, 0, w, h), 12, 12);
+        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1), new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), 18, 18);
         var lit = LitRegions();
         int reporting = lit.Values.Count(l => !l.Dormant);
 
         // header
-        dc.DrawText("THERMAL X-RAY", 9, Forge.Ink2, new Point(12, 12), w: Forge.W.Bold, tracking: 1.1);
-        dc.DrawText($"{reporting} OF {Nodes.Length} REGIONS REPORTING", 7, reporting >= 3 ? Forge.PhaseMeasured : Forge.Ink1,
-            new Point(12, 26), w: Forge.W.Bold, tracking: 0.8);
-        peakChip = DrawChip(dc, "PEAK", PeakMode, w - 12, HasRunData);
-        liveChip = DrawChip(dc, "LIVE", !PeakMode, peakChip.X - 6, true);
+        dc.DrawText("Inside the PC", 15, D.Ink0, new Point(16, 14), w: Forge.W.Bold, display: true);
+        dc.DrawText($"{reporting} of {Nodes.Length} parts report to Windows", 12, reporting >= 3 ? D.Teal : D.Ink1, new Point(16, 34));
+        peakChip = DrawChip(dc, "Worst", PeakMode, w - 16, HasRunData);
+        liveChip = DrawChip(dc, "Live", !PeakMode, peakChip.X - 6, true);
 
         var body = new Rect((w - BodyW) / 2, HeaderH + Pad, BodyW, BodyH);
         double gutter = (w - BodyW) / 2;
@@ -174,40 +174,40 @@ public sealed class ThermalXRay : Instrument
             double x = node.Left ? gutter - 10 : w - gutter + 10;
             double ax = node.Left ? 1 : 0;
             bool live = l != null && !l.Dormant;
-            dc.DrawText(l?.Label ?? node.Label, 7, live ? Forge.Ink1 : Forge.Ink2, new Point(x, cy - 15), ax, 0, Forge.W.Bold, tracking: 0.7);
+            dc.DrawText(l?.Label ?? node.Label, 11, live ? D.Ink1 : D.Ink2, new Point(x, cy - 18), ax, 0, Forge.W.Medium, display: true);
             if (l != null)
             {
-                dc.DrawText(l.Value, l.Value.Length > 6 ? 11 : 14, l.Dormant ? Forge.Ink1 : l.Color, new Point(x, cy - 4), ax, 0, Forge.W.Bold);
-                if (l.Caption.Length > 0) dc.DrawText(l.Caption.ToUpperInvariant(), 6.5, Forge.Ink2, new Point(x, cy + 12), ax, 0, tracking: 0.4);
+                dc.DrawText(l.Value, l.Value.Length > 8 ? 12 : 15, l.Dormant ? D.Ink1 : l.Color, new Point(x, cy - 3), ax, 0, Forge.W.Bold);
+                if (l.Caption.Length > 0) dc.DrawText(l.Caption, 10, D.Ink2, new Point(x, cy + 14), ax, 0);
             }
             else
             {
-                dc.DrawText("NO SENSOR", 7.5, Forge.Ink2.WithAlpha(0.75), new Point(x, cy - 2), ax, 0, tracking: 0.7);
+                dc.DrawText("no sensor", 11, D.Ink2.WithAlpha(0.75), new Point(x, cy - 2), ax, 0);
             }
         }
 
         // footer: the ramp, and what the lights are
         double fy = body.Bottom + Pad + 6;
-        dc.DrawText("OK", 6.5, Forge.Ink2, new Point(12, fy), 0, 0.5, Forge.W.Bold);
+        dc.DrawText("cool", 10, D.Ink2, new Point(16, fy), 0, 0.5);
         var ramp = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
         foreach (var t in new[] { 0, 0.25, 0.5, 0.68, 0.85, 1.0 }) ramp.GradientStops.Add(new GradientStop(Ramp.At(t), t));
-        dc.DrawRoundedRectangle(ramp, null, new Rect(30, fy - 2, w - 100, 4), 2, 2);
-        dc.DrawText("DEGRADED", 6.5, Forge.Ink2, new Point(w - 12, fy), 1, 0.5, Forge.W.Bold);
+        dc.DrawRoundedRectangle(ramp, null, new Rect(50, fy - 2, w - 110, 4), 2, 2);
+        dc.DrawText("slowed", 10, D.Ink2, new Point(w - 16, fy), 1, 0.5);
         var note = Forge.Text("Windows gives apps no CPU or GPU temperatures. Lit regions show what it does publish: the firmware's " +
             "limits (the thermal state), each core's clock and the work it delivers, ACPI zones where the PC has them, memory and power. " +
-            "Nothing is estimated. Hatched = no readable sensor.", 7, Forge.Ink1);
-        note.MaxTextWidth = w - 24;
-        dc.DrawText(note, new Point(12, fy + 10));
-        if (PeakMode) dc.DrawText("WORST OF RUN · CLICK LIVE TO RETURN", 7, Forge.PhaseMeasured, new Point(12, h - 14), w: Forge.W.Bold, tracking: 0.8);
+            "Nothing is estimated. Hatched: no readable sensor.", 11, D.Ink2);
+        note.MaxTextWidth = w - 32;
+        dc.DrawText(note, new Point(16, fy + 12));
+        if (PeakMode) dc.DrawText("The worst of the run. Click Live to go back.", 11, D.Teal, new Point(16, h - 20), w: Forge.W.Medium);
     }
 
     private static Rect DrawChip(DrawingContext dc, string text, bool selected, double right, bool enabled)
     {
-        var tint = (selected ? Forge.PhaseMeasured : Forge.Ink2).WithAlpha(enabled ? 1 : 0.4);
-        var t = Forge.Text(text, 7.5, tint, Forge.W.Bold);
-        var r = new Rect(right - t.Width - 16 - text.Length * 0.9, 10, t.Width + 16 + text.Length * 0.9, 18);
-        dc.DrawRoundedRectangle(selected ? Forge.PhaseMeasured.WithAlpha(0.10).Brush() : null, tint.WithAlpha(selected ? 0.4 : 0.25).Pen(1), r, 6, 6);
-        dc.DrawText(text, 7.5, tint, new Point(r.X + r.Width / 2, r.Y + r.Height / 2), 0.5, 0.5, Forge.W.Bold, tracking: 0.9);
+        var tint = (selected ? D.Teal : D.Ink1).WithAlpha(enabled ? 1 : 0.4);
+        var t = Forge.Text(text, 11, tint, Forge.W.Medium);
+        var r = new Rect(right - t.Width - 22, 14, t.Width + 22, 24);
+        dc.DrawRoundedRectangle(selected ? D.Teal.WithAlpha(0.12).Brush() : null, (selected ? D.Teal.WithAlpha(0.4) : D.Hair2).Pen(1), r, 12, 12);
+        dc.DrawText(text, 11, tint, new Point(r.X + r.Width / 2, r.Y + r.Height / 2), 0.5, 0.5, Forge.W.Medium);
         return r;
     }
 
@@ -215,11 +215,11 @@ public sealed class ThermalXRay : Instrument
     {
         var bodyGeo = new RectangleGeometry(b, b.Width * 0.06, b.Width * 0.06);
         bodyGeo.Freeze();
-        var glass = new LinearGradientBrush(Forge.Raised.WithAlpha(0.75), Forge.Surface.WithAlpha(0.95), 90);
+        var glass = new LinearGradientBrush(D.Raised.WithAlpha(0.75), D.Surface.WithAlpha(0.95), 90);
         dc.DrawGeometry(glass, null, bodyGeo);
 
         // traces under the parts
-        var trace = Forge.Ink2.WithAlpha(0.18).Pen(0.8);
+        var trace = D.Ink2.WithAlpha(0.18).Pen(0.8);
         for (int i = 0; i < 6; i++)
         {
             double y = b.Y + b.Height * (0.44 + i * 0.012);
@@ -232,14 +232,14 @@ public sealed class ThermalXRay : Instrument
         RegionShape(dc, Ram(b), 3, Region.Mem, lit, 0.8);
         var ram = Ram(b);
         for (int i = 1; i < 4; i++)
-            dc.DrawLine(Forge.Ink2.WithAlpha(0.35).Pen(0.8), new Point(ram.X + ram.Width * i / 4, ram.Y + 3), new Point(ram.X + ram.Width * i / 4, ram.Bottom - 3));
+            dc.DrawLine(D.Ink2.WithAlpha(0.35).Pen(0.8), new Point(ram.X + ram.Width * i / 4, ram.Y + 3), new Point(ram.X + ram.Width * i / 4, ram.Bottom - 3));
         RegionShape(dc, Gpu(b), 4, Region.Gpu, lit, 0.7);
         var gpu = Gpu(b);
         foreach (var f in new[] { 0.3, 0.7 })   // the card's two fans
-            dc.DrawEllipse(null, Forge.Ink1.WithAlpha(0.3).Pen(1), new Point(gpu.X + gpu.Width * f, gpu.Y + gpu.Height / 2), gpu.Height * 0.36, gpu.Height * 0.36);
+            dc.DrawEllipse(null, D.Ink1.WithAlpha(0.3).Pen(1), new Point(gpu.X + gpu.Width * f, gpu.Y + gpu.Height / 2), gpu.Height * 0.36, gpu.Height * 0.36);
         RegionShape(dc, Storage(b), 2, Region.Storage, lit, 1.2);
         if (tel.HasBattery) RegionShape(dc, Battery(b), 4, Region.Battery, lit, 0.8);
-        else dc.DrawRoundedRectangle(null, Forge.Ink2.WithAlpha(0.25).Pen(1, new DashStyle([3, 4], 0)), Battery(b), 4, 4);
+        else dc.DrawRoundedRectangle(null, D.Ink2.WithAlpha(0.25).Pen(1, new DashStyle([3, 4], 0)), Battery(b), 4, 4);
 
         // the CPU socket: package, die, and a cell per logical processor
         var socket = Socket(b);
@@ -262,7 +262,7 @@ public sealed class ThermalXRay : Instrument
         {
             lit.TryGetValue(node.Region, out var l);
             bool live = l != null && !l.Dormant;
-            var c = live ? l!.Color : Forge.Ink2;
+            var c = live ? l!.Color : D.Ink2;
             var a = node.Anchor(b);
             double y = b.Y + node.Slot * b.Height;
             double sx = node.Left ? gutter - 4 : w - gutter + 4;
@@ -278,10 +278,10 @@ public sealed class ThermalXRay : Instrument
             dc.PushClip(bodyGeo);
             var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
             g.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
-            g.GradientStops.Add(new GradientStop(Forge.PhaseMeasured.WithAlpha(0.10), 0.5));
-            g.GradientStops.Add(new GradientStop(Forge.PhaseMeasured.WithAlpha(0.32), 1));
+            g.GradientStops.Add(new GradientStop(D.Teal.WithAlpha(0.10), 0.5));
+            g.GradientStops.Add(new GradientStop(D.Teal.WithAlpha(0.32), 1));
             dc.DrawRectangle(g, null, new Rect(b.X, y - band, b.Width, band));
-            dc.DrawLine(Forge.PhaseMeasured.WithAlpha(0.7).Pen(1), new Point(b.X, y), new Point(b.Right, y));
+            dc.DrawLine(D.Teal.WithAlpha(0.7).Pen(1), new Point(b.X, y), new Point(b.Right, y));
             dc.Pop();
         }
     }
@@ -292,17 +292,17 @@ public sealed class ThermalXRay : Instrument
         var dash = new DashStyle([5, 4], 0);
         if (!lit.TryGetValue(which, out var l))
         {
-            dc.DrawRoundedRectangle(Forge.Ink2.WithAlpha(0.05).Brush(), null, r, radius, radius);
+            dc.DrawRoundedRectangle(D.Ink2.WithAlpha(0.05).Brush(), null, r, radius, radius);
             dc.PushClip(new RectangleGeometry(r, radius, radius));
             for (double x = r.X - r.Height; x < r.Right; x += 6)
-                dc.DrawLine(Forge.Ink2.WithAlpha(0.22).Pen(0.8), new Point(x, r.Bottom), new Point(x + r.Height, r.Y));
+                dc.DrawLine(D.Ink2.WithAlpha(0.22).Pen(0.8), new Point(x, r.Bottom), new Point(x + r.Height, r.Y));
             dc.Pop();
-            dc.DrawRoundedRectangle(null, Forge.Ink2.WithAlpha(0.45).Pen(1, dash), r, radius, radius);
+            dc.DrawRoundedRectangle(null, D.Ink2.WithAlpha(0.45).Pen(1, dash), r, radius, radius);
             return;
         }
         if (l.Dormant)
         {
-            dc.DrawRoundedRectangle(Forge.Ink2.WithAlpha(0.04).Brush(), l.Color.WithAlpha(0.5).Pen(1, dash), r, radius, radius);
+            dc.DrawRoundedRectangle(D.Ink2.WithAlpha(0.04).Brush(), l.Color.WithAlpha(0.5).Pen(1, dash), r, radius, radius);
             return;
         }
         if (l.FillLevel is { } level)
@@ -335,7 +335,7 @@ public sealed class ThermalXRay : Instrument
         for (int i = 0; i < n; i++)
         {
             var cell = new Rect(q.X + i % cols * (cw + gap), q.Y + i / cols * (ch + gap), cw, ch);
-            if (dormant || i >= active) dc.DrawRoundedRectangle(null, Forge.Ink2.WithAlpha(0.5).Pen(0.6), cell, 1, 1);
+            if (dormant || i >= active) dc.DrawRoundedRectangle(null, D.Ink2.WithAlpha(0.5).Pen(0.6), cell, 1, 1);
             else dc.DrawRoundedRectangle(Ramp.At(1 - Math.Clamp(cores[i], 0, 1)).WithAlpha(0.9).Brush(), null, cell, 1, 1);
         }
     }

@@ -104,19 +104,19 @@ public static class DuelBlock
 
     private static Ellipse Dot(Color c) => new() { Width = 7, Height = 7, Fill = c.Brush(), VerticalAlignment = VerticalAlignment.Center };
 
-    /// <summary>One section: my score, my bar (growing left from the middle), the section, their bar, their score — the compare screen's mirror.</summary>
+    /// <summary>One section as the compare screen draws it: its name, my score, a bar from the centre toward the leader with "+N%", their score.</summary>
     private static FrameworkElement Row(DuelSection s, Color mine, Color theirs)
     {
-        var (a, b) = Challenges.BarShares(s.Mine, s.Theirs);
-        bool aLit = s.Mine >= s.Theirs, bLit = s.Theirs >= s.Mine;
-        var row = Ui.HStack(8,
-            D.Mono(s.Mine.N0(), 13, aLit ? mine : D.Ink1, Forge.W.Bold, TextAlignment.Right).Size(w: 64),
-            new CompareHalfBar(a, mine, aLit, towardLeft: true, height: 7).Grow(),
-            Ui.Text(s.Title, 12, D.Ink1, Forge.W.Bold, display: true, align: TextAlignment.Center).Size(w: 96),
-            new CompareHalfBar(b, theirs, bLit, towardLeft: false, height: 7).Grow(),
-            D.Mono(s.Theirs.N0(), 13, bLit ? theirs : D.Ink1, Forge.W.Bold).Size(w: 64));
-        row.Stretch = false;
-        foreach (FrameworkElement c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
-        return row;
+        var lead = CompareWords.Lead(s.Mine, s.Theirs);
+        Color? leader = lead is { Even: false } l ? (l.ALeads ? mine : theirs) : null;
+        var g = new Grid { MinHeight = 30 };
+        foreach (var w in new[] { new GridLength(96), new GridLength(64), new GridLength(1, GridUnitType.Star), new GridLength(64) })
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        void Put(FrameworkElement e, int column) { e.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(e, column); g.Children.Add(e); }
+        Put(Ui.Text(s.Title, 12, D.Ink1, Forge.W.Bold, display: true), 0);
+        Put(D.Mono(s.Mine.N0(), 13, lead is { Even: false, ALeads: true } ? mine : D.Ink1, Forge.W.Bold, TextAlignment.Right), 1);
+        Put(new CenterBar(lead, leader, 50) { Height = 24, Margin = new Thickness(10, 0, 10, 0) }, 2);
+        Put(D.Mono(s.Theirs.N0(), 13, lead is { Even: false, ALeads: false } ? theirs : D.Ink1, Forge.W.Bold), 3);
+        return g;
     }
 }

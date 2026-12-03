@@ -249,7 +249,7 @@ public sealed class BenchmarkBoard : Grid
         {
             var res = await BenchmarkUpload.Submit(r);
             BenchmarkHistoryStore.Shared.MarkSubmitted(r.Id, res.Id);
-            submitNote = Challenges.WithDuel($"Added · {res.Score:N0} points · #{res.Rank} in the rankings", res.Duel);   // the duel, when it answered a challenge
+            submitNote = Challenges.WithDuel($"Added · {res.Score.N0()} points · #{res.Rank} in the rankings", res.Duel);   // the duel, when it answered a challenge
         }
         catch (Exception e) { submitNote = $"Couldn't add it: {e.Message}"; }
         submittingId = null;
@@ -306,7 +306,7 @@ public sealed class BenchmarkBoard : Grid
         var row = D.Row(12, rankText, name.Grow(), value, slot >= -1 ? PickMark(slot) : Ui.Text("›", 20, D.Ink2, Forge.W.Bold));
         Color? pickColor = slot == 0 ? BenchmarkCompareView.ColorA : slot == 1 ? BenchmarkCompareView.ColorB : null;
         return LeaderboardTab.RowButton(row, () => { if (picking) Pick(e, rank); else OpenDetail(e, rank); }, mine, pickColor,
-            $"Number {rank}: {e.Name}, {e.TotalScore:N0} points{(mine ? ", your model" : "")}");
+            $"Number {rank}: {e.Name}, {e.TotalScore.N0()} points{(mine ? ", your model" : "")}");
     }
 
     // ── picking two runs and comparing them ──
@@ -349,12 +349,10 @@ public sealed class BenchmarkBoard : Grid
     {
         bool swapped = false;
         (BenchmarkDetail a, BenchmarkDetail b)? loaded = null;
-        var legend = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         void Show()
         {
             var (x, y) = swapped ? (b, a) : (a, b);
-            legend.Content = BenchmarkCompareView.Legend(x.e, y.e);
             if (loaded is { } d)
                 content.Content = BenchmarkCompareView.Body(swapped ? BenchmarkComparison.Make(d.b, d.a) : BenchmarkComparison.Make(d.a, d.b),
                     x.e, x.rank, y.e, y.rank);
@@ -380,10 +378,10 @@ public sealed class BenchmarkBoard : Grid
         }
         LeaderboardTab.Popup(popup, close =>
         {
-            var head = D.Row(8, D.Title("Compare", 20).Grow(),
-                D.Icon("⇄", "Swap the two sides", () => { swapped = !swapped; Show(); }, 16, D.Ink1),
-                D.Icon("✕", "Close", close, 16, D.Ink1));
-            return (head, Ui.VStack(14, legend, content));
+            var head = D.Row(8, D.Title("Compare", 20).Grow(), D.Icon("✕", "Close", close, 16, D.Ink1));
+            // the footer: swap the sides, close (Windows has no compare share)
+            var foot = D.Row(8, D.Small("⇄ Swap sides", () => { swapped = !swapped; Show(); }), Ui.Spacer(), D.Small("Close", close));
+            return (head, Ui.VStack(18, content, Ui.Line(D.Divider), foot));
         }, 860, StopPicking);
         Show();
         _ = Load();
@@ -443,10 +441,12 @@ public sealed class BenchmarkBoard : Grid
     private static FrameworkElement DetailBody(BenchmarkDetail d, BenchmarkDto e, int rank, bool mine)
     {
         var col = Ui.VStack(16);
+        var showcase = ShowcaseRun.ForBoard(d, e);
         if (mine && ModelStatsCache.Current is { } st)
         {
             var v = ResultVerdict.Of(d.TotalScore, ModelStatsCache.ForVerdict(st), countedInStats: true, PcHealth.Name(st), d.Highlights?.FirstOrDefault()?.Text);
             if (v.Pill != null) col.Children.Add(D.Pill(v.Pill, D.Tone(v.Tone)).Align(HorizontalAlignment.Left));
+            showcase = showcase with { Pill = v.Pill, PillTone = v.Tone };
         }
         // what the server finds worth telling about the run (an older server sends none)
         if (HighlightLines.View(d.Highlights, TextAlignment.Left) is { } hl) col.Children.Add(hl);
@@ -458,20 +458,22 @@ public sealed class BenchmarkBoard : Grid
             SectionBars.Plain([("cpu", e.CpuScore), ("mem", e.MemScore), ("gpu", e.Score), ("ux", e.UxScore), ("ai", e.AiScore)]),
             D.Caption(e.RayTracing ? $"Ray tracing: {e.Test3Fps.F(0)} fps" : "No ray tracing on this device", 12, D.Ink2)), 18));
         var tools = new WrapPanel();
-        foreach (var bt in new[] { D.Small("Share", () => ShareSheet.Run(ShowcaseRun.ForBoard(d, e))), D.Small("Present", () => PresentWindow.Open(ShowcaseRun.ForBoard(d, e))) })
+        foreach (var bt in new[] { D.Small("Share", () => ShareSheet.Run(showcase)), D.Small("Present", () => PresentWindow.Open(showcase)) })
         { bt.Margin = new Thickness(0, 0, 8, 0); tools.Children.Add(bt); }
         col.Children.Add(tools);
-        col.Children.Add(D.Eyebrow("Every test's numbers").Pad(0, 6, 0, 0));
-        foreach (var s in d.Sections)
+        // the heading only over something: a run the server sent without its numbers (or with empty sections) has none
+        var withNumbers = (d.Sections ?? []).Where(s => s.Groups?.Any(g => g.Rows?.Count > 0 || g.Points != null) == true).ToList();
+        if (withNumbers.Count > 0) col.Children.Add(D.Eyebrow("Every test's numbers").Pad(0, 6, 0, 0));
+        foreach (var s in withNumbers)
         {
             var chevron = Ui.Text("⌄", 16, D.Ink2);
             var groups = Ui.VStack(10);
             groups.Visibility = Visibility.Collapsed;
-            foreach (var g in s.Groups)
+            foreach (var g in s.Groups!)
             {
                 groups.Children.Add(Ui.Line(D.Divider));
                 groups.Children.Add(D.Row(8, D.Eyebrow(g.Title).Grow(), g.Points is { } p ? D.Mono($"{p.N0()} pts", 12, D.Ink1, Forge.W.Bold) : null));
-                foreach (var r in g.Rows)
+                foreach (var r in g.Rows ?? [])
                     groups.Children.Add(D.Row(12, D.Caption(r.Label, 13).Grow(), D.Mono(r.Value, 13, D.Ink0, Forge.W.Bold, TextAlignment.Right)
                         .Also(t => { t.TextWrapping = TextWrapping.Wrap; t.MaxWidth = 320; })));
             }
@@ -483,7 +485,7 @@ public sealed class BenchmarkBoard : Grid
                 chevron.Text = open ? "⌃" : "⌄";
             }, Colors.Transparent, 8, 0, 4);
             headButton.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            System.Windows.Automation.AutomationProperties.SetName(headButton, $"{s.Title}: {s.Score:N0}. Show its numbers");
+            System.Windows.Automation.AutomationProperties.SetName(headButton, $"{s.Title}: {s.Score.N0()}. Show its numbers");
             col.Children.Add(D.Card(Ui.VStack(10, headButton, groups), 14, null, D.Surface, 14));
         }
         return col;
@@ -729,19 +731,21 @@ public sealed class StressBoard : Grid
         try
         {
             var stamps = await Api.FetchStamps(e.Id);
-            double max = stamps.Count > 0 ? stamps.Max(s => s.Score) : 1, min = stamps.Count > 0 ? stamps.Min(s => s.Score) : 0;
-            var points = stamps.Select(s => new StabilityPoint(s.ElapsedMs / 1000.0, s.Score / Math.Max(1, max) * 100)).ToList();
-            var events = new List<(double, ThermalLevel)>();
-            int? last = null;
-            foreach (var s in stamps)
-                if (s.ThermalState != last) { events.Add((s.ElapsedMs / 1000.0, (ThermalLevel)Math.Clamp(s.ThermalState, 0, 3))); last = s.ThermalState; }
+            // the curve against its own start (the median of its first 5 seconds): no raw work units, which mean nothing across platforms
+            var all = StressCurve.OfFirstSeconds(stamps.Select(s => (s.ElapsedMs, s.Score)).ToList());
+            var curve = StressCurve.Downsample(all, 240).Select(p => (p.Seconds, p.Percent)).ToList();
+            int? slowdown = StressSlowdown.FirstSec(stamps.Select(s => (s.ElapsedMs, (double)s.Score)).ToList());
+            int minutes = StressCurve.Minutes(e.Type);
+            double covered = stamps.Count > 0 ? stamps[^1].ElapsedMs / 1000.0 : 0;
             FrameworkElement R(string l, string v) => D.Row(8, D.Caption(l, 13).Grow(), D.Mono(v, 13, D.Ink0, Forge.W.Bold));
-            var headline = Ui.VStack(4, D.Mono($"{e.StabilityPercentage:0.0}%", 40, D.Ink0, Forge.W.Bold), D.Caption("stability: how much of its starting speed it kept", 13, D.Ink2));
+            var headline = Ui.VStack(4, D.Title(CompareWords.KeepsLine(e.StabilityPercentage, minutes), 24),
+                D.Caption("stability: average speed ÷ starting speed", 13, D.Ink2));
             var summary = D.Card(D.Rows(
             [
+                R("Stability", $"{e.StabilityPercentage:0.0}%"),
                 R("Length", $"{DurationName(e.Type)} · {Threads(e.TestThreadingType)}"),
-                R("Fastest sample (it/s)", ((long)max).ToString("N0")),
-                R("Slowest sample (it/s)", ((long)min).ToString("N0")),
+                R("First slowdown", slowdown is { } sl ? StressSlowdown.Clock(sl) : covered >= 70 ? "None" : "—"),
+                R("Lowest point", all.Count > 0 ? $"{all.Min(p => p.Percent):0}% of its start" : "—"),
                 R("Samples recorded", stamps.Count.ToString()),
             ], 10), 18);
             var add = D.Secondary("⇄ Add to the comparison", () => { popup.Children.Clear(); ToggleCompare(ToPending(e, stamps)); }, height: 48);
@@ -753,8 +757,12 @@ public sealed class StressBoard : Grid
                 D.Small("Export CSV", () => ShareSheet.SaveCsv(ShareLinks.CsvFileName(true, e.Name, e.CreatedAt?.ToLocalTime() ?? DateTime.Now),
                     RunCsv.BoardStress(stamps.Select(x => (x.ElapsedMs, x.Score, x.ThermalState))))),
             }) { bt.Margin = new Thickness(0, 0, 8, 0); tools.Children.Add(bt); }
-            content.Content = Ui.VStack(18, headline, summary, tools, D.Eyebrow("Speed over the run"),
-                Ui.Box(new StabilityChart(points, events), D.Surface, 14, 12), add);
+            var chart = Ui.VStack(12, new SpeedChart(curve, minutes, slowdown),
+                D.Row(16, D.Row(6, D.Dot(D.Teal), D.Caption("Speed, % of its starting speed", 12, D.Ink1)),
+                    slowdown != null ? D.Row(6, D.Mono("┆", 13, D.Amber), D.Caption("First slowdown", 12, D.Ink1)) : null));
+            if (stamps.Count > 0 && covered < minutes * 60 * 0.9)
+                chart.Children.Add(D.Caption($"The curve covers only the first {StressSlowdown.Clock((int)covered)} of {minutes} min: that's all its app sent.", 12, D.Amber));
+            content.Content = Ui.VStack(18, headline, summary, tools, D.Eyebrow("Speed over the run"), D.Card(chart, 18), add);
         }
         catch (Exception ex)
         {

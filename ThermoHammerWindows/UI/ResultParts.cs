@@ -18,6 +18,10 @@ public static class ModelStatsCache
     private static DateTime fetchedAt;
     private static Task<ModelStats?>? loading;
 
+    private const string RememberedKey = "boardName";
+    /// <summary>The board's name for this PC the last time the app saw it (Home's title offline); null before the first answer.</summary>
+    public static string? Remembered => Settings.String(RememberedKey);
+
     /// <summary>The last answer (null: never fetched, offline, or the request failed).</summary>
     public static ModelStats? Current => stats;
     public static bool Fetched => fetchedAt != default;
@@ -33,7 +37,12 @@ public static class ModelStatsCache
 
     private static async Task<ModelStats?> Fetch()
     {
-        try { stats = await BenchmarkUpload.FetchModelStats(DeviceInfo.Model); fetchedAt = DateTime.UtcNow; }
+        try
+        {
+            stats = await BenchmarkUpload.FetchModelStats(DeviceInfo.Model);
+            fetchedAt = DateTime.UtcNow;
+            if (!string.IsNullOrWhiteSpace(stats?.DeviceModel) && stats.DeviceModel != Remembered) Settings.Set(RememberedKey, stats.DeviceModel);
+        }
         catch (Exception) { /* offline or the server is down: keep what we had */ }
         return stats;
     }
@@ -95,8 +104,8 @@ public static class RunWords
     public static FrameworkElement? Range(int total, Verdict v, ModelStats? stats)
     {
         if (!v.ShowsMedian || ModelStatsCache.ForVerdict(stats) is not { } s) return null;
-        var caption = Ui.HStack(8, D.Mono($"{v.Others:N0} verified run{(v.Others == 1 ? "" : "s")}", 12, D.Ink2).Grow(),
-            D.Mono(v.ShowsBand ? $"typical {s.P25:N0}–{s.P75:N0}" : $"median {s.Median:N0}", 12, D.Ink2, align: TextAlignment.Right));
+        var caption = Ui.HStack(8, D.Mono($"{v.Others.N0()} verified run{(v.Others == 1 ? "" : "s")}", 12, D.Ink2).Grow(),
+            D.Mono(v.ShowsBand ? $"typical {s.P25.N0()}–{s.P75.N0()}" : $"median {s.Median.N0()}", 12, D.Ink2, align: TextAlignment.Right));
         return Ui.VStack(4, new RangeBar(total, s, v.ShowsBand), caption);
     }
 }

@@ -53,74 +53,75 @@ public static class ShareCard
     private static FormattedText T(string s, double size, Color c, Forge.W w = Forge.W.Regular, bool display = false, double maxWidth = 0, int maxLines = 0) =>
         RunArt.Text(s, size, c, w, display, Ppd, maxWidth, maxLines);
 
+    /// <summary>
+    /// The card, top to bottom: the brand and "Verified"; the model and its OS · date; the verdict pill or the server's first highlight; then
+    /// the run (the score and the five section bars, or the stress headline, the curve and the tiles); at the foot the challenge and the
+    /// link to the run's page.
+    /// </summary>
     private static void Draw(DrawingContext dc, ShowcaseRun run)
     {
-        double w = Width, right = w - M;
-        // the forge background: deep, with a faint teal glow behind the number
-        dc.DrawRectangle(Forge.Bg.Brush(), null, new Rect(0, 0, w, Height));
-        var glow = new RadialGradientBrush(Forge.PhaseMeasured.WithAlpha(0.10), Forge.PhaseMeasured.WithAlpha(0))
-        {
-            Center = new Point(0.3, 0.38), GradientOrigin = new Point(0.3, 0.38), RadiusX = 0.8, RadiusY = 0.55,
-        };
-        dc.DrawRectangle(glow, null, new Rect(0, 0, w, Height));
+        double w = Width, right = w - M, room = w - 2 * M;
+        dc.DrawRectangle(D.Bg.Brush(), null, new Rect(0, 0, w, Height));
 
-        // THERMOHAMMER · VERIFIED
-        RunArt.Tracked(dc, "THERMOHAMMER", 28, Forge.PhaseMeasured, Forge.W.Black, M, M + 28, 6, Ppd);
-        if (run.Verified) RunArt.VerifiedPill(dc, right, M + 18, 22, Ppd);
+        RunArt.Brand(dc, M, M, 56, Ppd);
+        if (run.Verified) RunArt.Chip(dc, "Verified", D.Ink1, right, M + 28 - 23, 24, Ppd);
 
-        // the device (up to two lines) and what it ran
-        var name = T(run.Device, 64, Forge.Ink0, Forge.W.Bold, display: true, maxWidth: w - 2 * M, maxLines: 2);
-        double nameTop = M + 78;
-        dc.DrawText(name, new Point(M, nameTop));
-        double y = nameTop + name.Height + 14;
-        var sub = T(run.SubLine, 30, Forge.Ink2, Forge.W.Medium, maxWidth: w - 2 * M, maxLines: 1);
+        // the model (up to two lines) and where and when it ran
+        var name = T(run.Device, 68, D.Ink0, Forge.W.Bold, display: true, maxWidth: room, maxLines: 2);
+        double y = M + 56 + 48;
+        dc.DrawText(name, new Point(M, y));
+        y += name.Height + 12;
+        var sub = T(run.SubLine, 28, D.Ink2, maxWidth: room, maxLines: 1);
         dc.DrawText(sub, new Point(M, y));
-        y += sub.Height;
+        y += sub.Height + 32;
 
-        // footer, from the bottom up: the link, the challenge
-        double linkBase = Height - M - 6;
-        RunArt.Draw(dc, T(ShareLinks.Display(run.Url), 32, Forge.PhaseMeasured, Forge.W.Bold, maxWidth: w - 2 * M), M, linkBase);
-        double challengeBase = linkBase - 62;
-        RunArt.Draw(dc, T(ShareLinks.Challenge, 44, Forge.Ink0, Forge.W.Black, maxWidth: w - 2 * M), M, challengeBase);
-        double bottom = challengeBase - 44 - 56;   // the content ends above the challenge's capitals, with room
+        // the foot, from the bottom up: the link, the challenge
+        double linkBase = Height - M;
+        RunArt.Draw(dc, T(ShareLinks.Display(run.Url), 30, D.Teal, Forge.W.Bold, maxWidth: room), M, linkBase);
+        double challengeBase = linkBase - 60;
+        RunArt.Draw(dc, T(ShareLinks.Challenge, 42, D.Ink0, Forge.W.Bold, display: true, maxWidth: room), M, challengeBase);
+        double bottom = challengeBase - 42 - 48;
 
-        if (run.Stress) Stress(dc, run, y + 40, bottom);
-        else Benchmark(dc, run, y + 40, bottom);
-    }
-
-    /// <summary>The big number at 190 px, smaller only if it wouldn't fit between the margins.</summary>
-    private static FormattedText Huge(string s, Color c)
-    {
-        var t = T(s, 190, c, Forge.W.Black);
-        double room = Width - 2 * M;
-        return t.WidthIncludingTrailingWhitespace <= room ? t : T(s, 190 * room / t.WidthIncludingTrailingWhitespace, c, Forge.W.Black);
+        if (run.Stress) Stress(dc, run, y, bottom);
+        else Benchmark(dc, run, y, bottom);
     }
 
     private static void Benchmark(DrawingContext dc, ShowcaseRun run, double top, double bottom)
     {
-        // the total, huge (the capitals of a 190 px mono are ~140 px tall), its label under it
-        double totalBase = top + 140;
-        RunArt.Draw(dc, Huge(ShareLinks.Points(run.Total), Forge.Ink0), M - 6, totalBase);
-        double labelBase = totalBase + 56;
-        RunArt.Tracked(dc, "BENCHMARK SCORE", 26, Forge.Ink2, Forge.W.Bold, M, labelBase, 5, Ppd);
-        double barsTop = labelBase + 40;
+        double room = Width - 2 * M;
+        // the verdict pill (never the model's name), or else what the server found worth telling
+        if (run.Pill != null) top += RunArt.Pill(dc, run.Pill, D.Tone(run.PillTone), M, top, 28, room, Ppd).Height + 36;
+        else if (!string.IsNullOrWhiteSpace(run.Note)) top += RunArt.Pill(dc, run.Note!, D.Teal, M, top, 28, room, Ppd).Height + 36;
+
+        // the score, huge, and "points" beside it (under it when the number takes the width)
+        var points = T("points", 40, D.Ink2, Forge.W.Medium, display: true);
+        var total = RunArt.Fit(ShareLinks.Points(run.Total), 210, D.Ink0, Forge.W.Bold, true, room, Ppd);
+        double totalBase = top + total.Extent;   // digits have no descenders: the extent is their height
+        double tw = RunArt.Draw(dc, total, M - 4, totalBase);
+        double after = totalBase + 24;
+        if (M + tw + 20 + points.Width <= Width - M) RunArt.Draw(dc, points, M + tw + 20, totalBase);
+        else { RunArt.Draw(dc, points, M, totalBase + 56); after = totalBase + 70; }
+
+        double barsTop = after + 30;
         int n = Math.Max(1, run.Sections.Count);
-        double rowH = Math.Min(84, (bottom - barsTop) / n);
-        RunArt.Bars(dc, new Rect(M, barsTop, Width - 2 * M, rowH * run.Sections.Count), run.Sections, 32, Ppd);
+        double rowH = Math.Clamp((bottom - barsTop) / n, 40, 84);
+        RunArt.Bars(dc, new Rect(M, barsTop, room, rowH * run.Sections.Count), run.Sections, 32, Ppd);
     }
 
     private static void Stress(DrawingContext dc, ShowcaseRun run, double top, double bottom)
     {
-        double capBase = top + 140;
-        RunArt.Draw(dc, Huge($"{ShareLinks.Percent(run.Capacity)}%", Ramp.ForCapacity(run.Capacity)), M - 6, capBase);
-        double labelBase = capBase + 56;
-        RunArt.Tracked(dc, run.StressLabel, 26, Forge.Ink2, Forge.W.Bold, M, labelBase, 4, Ppd);
-        double onsetBase = bottom;
-        double cardTop = labelBase + 34, cardBottom = onsetBase - 46;
-        double cardH = Math.Clamp(cardBottom - cardTop, 200, 440);
-        var card = new Rect(M, cardTop, Width - 2 * M, cardH);
-        RunArt.Curve(dc, card, run.Curve, run.CurveSeconds, run.OnsetSec, 1, Ppd);
-        var onsetColor = run.OnsetSec != null ? Ramp.At(0.62) : Forge.PhaseMeasured;
-        RunArt.Draw(dc, T(StressCurve.OnsetLine(run.OnsetSec), 30, onsetColor, Forge.W.Bold), M, card.Bottom + 46);
+        double room = Width - 2 * M;
+        var head = T(run.StressHeadline, 64, D.Ink0, Forge.W.Bold, display: true, maxWidth: room, maxLines: 2);
+        dc.DrawText(head, new Point(M, top));
+        double y = top + head.Height + 40;
+
+        double tilesH = 150;
+        var tiles = new Rect(M, bottom - tilesH, room, tilesH);
+        var card = new Rect(M, y, room, Math.Max(200, tiles.Y - 32 - y));
+        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1.5), card, 28, 28);
+        var curve = run.Curve.Select(p => (p.Seconds, p.Percent)).ToList();
+        RunArt.SpeedCurve(dc, new Rect(card.X + 28, card.Y + 24, card.Width - 56, card.Height - 44), [new CurveLine(curve, D.Teal, run.SlowdownSec)],
+            run.Minutes * 60, 2.2, Ppd);
+        RunArt.Tiles(dc, tiles, run.StressTiles, 44, Ppd);
     }
 }

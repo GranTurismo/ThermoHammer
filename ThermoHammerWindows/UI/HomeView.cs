@@ -80,14 +80,21 @@ public sealed class HomeView : ContentControl
         device.Content = Device();
     }
 
+    /// <summary>
+    /// This PC: its name as the board has it (or as the app last saw it there); before that, a model that is only a code
+    /// ("21HM0034US") shows the maker, with the code leading the line ("21HM0034US · Windows 11 · 16 GB").
+    /// </summary>
     private static FrameworkElement Device()
     {
+        var shown = DeviceTitle.Of(ModelStatsCache.Current?.DeviceModel ?? ModelStatsCache.Remembered, DeviceInfo.Manufacturer, DeviceInfo.Model);
         string line = string.Join(" · ", new[]
         {
-            DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion),
+            shown.Code ?? DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion),
             DeviceInfo.TotalRamGb > 0 ? $"{Math.Round(DeviceInfo.TotalRamGb):0} GB" : null,
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        return Ui.VStack(8, D.Eyebrow($"This {ShareLinks.Device}"), D.H1(PcHealth.Name(ModelStatsCache.Current)), D.Mono(line, 13, D.Ink1));
+        var title = D.FitTitle(shown.Title);
+        if (shown.Code != null) title.ToolTip = DeviceInfo.FullName;
+        return Ui.VStack(8, D.Eyebrow($"This {ShareLinks.Device}"), title, D.Mono(line, 13, D.Ink1));
     }
 
     /// <summary>The last check: when, its verdict, its headline, the typical range and its score — or, with no run yet, what a check is.</summary>

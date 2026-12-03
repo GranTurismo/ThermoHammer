@@ -47,8 +47,8 @@ public sealed class BenchmarkStage : Grid
     private readonly CpuLanes lanes = new();
     private readonly BlockMap blocks = new();
     private readonly StageChips chips = new();
-    private readonly TextBlock cpuCaption = Ui.Text("", 9, Forge.Ink2, wrap: true, align: TextAlignment.Center);
-    private readonly TextBlock memCaption = Ui.Text("", 9, Forge.Ink2, wrap: true, align: TextAlignment.Center);
+    private readonly TextBlock cpuCaption = Ui.Text("", 13, D.Ink2, Forge.W.Medium, display: true, wrap: true, align: TextAlignment.Center);
+    private readonly TextBlock memCaption = Ui.Text("", 13, D.Ink2, Forge.W.Medium, display: true, wrap: true, align: TextAlignment.Center);
     private readonly StageChips memChips = new();
     private readonly GpuFrameView gpuView = new();
     private readonly WebStage webStage;
@@ -225,7 +225,7 @@ public sealed class BenchmarkStage : Grid
             chips.Update(labels, engine.CpuProgress is { } p ? Math.Max(0, Array.IndexOf(labels, p.Kernel)) : 0, BenchColor.Cpu);
             int threads = engine.CpuProgress?.Threads ?? 1;
             lanes.Threads = threads;
-            cpuCaption.Text = threads > 1 ? $"{threads} THREADS · EVERY CORE" : "1 THREAD · ONE CORE";
+            cpuCaption.Text = threads > 1 ? $"{threads} threads · every core" : "1 thread · one core";
         }
         else if (engine.MemTest is { } m)
         {
@@ -387,12 +387,13 @@ public sealed class StageChips : WrapPanel
         for (int i = 0; i < labels.Length; i++)
         {
             bool done = i < current, now = i == current;
-            var b = Ui.Box(Ui.Text((done ? "✓ " : "") + labels[i], 10, now ? accent : done ? Forge.Ink1 : Forge.Ink2, now ? Forge.W.Black : Forge.W.Bold,
+            // the kit's chips: mono 11 in a full-round outline; the current one tinted in the section's colour, the done ones ticked
+            var b = Ui.Box(Ui.Text((done ? "✓ " : "") + RunWords.Nice(labels[i]), 11, now ? accent : done ? D.Ink1 : D.Ink2, now ? Forge.W.Bold : Forge.W.Medium,
                     align: TextAlignment.Center).Align(HorizontalAlignment.Center),
-                now ? accent.WithAlpha(0.18) : Forge.Surface, 10, 0, now ? accent : done ? accent.WithAlpha(0.4) : Forge.Hairline);
-            b.Padding = new Thickness(10, 7, 10, 7);
+                now ? accent.WithAlpha(0.12) : null, 999, 0, now ? accent.WithAlpha(0.6) : D.Hair2);
+            b.Padding = new Thickness(12, 6, 12, 6);
             b.Margin = new Thickness(4);
-            b.MinWidth = 120;
+            b.MinWidth = 110;
             Children.Add(b);
         }
     }

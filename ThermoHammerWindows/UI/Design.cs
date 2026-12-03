@@ -65,6 +65,13 @@ public static class D
         return t;
     }
 
+    /// <summary>
+    /// A screen title for a name of any length (Home's PC name): one line at [max], shrinking to fit down to [min]; a name still too
+    /// long wraps at [min] to at most two lines, broken between words (never inside one).
+    /// </summary>
+    public static FrameworkElement FitTitle(string s, double max = 30, double min = 22, Color? color = null) =>
+        new FitText(Ui.Text(s, max, color ?? Ink0, Forge.W.Bold, display: true)) { Max = max, Min = min };
+
     /// <summary>Mono 11, uppercase, tracked, ink2.</summary>
     public static FrameworkElement Eyebrow(string s, Color? color = null, double size = 11) =>
         new EngravedText { Label = s.ToUpperInvariant(), Color = color ?? Ink2, Size = size, Weight = Forge.W.Medium };
@@ -381,5 +388,43 @@ public sealed class TwoColumns : Panel
             r.Arrange(new Rect(0, l.DesiredSize.Height + Gap, final.Width, r.DesiredSize.Height));
         }
         return final;
+    }
+}
+
+/// <summary><see cref="D.FitTitle"/>: the largest size from Max down to Min at which the text fits one line, else Min on two lines.</summary>
+public sealed class FitText : Decorator
+{
+    public double Max { get; init; } = 30;
+    public double Min { get; init; } = 22;
+    public TextBlock Block { get; }
+
+    public FitText(TextBlock block)
+    {
+        Block = block;
+        block.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        Child = block;
+    }
+
+    private void Use(double size, bool wrap)
+    {
+        if (Block.FontSize != size) Block.FontSize = size;
+        Block.LineHeight = size * 1.08;
+        Block.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        Block.TextTrimming = wrap ? TextTrimming.WordEllipsis : TextTrimming.None;
+        Block.MaxHeight = wrap ? Block.LineHeight * 2 + 1 : double.PositiveInfinity;
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        if (!double.IsInfinity(available.Width))
+            for (double size = Max; size >= Min; size -= 1)
+            {
+                Use(size, false);
+                Block.Measure(new Size(double.PositiveInfinity, available.Height));
+                if (Block.DesiredSize.Width <= available.Width) { Block.Measure(available); return Block.DesiredSize; }
+            }
+        Use(double.IsInfinity(available.Width) ? Max : Min, !double.IsInfinity(available.Width));
+        Block.Measure(available);
+        return Block.DesiredSize;
     }
 }
