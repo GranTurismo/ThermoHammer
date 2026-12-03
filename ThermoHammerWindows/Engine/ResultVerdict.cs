@@ -76,7 +76,9 @@ public static class ResultVerdict
         switch (state)
         {
             case VerdictState.First:
-                return new Verdict(state, others, $"First {model} on the board", VerdictTone.Good, highlight ?? ScoreLine(total), null, null);
+                // "first on the board" is only true once this run is on it (submitted and verified)
+                return new Verdict(state, others, countedInStats ? $"First {model} on the board" : $"No other {model} on the board yet",
+                    VerdictTone.Good, highlight ?? ScoreLine(total), null, null);
             case VerdictState.Few:
                 return new Verdict(state, others, $"{others} other {model} {(others == 1 ? "run" : "runs")} so far", VerdictTone.Neutral,
                     highlight ?? MedianHeadline(), null, null);

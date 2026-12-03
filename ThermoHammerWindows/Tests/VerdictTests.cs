@@ -38,8 +38,10 @@ public class VerdictTests
     {
         var v = ResultVerdict.Of(14000, Twenty with { Runs = 0 }, false, Model);
         Assert.Equal(VerdictState.First, v.State);
-        Assert.Equal("First ThinkPad X1 on the board", v.Pill);
+        Assert.Equal("No other ThinkPad X1 on the board yet", v.Pill);
         Assert.Equal(VerdictTone.Good, v.Tone);
+        // once this run is on the board (submitted and verified), it is the first
+        Assert.Equal("First ThinkPad X1 on the board", ResultVerdict.Of(14000, Twenty with { Runs = 1 }, true, Model).Pill);
     }
 
     [Fact]
