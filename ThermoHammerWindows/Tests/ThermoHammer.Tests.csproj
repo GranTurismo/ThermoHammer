@@ -27,6 +27,7 @@
     <Compile Include="..\Engine\DisplayText.cs" Link="Engine\DisplayText.cs" />
     <Compile Include="..\Engine\MyRuns.cs" Link="Engine\MyRuns.cs" />
     <Compile Include="..\Engine\Native.cs" Link="Engine\Native.cs" />
+    <Compile Include="..\Engine\RamSize.cs" Link="Engine\RamSize.cs" />
     <Compile Include="..\Engine\ResultVerdict.cs" Link="Engine\ResultVerdict.cs" />
     <Compile Include="..\Engine\ReviewPolicy.cs" Link="Engine\ReviewPolicy.cs" />
     <Compile Include="..\Engine\RunCsv.cs" Link="Engine\RunCsv.cs" />

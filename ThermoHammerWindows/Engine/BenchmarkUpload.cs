@@ -207,7 +207,7 @@ public static class BenchmarkReport
         static string F(double v, int d = 2) => v.ToString("F" + d, CultureInfo.InvariantCulture);
         static string Pts(int v) => Num.Group(v);
         Line($"ThermoHammer benchmark report · app {BenchmarkUpload.AppVersion} (Windows {DeviceInfo.Architecture}) · {time}");
-        Line($"{DeviceInfo.FullName} · {DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion)} ({DeviceInfo.OsBuild}) · CPU {DeviceInfo.CpuName} · GPU {(r.GpuName.Length == 0 ? "?" : r.GpuName)} · {F(DeviceInfo.TotalRamGb, 1)} GB RAM");
+        Line($"{DeviceInfo.FullName} · {DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion)} ({DeviceInfo.OsBuild}) · CPU {DeviceInfo.CpuName} · GPU {(r.GpuName.Length == 0 ? "?" : r.GpuName)} · {(DeviceInfo.TotalRamGb > 0 ? $"{DeviceInfo.TotalRamGb} GB" : "?")} RAM");
         Line($"TOTAL {Pts(r.Total)} = CPU {Pts(r.CpuScore)} + MEM {Pts(r.MemScore)} + GPU {Pts(r.GpuScore)} + UX {Pts(r.UxScore)} + AI {Pts(r.AiScore)} · validity flags {r.ValidityFlags}");
         Line($"Start · CPU share {Math.Round(r.StartCpuShare * 100)}% · waited {r.QuietWaitSec} s for background work · crypto {BenchCore.CryptoPath}");
         if (r.Cpu is { } cpu)

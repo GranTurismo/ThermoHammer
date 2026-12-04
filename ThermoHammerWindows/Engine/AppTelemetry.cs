@@ -73,7 +73,7 @@ public static class AppTelemetry
             Settings.Set("analytics.clientId", clientId);
         }
 
-        string ramGb = Math.Round(DeviceInfo.TotalRamGb).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string ramGb = DeviceInfo.TotalRamGb.ToString(System.Globalization.CultureInfo.InvariantCulture);
         userProps = new Dictionary<string, object>
         {
             ["app_platform"] = new { value = "windows" },

@@ -59,7 +59,18 @@ public static class DeviceInfo
     /// <summary>"26100.6584" — build and update revision: tells monthly updates apart.</summary>
     public static string? OsBuild { get; } = ReadOsBuild();
 
-    public static double TotalRamGb => Win32.Memory().TotalPhys / 1e9;
+    /// <summary>The RAM this PC was sold with, in GB ([RamSize]): 16, not the 15.7 Windows can use. 0 when unknown.</summary>
+    public static int TotalRamGb { get; } = ReadRamGb();
+
+    private static int ReadRamGb()
+    {
+        try
+        {
+            long installed = Win32.GetPhysicallyInstalledSystemMemory(out ulong kb) ? (long)kb * 1024 : 0;
+            return RamSize.SoldGb((long)Win32.Memory().TotalPhys, installed);
+        }
+        catch { return 0; }
+    }
 
     /// <summary>"x64" or "ARM64" — what the processor is (the app runs natively on both).</summary>
     public static string Architecture => RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "ARM64" : "x64";

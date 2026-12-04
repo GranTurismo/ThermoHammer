@@ -111,6 +111,11 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GlobalMemoryStatusEx(ref MemoryStatusEx status);
 
+    /// <summary>The RAM installed, from the firmware's memory tables (fails on some virtual machines).</summary>
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetPhysicallyInstalledSystemMemory(out ulong totalMemoryInKilobytes);
+
     public static MemoryStatusEx Memory()
     {
         var m = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };

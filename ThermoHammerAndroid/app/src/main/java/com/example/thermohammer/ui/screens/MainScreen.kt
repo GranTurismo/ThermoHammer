@@ -63,7 +63,6 @@ import com.example.thermohammer.network.ModelStatsDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.ceil
 
 /**
  * What submitting a run brought back, for the run with [recordId] — kept for the session like the rank always was
@@ -1065,14 +1064,15 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
 }
 
 /**
- * "Snapdragon 8 Elite · Android 16 · 12 GB": the chip, the OS and the RAM it was sold with (rounded up from what Android
- * reports). While the title is only the maker, the phone's [code] leads instead: "2107113SG · Android 14 · 8 GB".
+ * "Snapdragon 8 Elite · Android 16 · 12 GB": the chip, the OS and the RAM it was sold with ([RamSize]: Android reports
+ * less than that). While the title is only the maker, the phone's [code] leads instead: "2107113SG · Android 14 · 8 GB".
  */
 private fun deviceLine(context: Context, engine: StressEngine, code: String? = null): String {
     val ram = runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        ceil(info.totalMem / 1073741824.0).toInt().takeIf { it > 0 }
+        val advertised = if (android.os.Build.VERSION.SDK_INT >= 34) info.advertisedMem else 0L
+        com.example.thermohammer.data.RamSize.soldGb(info.totalMem, advertised)
     }.getOrNull()
     return listOfNotNull(code ?: engine.getSocModel().ifBlank { null }, "Android ${engine.getAndroidVersion()}", ram?.let { "$it GB" })
         .joinToString(" · ")

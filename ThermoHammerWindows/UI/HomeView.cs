@@ -90,7 +90,7 @@ public sealed class HomeView : ContentControl
         string line = string.Join(" · ", new[]
         {
             shown.Code ?? DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion),
-            DeviceInfo.TotalRamGb > 0 ? $"{Math.Round(DeviceInfo.TotalRamGb):0} GB" : null,
+            DeviceInfo.TotalRamGb > 0 ? $"{DeviceInfo.TotalRamGb} GB" : null,
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
         var title = D.FitTitle(shown.Title);
         if (shown.Code != null) title.ToolTip = DeviceInfo.FullName;

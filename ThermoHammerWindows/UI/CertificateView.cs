@@ -68,7 +68,7 @@ public sealed class CertificateView : Grid
         var col = Ui.VStack(18, D.Header(close, $"{ShareLinks.Device} check"));
         col.Children.Add(Ui.VStack(6, D.Eyebrow("Sold as"), D.H1(model, 28),
             D.Mono(string.Join(" · ", new[] { DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, record.OsVersion ?? DeviceInfo.OsVersion),
-                $"{DeviceInfo.TotalRamGb:0} GB RAM" }), 13, D.Ink1),
+                DeviceInfo.TotalRamGb > 0 ? $"{DeviceInfo.TotalRamGb} GB RAM" : null }.Where(s => !string.IsNullOrWhiteSpace(s))), 13, D.Ink1),
             D.Caption($"Checked {record.Timestamp.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}", 13, D.Ink2)));
         // the verdict, by the result's rules
         string line = ResultVerdict.CheckLine(v.State, model) ?? $"Connect to the internet to compare with other {model}s";
