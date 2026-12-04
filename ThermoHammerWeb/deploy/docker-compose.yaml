@@ -11,6 +11,7 @@ services:
       THAPI_URL: "http://thapi:5000"
       TH_OUT: /out
       TH_CACHE: /cache
+      TH_CHALLENGE_LINKS: "1"   # run pages offer "Take the challenge" (apps 2.3.0+ know the link; live since 2026-12-04)
     volumes:
       - ./app:/app:ro
       - ./public:/out
