@@ -59,6 +59,12 @@ final class RedesignScreenshotTests: XCTestCase {
                                               total: .init(median: median, p25: median - 500, p75: median + 900, best: median + 2_000),
                                               sections: ["ai": median], parts: nil, byOsVersion: nil))
         defer { ModelStatsStore.shared.pin(nil) }
-        try snapshot(BenchmarkResultView(result: r, record: nil, onDismiss: {}), "redesign-result-below.png", size: CGSize(width: 390, height: 2300))
+        try snapshot(BenchmarkResultView(result: r, record: nil, onDismiss: { _ in }), "redesign-result-below.png", size: CGSize(width: 390, height: 2300))
+    }
+
+    /// My phone with the auto-send switch at the bottom (the switch is off: nothing was ever answered on this simulator).
+    func testMyPhoneWithTheAutoSendRowRenders() throws {
+        try snapshot(MyPhoneScreen(onRunBenchmark: {}, onPhoneCheck: {}, stressUpdate: { EmptyView() }),
+                     "redesign-my-phone-auto-send.png", size: CGSize(width: 390, height: 844))
     }
 }

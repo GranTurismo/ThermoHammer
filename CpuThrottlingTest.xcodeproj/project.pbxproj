@@ -27,6 +27,7 @@
 		19A7315ECBCA5D6DE3443BA7 /* TensorFlowLiteCMetal.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = D2C433F680247C7E9BE6CBA9 /* TensorFlowLiteCMetal.xcframework */; };
 		1C27089C0110F943DC74725E /* LeaderboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 329D81879CF186B50E3D88C3 /* LeaderboardService.swift */; };
 		1CCB273594A963BB93BADDA6 /* ResultPoint.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3A83DC6C6354ADEE2396C95F /* ResultPoint.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		1D6CD13A6C0B9F1ED5B92326 /* AutoSendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E5E00664919497D0843802A /* AutoSendTests.swift */; };
 		20FE16EC5E0870CD3508EACC /* ChallengeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF94A92BAC05F8AE5F903F8 /* ChallengeStore.swift */; };
 		2562559D1B96DF0980AC56FA /* CsvExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A86DD9349394D6AB02C57E72 /* CsvExportTests.swift */; };
 		27A07FDCE2DBA6CE0D0FD89C /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BF7E5E30043DEFD609E79AD /* WelcomeView.swift */; };
@@ -54,6 +55,7 @@
 		439D16D629555BEE7195AFB4 /* QRReader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4BF4B540EC5C1EB31C62D5B8 /* QRReader.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
 		468321DB6B5F77A23B0A7549 /* GTIN.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A9A12E18821455C179AC8C67 /* GTIN.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
 		47E986032A246D224C3A3819 /* PendingResultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDB5720D3F7FD20B924F2C48 /* PendingResultStore.swift */; };
+		4A943E7E9B86D23C48CEEE33 /* AutoSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6728AFE2BC3A315138C34C /* AutoSend.swift */; };
 		4BE65188E552F108FA060BB6 /* ExportBench.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800448D73C7874070008524D /* ExportBench.swift */; };
 		4C179CB92BF814EEE196747D /* NeonCitySim.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFBEE485D7FDE160FEA84D5C /* NeonCitySim.swift */; };
 		5298AD8955D0F4DA6494DD60 /* BenchmarkUpdateImpact.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1E17F2B612E88E19C906B7 /* BenchmarkUpdateImpact.swift */; };
@@ -152,6 +154,7 @@
 		DFF51CB5E78ECFAA3F490EF6 /* SpeedCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C694272115AB41A7A5231AB /* SpeedCheckTests.swift */; };
 		E0E08E6139D4ECE582D3986F /* TensorFlowLiteC.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F5D53923F8DD3B06CBC4FCF9 /* TensorFlowLiteC.xcframework */; };
 		E2ADD9FA40F77A53D7E9CED7 /* BenchmarkPayloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66950CA264BE9E6570B190F6 /* BenchmarkPayloadTests.swift */; };
+		E2D952EAD1ADB090AD91C860 /* AutoSendViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FCE7B75DDB55B7A49AF29E1 /* AutoSendViews.swift */; };
 		E371EEB7563C6B489B9277B8 /* mem.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 73CA043AF3361EBD6E01083B /* mem.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
 		E55218D36EE2F5B62719C740 /* Utf.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4A7AA162551506BBAEB225F9 /* Utf.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
 		E5D07E69F208B0FE3976F70E /* QRWriter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E054E1D1519FAB8F7E779014 /* QRWriter.cpp */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
@@ -243,6 +246,7 @@
 		3C2B31629C2277DC2D4B772B /* TextUtfEncoding.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TextUtfEncoding.h; sourceTree = "<group>"; };
 		3D7B395254090B8D371CB0B0 /* CpuThrottlingTest.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CpuThrottlingTest.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3DF82A9BB4A3515FD7EEE4D9 /* Result.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Result.h; sourceTree = "<group>"; };
+		3E5E00664919497D0843802A /* AutoSendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSendTests.swift; sourceTree = "<group>"; };
 		3F1977094C639F3D7CCCEC33 /* TextDecoder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TextDecoder.h; sourceTree = "<group>"; };
 		3F886D7D137C975308FC5FDE /* BarcodeFormat.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = BarcodeFormat.cpp; sourceTree = "<group>"; };
 		3FFA109EF0E09B54926241CF /* HybridBinarizer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HybridBinarizer.h; sourceTree = "<group>"; };
@@ -287,6 +291,7 @@
 		6CEFA77418A7EABCABF72FFD /* DetectorResult.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DetectorResult.h; sourceTree = "<group>"; };
 		6DC627D57187DE95B1AF9D48 /* ResultVerdictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultVerdictTests.swift; sourceTree = "<group>"; };
 		6EE57DEDB8BFA93072739D29 /* NeonCity.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = NeonCity.metal; sourceTree = "<group>"; };
+		6FCE7B75DDB55B7A49AF29E1 /* AutoSendViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSendViews.swift; sourceTree = "<group>"; };
 		72D9FCE073F97808BFF518EC /* PolishKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolishKit.swift; sourceTree = "<group>"; };
 		72EE744BDB03F1EB0E69EF5C /* ShareLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLinksTests.swift; sourceTree = "<group>"; };
 		7354176627F058B1AB370ADB /* MyRuns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyRuns.swift; sourceTree = "<group>"; };
@@ -435,6 +440,7 @@
 		FBD39E9555E7CA885E244920 /* BenchmarkDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkDetailView.swift; sourceTree = "<group>"; };
 		FCBE9815A1B3E8E0CF446A7D /* BenchmarkCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkCompareView.swift; sourceTree = "<group>"; };
 		FCFD30D4A68B4B350829C331 /* RunActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunActivity.swift; sourceTree = "<group>"; };
+		FD6728AFE2BC3A315138C34C /* AutoSend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoSend.swift; sourceTree = "<group>"; };
 		FDB5720D3F7FD20B924F2C48 /* PendingResultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingResultStore.swift; sourceTree = "<group>"; };
 		FDDE3D4C708D7DA24D31B026 /* QRReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = QRReader.h; sourceTree = "<group>"; };
 		FEEA76557BED25EF380D49D4 /* TritMatrix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TritMatrix.h; sourceTree = "<group>"; };
@@ -779,6 +785,7 @@
 			isa = PBXGroup;
 			children = (
 				95A857EEB438245A2D238FD2 /* AiAgreementTests.swift */,
+				3E5E00664919497D0843802A /* AutoSendTests.swift */,
 				5B4A08E32D271F2D954F3DDE /* BackboneTests.swift */,
 				66950CA264BE9E6570B190F6 /* BenchmarkPayloadTests.swift */,
 				E316E9938A2B8AD17BD0171B /* BenchmarkScoreTests.swift */,
@@ -840,6 +847,8 @@
 		EDEE142C671F1DDCB5388FA6 /* Benchmark */ = {
 			isa = PBXGroup;
 			children = (
+				FD6728AFE2BC3A315138C34C /* AutoSend.swift */,
+				6FCE7B75DDB55B7A49AF29E1 /* AutoSendViews.swift */,
 				BE0601568C4D0E610C3C22CD /* BenchCore-Bridging.h */,
 				76C351D8CFE88EEC4201B631 /* BenchmarkBoardView.swift */,
 				FCBE9815A1B3E8E0CF446A7D /* BenchmarkCompareView.swift */,
@@ -1008,6 +1017,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A59F0751E9B1ACF36B6D8AF0 /* AiAgreementTests.swift in Sources */,
+				1D6CD13A6C0B9F1ED5B92326 /* AutoSendTests.swift in Sources */,
 				587C7100CC6A1F78D07AE3DD /* BackboneTests.swift in Sources */,
 				E2ADD9FA40F77A53D7E9CED7 /* BenchmarkPayloadTests.swift in Sources */,
 				F578590BF8D33D06C6BAE938 /* BenchmarkScoreTests.swift in Sources */,
@@ -1039,6 +1049,8 @@
 				75E9DAA2F14107D814A27F44 /* AiStageView.swift in Sources */,
 				BC826DE41A3DA4582DD04315 /* AppOverlays.swift in Sources */,
 				029B67566B2314C9932C322C /* AppTelemetry.swift in Sources */,
+				4A943E7E9B86D23C48CEEE33 /* AutoSend.swift in Sources */,
+				E2D952EAD1ADB090AD91C860 /* AutoSendViews.swift in Sources */,
 				5F63C0FBC9DB5F4BA7BD6343 /* Barcode.cpp in Sources */,
 				FFEB1AA8C7E55713EEF33439 /* BarcodeFormat.cpp in Sources */,
 				3652D7711068141F72E01177 /* BenchmarkBoardView.swift in Sources */,

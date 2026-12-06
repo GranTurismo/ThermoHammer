@@ -51,6 +51,7 @@ struct MyPhoneScreen<StressUpdate: View>: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(MyRuns.footnotes(h, device: ShareService.noun), id: \.self) { Text($0).dsBody(12, color: Forge.ink2) }
                 }
+                AutoSendSettingRow()
             }
             .padding(.horizontal, DS.pad).padding(.bottom, 24)
             .frame(maxWidth: Forge.columnWidth)

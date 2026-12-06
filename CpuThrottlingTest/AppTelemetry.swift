@@ -12,13 +12,14 @@ import MetricKit
 enum AppTelemetry {
     private static var configured = false
 
-    private static var isAutomatedOrTestLaunch: Bool {
+    /// A unit test or a simulator / screenshot check (`simctl launch … -flag`): no telemetry, and no auto-send (AutoSend).
+    static var isAutomatedOrTestLaunch: Bool {
         let env = ProcessInfo.processInfo.environment
         if env["XCTestConfigurationFilePath"] != nil { return true }
         let args = ProcessInfo.processInfo.arguments
-        return args.contains("-autoBenchmark") || args.contains("-benchFrom") ||
-               args.contains("-welcomePage") || args.contains("-welcomeTour") ||
-               args.contains("-lostSpeed")
+        let flags = ["-autoBenchmark", "-benchFrom", "-welcomePage", "-welcomeTour", "-lostSpeed", "-lostSpeedStart",
+                     "-askForRating", "-myRuns", "-benchmarkPicked", "-tab", "-screen", "-npuReport", "-tfliteRealGpuName"]
+        return flags.contains { args.contains($0) }
     }
 
     private static func clip(_ s: String, maxLen: Int = 100) -> String {
@@ -201,6 +202,31 @@ enum AppTelemetry {
         #if !DEBUG
         guard configured else { return }
         Analytics.logEvent("challenge_answer_seen", parameters: ["challenger_won": challengerWon])
+        #endif
+    }
+
+    /// The share sheet opened with a challenge: `place` result ("Challenge a friend" on a run on the rankings) or duel
+    /// ("Send it back" after answering one).
+    static func logChallengeSent(place: String) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("challenge_sent", parameters: ["where": clip(place)])
+        #endif
+    }
+
+    /// The one-time question before auto-send: `add` ADD IT, otherwise NOT NOW.
+    static func logAutoSendChoice(add: Bool) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("auto_send_choice", parameters: ["choice": add ? "add" : "not_now"])
+        #endif
+    }
+
+    /// The switch on My phone was turned `on` or off.
+    static func logAutoSendSetting(on: Bool) {
+        #if !DEBUG
+        guard configured else { return }
+        Analytics.logEvent("auto_send_setting", parameters: ["on": on ? 1 : 0])
         #endif
     }
 }

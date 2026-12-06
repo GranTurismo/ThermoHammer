@@ -10,9 +10,10 @@ import UIKit
 struct BenchmarkResultView: View {
     let result: BenchmarkResult
     let record: BenchmarkRecord?
-    var onSeeRankings: () -> Void = {}
+    /// Leaving the result: `pleased` is whether it was good news (ReviewPolicy.pleased), for the store-rating ask.
+    var onSeeRankings: (_ pleased: Bool) -> Void = { _ in }
     var onRetest: () -> Void = {}
-    let onDismiss: () -> Void
+    let onDismiss: (_ pleased: Bool) -> Void
 
     @State private var submitting = false
     @StateObject private var network = NetworkMonitor.shared
@@ -22,6 +23,10 @@ struct BenchmarkResultView: View {
     @State private var submitAnswer: BenchmarkSubmitResponse?
     @State private var copied = false
     @State private var showDetails = false
+    // AutoSend: the question's alert, and whether this screen already sent the run or asked (once each, so a failed send
+    // is never tried again on its own — the button is still there)
+    @State private var askAutoSend = false
+    @State private var autoSendHandled = false
     @ObservedObject private var history = BenchmarkHistoryStore.shared
     @ObservedObject private var statsStore = ModelStatsStore.shared
 
@@ -32,6 +37,15 @@ struct BenchmarkResultView: View {
     private var submitted: Bool { record.flatMap { history.record($0.id)?.submitted } ?? false }
     /// Its place on the leaderboard, once submitted from here.
     private var rank: Int? { submitAnswer?.rank }
+    /// What the Send button needs (rankBlock): a verified run with every section scored, and a connection.
+    private var sendable: Bool { record?.complete == true && result.isVerified && network.isConnected }
+    /// The result is good news, so a store rating is welcome (ReviewPolicy.pleased): the verdict, the server's
+    /// "Faster than N%" line, a duel won.
+    private var pleased: Bool {
+        ReviewPolicy.pleased(verdict: verdict.state,
+                             fasterThanPercent: ReviewPolicy.fasterThanPercent(in: (submitAnswer?.highlights ?? []).map(\.text)),
+                             duelWon: submitAnswer?.duel?.won)
+    }
 
     /// The run as the share card and the presentation show it.
     private var card: BenchmarkCard {
@@ -63,7 +77,7 @@ struct BenchmarkResultView: View {
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
-                        ScreenHeader(title: model, leadingSymbol: "xmark", leadingLabel: "Close", onLeading: onDismiss) {
+                        ScreenHeader(title: model, leadingSymbol: "xmark", leadingLabel: "Close", onLeading: { onDismiss(pleased) }) {
                             AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
                                 Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).foregroundColor(Forge.ink0)
                                     .frame(width: 44, height: 44).background(Circle().fill(Forge.surface))
@@ -90,6 +104,10 @@ struct BenchmarkResultView: View {
         .task(id: network.isConnected) {
             await statsStore.load(force: true)
             remember()
+            await autoSend()
+        }
+        .autoSendAlert(isPresented: $askAutoSend) {
+            if let record, !submitted, !submitting { submit(record) }
         }
     }
 
@@ -305,6 +323,32 @@ struct BenchmarkResultView: View {
         }
     }
 
+    /**
+     AutoSend, as the result is shown: send the run on its own (the same submit as the button, so a challenge answer still
+     carries its challenge and the highlights and duel come back), or ask once whether to. After the statistics, so the
+     run is never counted twice in "others of its model" by a load that was already on its way.
+     */
+    private func autoSend() async {
+        guard !autoSendHandled, let record else { return }
+        let action = AutoSend.decide(state: AutoSendStore.shared.state, eligible: sendable, alreadySent: submitted || submitting,
+                                     releaseBuild: AutoSend.releaseBuild)
+        switch action {
+        case .none:
+            return
+        case .send:
+            var waited = 0       // a statistics load someone else started is still on its way: up to 5 s for it
+            while statsStore.loading, waited < 50, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+            guard !Task.isCancelled, !autoSendHandled, !submitted, !submitting else { return }
+            autoSendHandled = true
+            submit(record)
+        case .ask:
+            try? await Task.sleep(nanoseconds: 500_000_000)      // the result has slid in; then the question
+            guard !Task.isCancelled, !autoSendHandled else { return }
+            autoSendHandled = true
+            askAutoSend = true
+        }
+    }
+
     private func submit(_ record: BenchmarkRecord) {
         submitting = true
         submitMessage = nil
@@ -322,6 +366,7 @@ struct BenchmarkResultView: View {
     /// The challenge this run just answered, and sending it back: this run's link, so whoever opens it can answer in turn.
     private func duelBlock(_ duel: ChallengeDuel) -> some View {
         DuelBlock(duel: duel, device: card.device) { anchor in
+            AppTelemetry.logChallengeSent(place: "duel")
             let mine = submitAnswer?.score ?? result.total
             ShareService.share(.benchmark(card),
                                text: ShareLinks.duelText(device: card.device, opponent: duel.opponent.deviceModel, mine: DS.points(mine),
@@ -411,12 +456,15 @@ struct BenchmarkResultView: View {
     private func bottomBar(_ v: ResultVerdict.Verdict) -> some View {
         HStack(spacing: 10) {
             if v.state == .below {
-                Button("Keep result", action: onDismiss).buttonStyle(SecondaryButtonStyle(height: 56))
+                Button("Keep result") { onDismiss(pleased) }.buttonStyle(SecondaryButtonStyle(height: 56))
                 Button("Fix and re-test", action: onRetest).buttonStyle(PrimaryButtonStyle(height: 56, color: DS.amber))
             } else {
-                Button("See rankings", action: onSeeRankings).buttonStyle(SecondaryButtonStyle(height: 56))
+                Button("See rankings") { onSeeRankings(pleased) }.buttonStyle(SecondaryButtonStyle(height: 56))
                 // its link is its page on the site, which is where a friend takes the challenge
-                AnchoredButton(action: { ShareService.share(.benchmark(card), from: $0) }) {
+                AnchoredButton(action: {
+                    if serverId != nil { AppTelemetry.logChallengeSent(place: "result") }
+                    ShareService.share(.benchmark(card), from: $0)
+                }) {
                     Text(serverId != nil ? "Challenge a friend" : "Share result")
                         .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.bg)
                         .frame(maxWidth: .infinity, minHeight: 56)

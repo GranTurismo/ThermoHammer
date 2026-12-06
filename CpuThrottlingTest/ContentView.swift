@@ -52,6 +52,10 @@ struct ContentView: View {
     @State private var submitErrorMessage: String? = nil
     @State private var currentPendingResultId: UUID? = nil
     @State private var stressServerId: Int? = nil          // the verdict's run once on the leaderboard (X-Run-Id)
+    // AutoSend for the stress result (the benchmark's is in BenchmarkResultView): the question's alert, and whether this
+    // verdict already sent its run or asked
+    @State private var askAutoSendStress = false
+    @State private var stressAutoSendHandled = false
 
     private var capacity: Double {
         guard engine.state.baselineIps > 0 else { return 100 }
@@ -150,6 +154,10 @@ struct ContentView: View {
                     },
                     onDismiss: closeStressResult
                 )
+                .task(id: networkMonitor.isConnected) { await stressAutoSend() }
+                .autoSendAlert(isPresented: $askAutoSendStress) {
+                    if retainedScorecard?.isVerified == true, submitSuccessMessage == nil, !isSubmittingScore { submitScore() }
+                }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .zIndex(11)
             }
@@ -204,7 +212,7 @@ struct ContentView: View {
                 if args.contains("-lostSpeedStart") { SpeedCheckRunner.shared.start(again: true) }
             }
             // `-askForRating` asks as if a verified, complete run's result was just closed (the limits still apply)
-            if args.contains("-askForRating") { askForRating(verified: true, complete: true) }
+            if args.contains("-askForRating") { askForRating(verified: true, complete: true, pleased: true) }
             // `-myRuns` opens My phone, where the runs are (`-benchmarkPicked` is kept for older check scripts)
             if args.contains("-benchmarkPicked") { runBenchmark = true }
             if args.contains("-myRuns") { overlays.myRuns = true }
@@ -343,7 +351,9 @@ struct ContentView: View {
         let verified = retainedScorecard?.isVerified ?? false
         withAnimation(.easeOut(duration: 0.2)) { showVerdict = false; retainedScorecard = nil }
         retainedStamps = []
-        askForRating(verified: verified, complete: true)   // a verdict is only shown for a run that finished
+        // a verdict is only shown for a run that finished. A stress result has no verdict among other units of its model, no
+        // "faster than" line and no duel, so nothing on it counts as good news for ReviewPolicy.pleased: no ask
+        askForRating(verified: verified, complete: true, pleased: false)
     }
 
     /**
@@ -362,10 +372,32 @@ struct ContentView: View {
      A finished run's result was closed: the moment the app may ask for an App Store rating, once the card has left the
      screen. `ReviewPolicy` decides whether it does.
      */
-    private func askForRating(verified: Bool, complete: Bool) {
+    private func askForRating(verified: Bool, complete: Bool, pleased: Bool) {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 400_000_000)
-            ReviewPrompt.onResultClosed(verified: verified, complete: complete) { requestReview() }
+            ReviewPrompt.onResultClosed(verified: verified, complete: complete, pleased: pleased) { requestReview() }
+        }
+    }
+
+    /**
+     AutoSend for the stress result, as BenchmarkResultView does for the benchmark: send the verdict's run on its own through
+     the same submit as its button, or ask once whether to. Once per verdict, so a failed send isn't tried again by itself.
+     */
+    private func stressAutoSend() async {
+        guard !stressAutoSendHandled, let sc = retainedScorecard else { return }
+        let action = AutoSend.decide(state: AutoSendStore.shared.state, eligible: sc.isVerified && networkMonitor.isConnected,
+                                     alreadySent: submitSuccessMessage != nil || isSubmittingScore, releaseBuild: AutoSend.releaseBuild)
+        switch action {
+        case .none:
+            return
+        case .send:
+            stressAutoSendHandled = true
+            submitScore()
+        case .ask:
+            try? await Task.sleep(nanoseconds: 500_000_000)      // the verdict has slid in; then the question
+            guard !Task.isCancelled, !stressAutoSendHandled else { return }
+            stressAutoSendHandled = true
+            askAutoSendStress = true
         }
     }
 
@@ -380,19 +412,19 @@ struct ContentView: View {
             if bench.phase == .done, let result = bench.result {
                 BenchmarkResultView(
                     result: result, record: bench.record,
-                    onSeeRankings: {
+                    onSeeRankings: { pleased in
                         withAnimation(.easeOut(duration: 0.2)) { bench.dismissResult() }
                         rankingsBoard = 0
                         selectedTab = .rankings
-                        askForRating(verified: result.isVerified, complete: result.isComplete)
+                        askForRating(verified: result.isVerified, complete: result.isComplete, pleased: pleased)
                     },
                     onRetest: {
                         withAnimation(.easeOut(duration: 0.2)) { bench.dismissResult() }
                         startBenchmarkFlow()
                     },
-                    onDismiss: {
+                    onDismiss: { pleased in
                         withAnimation(.easeOut(duration: 0.2)) { bench.dismissResult() }
-                        askForRating(verified: result.isVerified, complete: result.isComplete)
+                        askForRating(verified: result.isVerified, complete: result.isComplete, pleased: pleased)
                     })
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .zIndex(21)
@@ -489,6 +521,7 @@ struct ContentView: View {
         stressServerId = nil
         submitSuccessMessage = nil
         submitErrorMessage = nil
+        stressAutoSendHandled = false
 
         // Local history for the before/after-update comparison (never uploaded), with the run's curve for sharing later.
         if engine.wasCompleted, let sc {
