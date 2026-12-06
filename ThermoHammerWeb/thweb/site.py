@@ -146,6 +146,7 @@ class Builder:
                 for i, (name, p) in enumerate([("ThermoHammer", "/")] + crumbs, start=1)]})
         html = self.env.get_template(template).render(
             page_title=title, page_description=description, canonical=canonical, path=path,
+            page_kind=path.strip("/").split("/")[0] or "home",
             og_image=cfg.abs_url("/" + (og_image or self.default_og)), og_alt=og_alt or title,
             robots="noindex, nofollow" if (cfg.noindex or not index) else "index, follow, max-image-preview:large",
             jsonld_blocks=[jsonld(b) for b in blocks], crumbs=crumbs or [], **ctx)
@@ -256,7 +257,7 @@ class Builder:
         self.page(
             "/", "home.html.j2", priority="1.0",
             title="ThermoHammer: phone benchmark and thermal throttling test",
-            description=f"Benchmark your whole phone or PC in {sections_word(site.version)} sections, then stress it to see when it throttles and how "
+            description=f"Get your phone's benchmark score across {sections_word(site.version)} sections, then run a heating test to see when it throttles and how "
                         f"much speed it keeps. {site.stats['devices']} devices and {site.stats['runs']} verified runs on the "
                         f"public leaderboard. Free for Android, iPhone and Windows.",
             jsonld_blocks=blocks, hero=hero, faq=faq, featured=featured, note=note,
@@ -297,7 +298,7 @@ class Builder:
                            f"{sections_text(site.version)}. Verified runs only, scored on the server.")
         self.page(
             "/leaderboard/", "leaderboard.html.j2", priority="0.9",
-            title="Benchmark leaderboard: phones and PCs ranked | ThermoHammer", description=description,
+            title="Phone benchmark scores: leaderboard of phones and PCs ranked | ThermoHammer", description=description,
             og_image=self._og("leaderboard", self.cards.board(site)), og_alt="The ThermoHammer benchmark leaderboard",
             crumbs=[("Leaderboard", "/leaderboard/")], jsonld_blocks=[item_list, dataset])
 
@@ -308,7 +309,7 @@ class Builder:
                            for i, d in enumerate(site.stress_board[:100], start=1)]}
         self.page(
             "/leaderboard/throttling/", "throttling.html.j2", priority="0.9",
-            title="Throttling leaderboard: which phones hold their speed | ThermoHammer",
+            title="Phone throttling and heating test leaderboard: which phones hold their speed | ThermoHammer",
             description=(f"{site.stats['stress_runs']} sustained-load stress runs on {site.stats['stress_devices']} devices, "
                          f"ranked by how much speed each one keeps." + (f" Steadiest: {best.title} at {pct(best.headline.stability)}."
                                                                          if best else "") + " Every row shows its real curve."),
@@ -335,12 +336,14 @@ class Builder:
     def _device(self, site: Site, d: Device) -> None:
         bits = []
         if d.has_bench:
-            title = f"{d.title} benchmark: {num(d.total)} points | ThermoHammer"
-            bits.append(f"{d.title} scores {num(d.total)} in the ThermoHammer benchmark"
+            # "<phone> benchmark score" / "<phone> heating test" are the searches that bring people to a device page
+            title = (f"{d.title} benchmark score {num(d.total)} and heat throttling test | ThermoHammer" if d.has_stress
+                     else f"{d.title} benchmark score: {num(d.total)} points | ThermoHammer")
+            bits.append(f"{d.title} benchmark score: {num(d.total)} points in the ThermoHammer benchmark"
                         + (f" (#{d.rank} of {len(site.board)})" if d.rank else "") + ": "
                         + ", ".join(f"{s['short']} {num(s['points'])}" for s in d.section_list) + ".")
         elif d.has_stress:
-            title = f"{d.title} throttling test: holds {pct(d.headline.stability)} | ThermoHammer"
+            title = f"{d.title} throttling and heat test: holds {pct(d.headline.stability)} of its speed | ThermoHammer"
         else:       # benchmark runs of an earlier scoring version only: the page stays, off the board
             versions = sorted({r.benchmark_version for r in d.earlier_runs})
             runs = len(d.earlier_runs)
@@ -350,7 +353,7 @@ class Builder:
                 f"{' and '.join(map(str, versions))}, which isn't comparable with today's board." if versions else "."))
         if d.has_stress:
             r = d.headline
-            bits.append(f"Under a {r.minutes}-minute stress test it holds {pct(r.stability)} of its speed.")
+            bits.append(f"Under a {r.minutes}-minute stress test it holds {pct(r.stability)} of its speed: does it get hot and throttle?")
         bits.append("Verified runs, full test numbers and comparisons." if d.has_bench or d.has_stress
                     else "Verified runs and full test numbers.")
         neighbours = site.neighbours(d)
@@ -513,7 +516,7 @@ class Builder:
                 others.append(q)
         self.page(
             p.path, "compare.html.j2", priority="0.7" if p.has_bench else "0.4",
-            title=f"{a.title} vs {b.title}: {'benchmark' if p.has_bench else 'throttling'} comparison | ThermoHammer",
+            title=f"{a.title} vs {b.title}: {'benchmark score' if p.has_bench else 'throttling and heat'} comparison | ThermoHammer",
             description=desc, og_image=self._og(f"vs-{p.slug}", self.cards.pair(p)), og_alt=f"{a.title} against {b.title}",
             crumbs=[("Compare", "/compare/"), (f"{a.title} vs {b.title}", p.path)], p=p, a=a, b=b, others=others[:6])
 

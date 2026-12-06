@@ -7,6 +7,7 @@
     {{ m.platform_chip(d) }}
     <h1>{{ d.title }}</h1>
     {% if d.alias %}<p class="dev-aka">On the leaderboard as “{{ d.name }}”</p>{% endif %}
+    {% if d.has_bench or d.has_stress %}<p class="dev-aka">{{ d.title }} benchmark score{% if d.has_bench %}: {{ d.total | num }} points{% endif %}{% if d.has_stress %}. In a {{ r.minutes }}-minute heating test it keeps {{ r.stability | pct }} of its speed{% endif %}.</p>{% endif %}
     <p class="dev-meta">
       {% if d.chip and d.os_id != 4 %}<span><b>Chip</b>{{ d.chip }}</span>{% elif d.soc %}<span><b>CPU</b>{{ d.soc }}</span>{% endif %}
       {% if d.gpu %}<span><b>GPU</b>{{ d.gpu }}</span>{% endif %}

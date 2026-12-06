@@ -43,6 +43,18 @@ class Config:
     publisher = "GranTurismo Group"
     android_package = "com.granturismo.thermohammer"
 
+    def play_link(self, where: str = "site") -> str:
+        """Google Play, tagged with the page the tap came from. Play Console's UTM-source report and Google Analytics' first
+        user source then show what the site brings in (untagged, those installs read as "direct"). The app only looks for
+        utm_content=challenge_{id} in the referrer, so any other tag is ignored."""
+        from urllib.parse import quote
+        referrer = f"utm_source=thermohammer.gtgroup.dev&utm_medium=site&utm_campaign={where}"
+        return f"{self.play_url}&referrer={quote(referrer, safe='')}"
+
+    def msstore_link(self, where: str = "site") -> str:
+        """The Microsoft Store page with a campaign id: Partner Center's acquisitions report breaks installs down by it."""
+        return f"{self.msstore_url}?cid=site-{where}"
+
     def challenge_play_url(self, run_id: int) -> str:
         """Google Play, carrying the run whose challenge this is: the app reads it from the install referrer."""
         from urllib.parse import quote

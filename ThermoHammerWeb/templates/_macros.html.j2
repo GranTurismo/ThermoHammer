@@ -1,8 +1,10 @@
 {# Pieces several pages share. #}
 
-{% macro store_buttons(compact=false, play_url=none) %}
+{# where: the page kind the tap came from, carried into the store links so each store's report can tell them apart. #}
+{% macro store_buttons(compact=false, play_url=none, where=none) %}
+{% set where = where or page_kind or 'site' %}
 <div class="stores{% if compact %} stores-compact{% endif %}">
-  <a class="store" href="{{ play_url or cfg.play_url }}" rel="noopener" data-store="play">
+  <a class="store" href="{{ play_url or cfg.play_link(where) }}" rel="noopener" data-store="play">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 3.5v17l14-8.5z" fill="currentColor"/></svg>
     <span><small>Get it on</small>Google Play</span>
   </a>
@@ -10,7 +12,7 @@
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0-4.5-4.5M12 14l4.5-4.5M4.5 19.5h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <span><small>Download on the</small>App Store</span>
   </a>
-  <a class="store" href="{{ cfg.msstore_url }}" rel="noopener" data-store="msstore">
+  <a class="store" href="{{ cfg.msstore_link(where) }}" rel="noopener" data-store="msstore">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 4.6 10.8 3.6v7.2H3.5zM12.2 3.4 20.5 2.2v8.6h-8.3zM3.5 12.2h7.3v7.2l-7.3-1zM12.2 12.2h8.3v8.6l-8.3-1.2z" fill="currentColor"/></svg>
     <span><small>Get it from the</small>Microsoft Store</span>
   </a>
