@@ -11,8 +11,9 @@ public static class ReviewPrompt
 {
     private const string LastKey = "review.lastAskedAt", AsksKey = "review.asks", RatedKey = "review.rated";
 
-    /// <summary>Call as the result of a run that just finished is closed: the run is over and nothing is interrupted.</summary>
-    public static async void OnResultClosed(bool verified, bool complete)
+    /// <summary>Call as the result of a run that just finished is closed: the run is over and nothing is interrupted.
+    /// [pleased]: the outcome on screen is good news (<see cref="ReviewPolicy.Pleased"/>), so it is a happy moment to ask.</summary>
+    public static async void OnResultClosed(bool verified, bool complete, bool pleased)
     {
         try
         {
@@ -20,7 +21,7 @@ public static class ReviewPrompt
             double last = Settings.Number(LastKey);
             int asks = (int)Settings.Number(AsksKey);
             if (!ReviewPolicy.ShouldAsk(now, last > 0 ? DateTimeOffset.FromUnixTimeSeconds((long)last) : null, asks,
-                    Settings.Bool(RatedKey), verified, complete)) return;
+                    Settings.Bool(RatedKey), verified, complete, pleased)) return;
             if (!FromTheStore()) return;          // the installer build has no Store listing to rate: nothing asked, nothing counted
             var hwnd = new WindowInteropHelper(Application.Current.MainWindow).Handle;
             if (hwnd == IntPtr.Zero) return;

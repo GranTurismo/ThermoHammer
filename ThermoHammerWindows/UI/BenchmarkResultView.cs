@@ -30,6 +30,7 @@ public sealed class BenchmarkResultView : Grid
     private List<Highlight> highlights = [];      // what the server found worth telling about it (kept for this screen only)
     private ChallengeDuel? duel;                  // the challenge it answered, when the submit took one with it
     private Task<bool>? submitting;
+    private bool autoSendHandled;                 // the run's auto-send decision was made (once per screen: a failed send is not retried by itself)
 
     private int Total => result?.Total ?? record.Score;
     private int Flags => result?.ValidityFlags ?? record.ValidityFlags;
@@ -52,7 +53,7 @@ public sealed class BenchmarkResultView : Grid
         statsCountRun = RunWords.Counted(record);   // statistics cached since it reached the board already count it
         Background = D.Bg.Brush();
         Children.Add(Ui.Scroll(body));
-        Loaded += (_, _) => NetworkMonitor.Shared.Changed += OnNetwork;
+        Loaded += (_, _) => { NetworkMonitor.Shared.Changed += OnNetwork; MaybeAutoSend(); };
         Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= OnNetwork;
         stats = ModelStatsCache.Current;
         Render();
@@ -63,7 +64,24 @@ public sealed class BenchmarkResultView : Grid
     {
         if (NetworkMonitor.Shared.IsConnected && !statsLoaded) _ = LoadStats(fresh: true);
         else Render();
+        MaybeAutoSend();   // a run that finished offline is handled once the connection is back
     }
+
+    /// <summary>
+    /// Auto-send (AutoSend.Decide) for the run just finished, once per screen: sends it by the Add to rankings button's own path, or asks
+    /// the one-time question first. An earlier run opened from Home or My PC is never sent by opening it.
+    /// </summary>
+    private void MaybeAutoSend()
+    {
+        if (result == null || autoSendHandled) return;
+        bool eligible = Rankable && NetworkMonitor.Shared.IsConnected;
+        if (!eligible) return;   // not verified or not every section ran: nothing to send; offline: looked at again when the connection returns
+        autoSendHandled = true;
+        AutoSendUi.OnResult(eligible, alreadySent: submitted || submittingNow || record.ServerId is > 0, send: () => _ = Submit());
+    }
+
+    /// <summary>The outcome on screen is good news (ReviewPolicy.Pleased): the verdict, the server's "Faster than N%" line, a duel won.</summary>
+    public bool Pleased => ReviewPolicy.Pleased(CurrentVerdict().State, ReviewPolicy.FasterThanPercent(highlights), duel?.Won);
 
     private async Task LoadStats(bool fresh)
     {
@@ -130,8 +148,11 @@ public sealed class BenchmarkResultView : Grid
         if (duel is { } d)
         {
             var run = Showcase();
-            col.Children.Add(DuelBlock.View(d, run.Device, () => ShareSheet.Run(run,
-                ShareLinks.DuelText(run.Device, d.Opponent.DeviceModel, Total, d.Opponent.TotalScore, d.Won, run.Url))));
+            col.Children.Add(DuelBlock.View(d, run.Device, () =>
+            {
+                AppTelemetry.LogChallengeSent("duel");
+                ShareSheet.Run(run, ShareLinks.DuelText(run.Device, d.Opponent.DeviceModel, Total, d.Opponent.TotalScore, d.Won, run.Url));
+            }));
         }
         col.Children.Add(Actions(v));
         return col;
@@ -328,6 +349,7 @@ public sealed class BenchmarkResultView : Grid
     private async Task Challenge()
     {
         if (Rankable && !submitted && NetworkMonitor.Shared.IsConnected && !await Submit()) return;
+        if (Rankable) AppTelemetry.LogChallengeSent("result");
         Share();
     }
 

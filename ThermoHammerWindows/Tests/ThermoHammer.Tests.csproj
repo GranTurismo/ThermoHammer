@@ -2,9 +2,9 @@
 
   <!--
     Unit tests for the Windows app's pure logic — the benchmark's scoring and signed payload, share links and texts, CSV export, the
-    stress curve, the speed check, the benchmark's update impact, the record's section scores, MY RUNS' history, the result's verdict, and highlights and
-    challenges (links, texts, the server's answers). The app itself is WPF and only builds for Windows, so the tests compile just the
-    engine files with no Windows calls in them (linked below) on plain .NET: `dotnet test` on a Mac works too.
+    stress curve, the speed check, the benchmark's update impact, the record's section scores, MY RUNS' history, the result's verdict, highlights and
+    challenges (links, texts, the server's answers), auto-send's rule and the store-rating ask. The app itself is WPF and only builds
+    for Windows, so the tests compile just the engine files with no Windows calls in them (linked below) on plain .NET: `dotnet test` on a Mac works too.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Compile Include="..\Engine\AiAgreement.cs" Link="Engine\AiAgreement.cs" />
+    <Compile Include="..\Engine\AutoSend.cs" Link="Engine\AutoSend.cs" />
     <Compile Include="..\Engine\BenchmarkModels.cs" Link="Engine\BenchmarkModels.cs" />
     <Compile Include="..\Engine\BenchmarkPayload.cs" Link="Engine\BenchmarkPayload.cs" />
     <Compile Include="..\Engine\BenchmarkRecord.cs" Link="Engine\BenchmarkRecord.cs" />

@@ -76,6 +76,7 @@ public sealed class MyRunsView : ContentControl, IDisposable
             foreach (var row in h.Rows) col.Children.Add(RunRow(row));
             foreach (var line in MyRuns.Footnotes(h)) col.Children.Add(D.Caption(line, 12, D.Ink2));
         }
+        col.Children.Add(AutoSendUi.SettingRow().Pad(0, 6, 0, 0));   // adding results to the rankings by itself: on or off, any time
         var page = D.Page(col, 760);
         Content = page;
         if (offset > 0) page.Loaded += (_, _) => page.ScrollToVerticalOffset(offset);

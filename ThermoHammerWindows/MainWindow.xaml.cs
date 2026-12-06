@@ -583,8 +583,9 @@ public partial class MainWindow : Window
                     v.SetError(e.Message);
                 }
             },
-            // a result is only shown for a run that finished: closing it is when the app may ask for a Store rating
-            onDismiss: () => { CloseOverlay(); retainedScorecard = null; Refresh(); ReviewPrompt.OnResultClosed(sc.IsVerified, complete: true); },
+            // a result is only shown for a run that finished: closing it is when the app may ask for a Store rating — but a stress result has
+            // no verdict, "Faster than" line or duel to be pleased by, so it is not the happy moment (the benchmark's result is)
+            onDismiss: () => { CloseOverlay(); retainedScorecard = null; Refresh(); ReviewPrompt.OnResultClosed(sc.IsVerified, complete: true, pleased: false); },
             onShare: () => { if (Showcase() is { } r) ShareSheet.Run(r); },
             onPresent: () => { if (Showcase() is { } r) PresentWindow.Open(r); },
             onExport: () => ExportStress(sc, stamps, run),
@@ -593,7 +594,8 @@ public partial class MainWindow : Window
             threading: (run?.TestThreadingType ?? 1) == 0 ? "1 thread" : "all cores",
             onCompare: () => Nav.ToRankings(true));
         ShowOverlay(v);
-        if (autoSubmit && sc.IsVerified) v.Submit();
+        if (autoSubmit && sc.IsVerified) v.Submit();      // Retry on the connection overlay: the user asked for it
+        else AutoSendUi.OnResult(eligible: sc.IsVerified && NetworkMonitor.Shared.IsConnected && run != null, alreadySent: stressServerId != null, send: v.Submit);
     }
 
     /// <summary>EXPORT CSV of the stress run just finished: every stamp, against the calibration baseline.</summary>
@@ -628,8 +630,10 @@ public partial class MainWindow : Window
             else if (bench.Current == BenchmarkEngine.Phase.Done && bench.Result is { } r && bench.Record is { } rec)
             {
                 // closing a finished run's result is when the app may ask for a Store rating (ReviewPolicy has the limits)
-                void Close() { bench.DismissResult(); ReviewPrompt.OnResultClosed(r.IsVerified, r.IsComplete); }
-                var view = new BenchmarkResultView(r, rec, Close,
+                // ... and only after good news on the result (ReviewPolicy.Pleased: the verdict, "Faster than N%", a duel won)
+                BenchmarkResultView? view = null;
+                void Close() { bench.DismissResult(); ReviewPrompt.OnResultClosed(r.IsVerified, r.IsComplete, view?.Pleased ?? false); }
+                view = new BenchmarkResultView(r, rec, Close,
                     onRetest: () => { Close(); runBenchmark = true; OpenPreflight(); },
                     onRankings: () => { Close(); ShowTab(1); });
                 stageLayer.Children.Add(view);

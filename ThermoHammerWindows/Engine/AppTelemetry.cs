@@ -219,6 +219,19 @@ public static class AppTelemetry
     public static void LogChallengeAnswerSeen(bool? challengerWon) =>
         Enqueue("challenge_answer_seen", new() { ["challenger_won"] = Challenges.WonFlag(challengerWon) });
 
+    /// <summary>The user shared a challenge: <paramref name="where"/> result (CHALLENGE A FRIEND on a result) or duel (SEND IT BACK after one).
+    /// Opening the share menu counts, as it does for result_shared.</summary>
+    public static void LogChallengeSent(string where) =>
+        Enqueue("challenge_sent", new() { ["where"] = Clip(where) });
+
+    /// <summary>The user answered the one-time auto-send question: add (Add it) or not_now (Not now, or closed).</summary>
+    public static void LogAutoSendChoice(bool add) =>
+        Enqueue("auto_send_choice", new() { ["choice"] = add ? "add" : "not_now" });
+
+    /// <summary>The auto-send switch in My PC was changed: on 1 or 0.</summary>
+    public static void LogAutoSendSetting(bool on) =>
+        Enqueue("auto_send_setting", new() { ["on"] = on ? 1 : 0 });
+
     public static void FlushOnExit()
     {
 #if !DEBUG
