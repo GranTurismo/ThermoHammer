@@ -127,14 +127,6 @@ object AppTelemetry {
         logEvent("challenge_opened") { putString("source", clipParam(source)) }
     }
 
-    /**
-     * A challenge came in, as [logChallengeOpened] (same [source]) under the name the three apps share for measuring the
-     * feature: received, then answered, then the challenger seeing the answer.
-     */
-    fun logChallengeReceived(source: String) {
-        logEvent("challenge_received") { putString("source", clipParam(source)) }
-    }
-
     /** A run answered a challenge: [won] null is a tie (logged as 0); [marginPct] = this total / theirs − 1, in %. */
     fun logChallengeAnswered(won: Boolean?, marginPct: Int) {
         logEvent("challenge_answered") {

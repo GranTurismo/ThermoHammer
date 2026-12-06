@@ -16,7 +16,6 @@ object AppTelemetry {
     fun logResultUploaded(kind: String, success: Boolean) {}
     fun logResultShared(kind: String, onBoard: Boolean) {}
     fun logChallengeOpened(source: String) {}
-    fun logChallengeReceived(source: String) {}
     fun logChallengeAnswered(won: Boolean?, marginPct: Int) {}
     fun logChallengeAnswerSeen(challengerWon: Boolean?) {}
     fun logChallengeSent(where: String) {}
