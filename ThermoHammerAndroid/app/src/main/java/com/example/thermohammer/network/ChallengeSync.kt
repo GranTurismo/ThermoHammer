@@ -55,6 +55,7 @@ object ChallengeSync {
         _pending.value = c
         _opened.value = _opened.value + 1
         AppTelemetry.logChallengeOpened(source)
+        AppTelemetry.logChallengeReceived(source)
     }
 
     /** NOT NOW, or a run that no longer exists: the challenge is gone. */

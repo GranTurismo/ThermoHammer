@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.thermohammer.data.AutoSend
 import com.example.thermohammer.data.BenchmarkRecord
 import com.example.thermohammer.data.BenchmarkUpdateImpact
 import com.example.thermohammer.data.MyRuns
@@ -62,7 +63,9 @@ fun MyPhoneScreen(
     onRetest: () -> Unit,
     onDismissImpact: (() -> Unit)?,
     onPhoneCheck: () -> Unit,
-    onRunBenchmark: () -> Unit
+    onRunBenchmark: () -> Unit,
+    autoSend: Boolean,                          // finished runs go to the rankings by themselves (AutoSend)
+    onAutoSendChange: (Boolean) -> Unit
 ) {
     val rows = history.rows
     Column(
@@ -118,6 +121,21 @@ fun MyPhoneScreen(
 
         KitCard(padding = 0.dp, gap = 0.dp) {
             ListRow(KitIcons.shield, Forge.ice, "Phone check", "A verified report for selling this phone", onPhoneCheck)
+        }
+
+        // the one setting of the rankings: sending by itself, after the first answer (turning it on sends no old run)
+        KitCard(padding = 16.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(AutoSend.SETTING_LABEL, style = Kit.title(15f))
+                    Text(AutoSend.SETTING_HELP, style = Kit.body(13f))
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(autoSend, onAutoSendChange, colors = SwitchDefaults.colors(
+                    checkedThumbColor = Forge.bg, checkedTrackColor = Forge.teal,
+                    uncheckedThumbColor = Forge.ink2, uncheckedTrackColor = Forge.raised, uncheckedBorderColor = Forge.hair2),
+                    modifier = Modifier.semantics { contentDescription = AutoSend.SETTING_LABEL })
+            }
         }
         Spacer(Modifier.height(12.dp))
     }

@@ -30,6 +30,7 @@ import com.example.thermohammer.network.ApiClient
 import com.example.thermohammer.network.DuelDto
 import com.example.thermohammer.network.HighlightDto
 import com.example.thermohammer.network.ModelStatsDto
+import com.example.thermohammer.telemetry.AppTelemetry
 import com.example.thermohammer.ui.kit.*
 import com.example.thermohammer.ui.share.sectionColor
 import com.example.thermohammer.ui.theme.Forge
@@ -98,7 +99,8 @@ fun BenchmarkResultOverlay(
     onSeeRankings: (() -> Unit)? = null,
     onRetest: (() -> Unit)? = null,           // Fix and re-test → Before we start
     onOpenPage: (() -> Unit)? = null,         // its page on the site, once on the board
-    shownName: String? = null                 // the name for people (MyDeviceName); [deviceName] when null
+    shownName: String? = null,                // the name for people (MyDeviceName); [deviceName] when null
+    onVerdict: ((Verdict.State) -> Unit)? = null   // what the verdict on screen is, as it changes (the rating prompt asks on it)
 ) {
     val context = LocalContext.current
     val saved = record ?: history.firstOrNull { it.id == recordId }
@@ -128,6 +130,8 @@ fun BenchmarkResultOverlay(
         if (health?.percent != null) HealthMemoStore.save(context, HealthMemo(recordId, health.verdict.name, health.percent,
             health.runs, stats.deviceModel.ifBlank { deviceName }, System.currentTimeMillis()))
     }
+
+    LaunchedEffect(verdict.state) { onVerdict?.invoke(verdict.state) }
 
     val below = verdict.state == Verdict.State.BELOW
     var showMore by remember { mutableStateOf(false) }
@@ -247,7 +251,8 @@ fun BenchmarkResultOverlay(
                 // the primary half carries the longer labels, so they fit on one line at 360 dp
                 SecondaryAction("See rankings", { onSeeRankings?.invoke() ?: onDismiss() }, Modifier.weight(1f))
                 when {
-                    onBoard && onShare != null -> PrimaryAction(if (challengeable) "Challenge a friend" else "Share result", onShare,
+                    onBoard && onShare != null -> PrimaryAction(if (challengeable) "Challenge a friend" else "Share result",
+                        { if (challengeable) AppTelemetry.logChallengeSent("result"); onShare() },
                         Modifier.weight(1.45f), height = 56.dp)
                     isSubmitting -> PrimaryAction("Finding your rank…", {}, Modifier.weight(1.45f), enabled = false, height = 56.dp)
                     !onBoard && run.verified && isNetworkConnected && run.version == BenchmarkScore.VERSION ->

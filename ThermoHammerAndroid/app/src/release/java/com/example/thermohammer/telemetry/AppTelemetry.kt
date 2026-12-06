@@ -127,6 +127,14 @@ object AppTelemetry {
         logEvent("challenge_opened") { putString("source", clipParam(source)) }
     }
 
+    /**
+     * A challenge came in, as [logChallengeOpened] (same [source]) under the name the three apps share for measuring the
+     * feature: received, then answered, then the challenger seeing the answer.
+     */
+    fun logChallengeReceived(source: String) {
+        logEvent("challenge_received") { putString("source", clipParam(source)) }
+    }
+
     /** A run answered a challenge: [won] null is a tie (logged as 0); [marginPct] = this total / theirs − 1, in %. */
     fun logChallengeAnswered(won: Boolean?, marginPct: Int) {
         logEvent("challenge_answered") {
@@ -140,6 +148,21 @@ object AppTelemetry {
         logEvent("challenge_answer_seen") {
             putLong("challenger_won", when (challengerWon) { true -> 1L; false -> 0L; null -> -1L })
         }
+    }
+
+    /** A challenge went out: [where] result ("Challenge a friend" on a run on the board) or duel ("Send it back" after answering one). */
+    fun logChallengeSent(where: String) {
+        logEvent("challenge_sent") { putString("where", clipParam(where)) }
+    }
+
+    /** The one-time "Add your score to the public rankings?" question was answered: [choice] add or not_now. */
+    fun logAutoSendChoice(choice: String) {
+        logEvent("auto_send_choice") { putString("choice", clipParam(choice)) }
+    }
+
+    /** My phone's "add my results automatically" switch was changed: [on] 1 turned on, 0 turned off. */
+    fun logAutoSendSetting(on: Boolean) {
+        logEvent("auto_send_setting") { putLong("on", if (on) 1L else 0L) }
     }
 
     /** The "Android updated" notification was posted after a reboot onto a new OS. */

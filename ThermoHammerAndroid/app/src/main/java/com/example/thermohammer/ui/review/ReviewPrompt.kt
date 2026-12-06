@@ -10,13 +10,16 @@ import com.google.android.play.core.review.ReviewManagerFactory
 object ReviewPrompt {
     private const val TAG = "ReviewPrompt"
 
-    /** Call as the result of a run that just finished is closed: the run is over and nothing is interrupted. */
-    fun onResultClosed(activity: Activity?, verified: Boolean, complete: Boolean) {
+    /**
+     * Call as the result of a run that just finished is closed: the run is over and nothing is interrupted.
+     * [pleased]: what the result screen showed was good news ([ReviewPolicy.pleased]).
+     */
+    fun onResultClosed(activity: Activity?, verified: Boolean, complete: Boolean, pleased: Boolean) {
         if (activity == null || activity.isFinishing || activity.isDestroyed) return
         val store = ReviewPromptStore(activity)
         val now = System.currentTimeMillis()
-        if (!ReviewPolicy.shouldAsk(now, store.lastAskedAt, store.asks, verified, complete)) {
-            Log.d(TAG, "not asking: verified=$verified complete=$complete asks=${store.asks} lastAskedAt=${store.lastAskedAt}")
+        if (!ReviewPolicy.shouldAsk(now, store.lastAskedAt, store.asks, verified, complete, pleased)) {
+            Log.d(TAG, "not asking: verified=$verified complete=$complete pleased=$pleased asks=${store.asks} lastAskedAt=${store.lastAskedAt}")
             return
         }
         val manager = ReviewManagerFactory.create(activity)

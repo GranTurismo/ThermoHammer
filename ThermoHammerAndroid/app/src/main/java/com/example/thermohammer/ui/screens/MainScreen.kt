@@ -28,6 +28,10 @@ import com.example.thermohammer.engine.StressEngineFactory
 import com.example.thermohammer.engine.StressMode
 import com.example.thermohammer.engine.StressThreadingType
 import com.example.thermohammer.engine.TestDuration
+import com.example.thermohammer.data.AutoSend
+import com.example.thermohammer.data.AutoSendAction
+import com.example.thermohammer.data.AutoSendState
+import com.example.thermohammer.data.AutoSendStore
 import com.example.thermohammer.data.BenchmarkHistoryStore
 import com.example.thermohammer.data.BenchmarkRecord
 import com.example.thermohammer.data.BenchmarkUpdateImpact
@@ -38,9 +42,12 @@ import com.example.thermohammer.data.HealthMemoStore
 import com.example.thermohammer.data.MyDeviceName
 import com.example.thermohammer.data.MyRuns
 import com.example.thermohammer.data.isComplete
+import com.example.thermohammer.data.ReviewPolicy
 import com.example.thermohammer.data.RunFacts
 import com.example.thermohammer.data.RunRecord
 import com.example.thermohammer.data.StressCurve
+import com.example.thermohammer.data.Verdict
+import com.example.thermohammer.telemetry.AppTelemetry
 import com.example.thermohammer.ui.review.ReviewPrompt
 import com.example.thermohammer.ui.share.RunCard
 import com.example.thermohammer.ui.share.ShareSheet
@@ -188,6 +195,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     var benchErrId by remember { mutableStateOf<String?>(null) }              // the run benchSubmitErr is about
     var benchOutcome by remember { mutableStateOf<BenchOutcome?>(null) }       // the last submit's answer, this session
     var benchRecordId by remember { mutableStateOf<String?>(null) }
+    var shownVerdict by remember { mutableStateOf(Verdict.State.NONE) }        // what the result on screen says about the run
 
     val store = remember { com.example.thermohammer.data.PendingResultStore(context) }
     var pendingCount by remember { mutableIntStateOf(0) }
@@ -254,6 +262,35 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     var stressRunAt by remember { mutableLongStateOf(0L) }                 // when the verdict's run ended
     fun benchRecordOnScreen(): BenchmarkRecord? = benchRecords.firstOrNull { it.id == benchRecordId }
 
+    /** "Send it back" after answering a challenge: the duel as text for a friend, which hands the challenge on. */
+    fun sendDuelBack(o: BenchOutcome, d: DuelDto) {
+        AppTelemetry.logChallengeSent("duel")
+        ShareSheet.shareText(context, ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
+            o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId)))
+    }
+
+    // ── Auto-send: a finished run goes to the rankings by itself once the user has said yes (AutoSend). The first time the
+    // result screen asks; My phone's switch changes the answer. Each run is decided once, so a failed send is never retried
+    // in a loop — the button says "Try again", as with a manual send. Stress tests are not sent by themselves. ──
+    val autoSendStore = remember { AutoSendStore(context) }
+    var autoSend by remember { mutableStateOf(autoSendStore.state) }
+    var autoSendAsk by remember { mutableStateOf<BenchmarkRecord?>(null) }     // the run the one-time question is about
+    var autoSendDecided by remember { mutableStateOf<String?>(null) }          // the run auto-send already acted on
+    fun setAutoSend(next: AutoSendState) { autoSendStore.state = next; autoSend = next }
+    LaunchedEffect(showBenchResult, benchRecordId, benchAll, isNetworkConnected) {
+        if (!showBenchResult) { autoSendAsk = null; return@LaunchedEffect }
+        val rec = benchRecordOnScreen()
+        if (rec == null || rec.id == autoSendDecided) return@LaunchedEffect
+        val eligible = AutoSend.eligible(verified = rec.validityFlags == 0, complete = rec.isComplete,
+            currentVersion = rec.version == BenchmarkScore.VERSION, online = isNetworkConnected)
+        val alreadySent = rec.submitted || benchOutcome?.recordId == rec.id
+        when (AutoSend.decide(autoSend, eligible, alreadySent, releaseBuild = com.example.thermohammer.TestBuild.AUTO_SEND)) {
+            AutoSendAction.ASK -> { autoSendDecided = rec.id; autoSendAsk = rec }
+            AutoSendAction.SEND -> { autoSendDecided = rec.id; submitBenchmark(rec) }
+            AutoSendAction.NONE -> Unit
+        }
+    }
+
     /** A finished run's full text report, dated with the run's own time (what COPY REPORT gives, and My phone keeps). */
     fun benchReportText(result: com.example.thermohammer.engine.BenchmarkResult, at: Long): String =
         com.example.thermohammer.engine.BenchmarkReport.text(
@@ -295,14 +332,16 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     // ── Closing a finished run's result: the moment the app may ask for a store rating (ReviewPolicy has the limits) ──
     fun closeBenchResult() {
         val result = state.benchResult
+        // asked only after good news on screen: a good place for the model, a "Faster than N%" line or a won duel
+        val outcome = benchOutcome?.takeIf { it.recordId == benchRecordId }
+        val pleased = ReviewPolicy.pleased(shownVerdict,
+            ReviewPolicy.parseFasterThan(outcome?.highlights.orEmpty().map { it.text }), outcome?.duel?.won)
         showBenchResult = false; engine.resetTestResult()
-        if (result != null) ReviewPrompt.onResultClosed(context as? android.app.Activity, result.isVerified, result.isComplete)
+        if (result != null) ReviewPrompt.onResultClosed(context as? android.app.Activity, result.isVerified, result.isComplete, pleased)
     }
+    // a stress test has no verdict, no "faster than" line and no duel to be pleased with, so it never asks for a rating
     fun closeSummary() {
-        val card = state.scorecard
-        val completed = state.wasCompleted
         showSummary = false; engine.resetTestResult()
-        if (card != null) ReviewPrompt.onResultClosed(context as? android.app.Activity, card.isVerified, completed)
     }
 
     var historyTick by remember { mutableIntStateOf(0) }
@@ -478,6 +517,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                     benchRecordId = record.id
                     benchSubmitting = false; benchSubmitMsg = null; benchSubmitErr = null; showPhoneCheck = false
                     openRecordId = null
+                    shownVerdict = Verdict.State.NONE
                     showBenchResult = true
                 }
                 state.benchError != null -> benchErrorMsg = state.benchError
@@ -617,7 +657,13 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                     onRetest = { startBenchmarkFlow() },
                     onDismissImpact = null,
                     onPhoneCheck = { openPhoneCheck() },
-                    onRunBenchmark = { startBenchmarkFlow() }
+                    onRunBenchmark = { startBenchmarkFlow() },
+                    autoSend = autoSend == AutoSendState.ON,
+                    onAutoSendChange = { on ->
+                        // turning it on sends no old run: only the runs finished from now on
+                        setAutoSend(if (on) AutoSendState.ON else AutoSendState.OFF)
+                        AppTelemetry.logAutoSendSetting(on)
+                    }
                 )
                 else -> {
                     val latest = myHistory.latest
@@ -851,11 +897,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 highlights = outcome?.highlights.orEmpty(),
                 challengeable = (outcome?.serverId ?: rec?.serverId) != null,
                 duel = outcome?.duel,
-                onSendBack = outcome?.let { o -> o.duel?.let { d -> {
-                    val text = ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
-                        o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId))
-                    ShareSheet.shareText(context, text)
-                } } },
+                onSendBack = outcome?.let { o -> o.duel?.let { d -> { sendDuelBack(o, d) } } },
                 onTurnOnUpdateNotice = if (outcome != null && offerUpdateNotice()) ({
                     noticeStore.permissionAsked = true; noticeAsked = true
                     noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -890,9 +932,27 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 onSeeRankings = { closeBenchResult(); board = 0; tab = 1 },
                 onRetest = { closeBenchResult(); startBenchmarkFlow() },
                 onOpenPage = rec?.serverId?.let { id -> { runCatching { uriHandler.openUri(ShareLinks.runUrl(id)) }; Unit } },
-                shownName = deviceName
+                shownName = deviceName,
+                onVerdict = { shownVerdict = it }
             )
         }
+    }
+
+    // the one-time question, on top of the result screen: the first finished run that could be sent
+    autoSendAsk?.let { rec ->
+        com.example.thermohammer.ui.overlays.AutoSendDialog(
+            onAdd = {
+                autoSendAsk = null
+                setAutoSend(AutoSendState.ON)
+                AppTelemetry.logAutoSendChoice("add")
+                submitBenchmark(rec)                // the Send button's own path: a pending challenge and the duel ride along
+            },
+            onNotNow = {                            // also Back and a tap outside
+                autoSendAsk = null
+                setAutoSend(AutoSendState.OFF)
+                AppTelemetry.logAutoSendChoice("not_now")
+            }
+        )
     }
 
     // a saved run's result: Home's Details, a row of My phone
@@ -916,11 +976,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 highlights = outcome?.highlights.orEmpty(),
                 challengeable = rec.serverId != null,
                 duel = outcome?.duel,
-                onSendBack = outcome?.let { o -> o.duel?.let { d -> {
-                    val text = ShareLinks.duelText(MyDeviceName.get(context), d.opponent?.deviceModel?.trim().orEmpty(),
-                        o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId))
-                    ShareSheet.shareText(context, text)
-                } } },
+                onSendBack = outcome?.let { o -> o.duel?.let { d -> { sendDuelBack(o, d) } } },
                 onSubmit = { if (current) submitBenchmark(rec) },
                 onCopyReport = {
                     val text = com.example.thermohammer.data.BenchmarkReportStore(context).load(rec.id)
