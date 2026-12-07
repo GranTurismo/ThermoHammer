@@ -8,72 +8,43 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AUTO-SEND — the saved choice, the one-time question on a result, and the switch
-// in My PC. The rule (when to ask, send or leave it) is AutoSend.Decide; this is
-// the part that talks to settings.json and the screen.
+// AUTO-SEND — the saved switch, the decision for a result on screen, and the
+// switch row in My PC. The rule (send unless the switch was turned off) is
+// AutoSend.Decide; this is the part that talks to settings.json and the screen.
+// There is no question: a PC that never touched the switch is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public static class AutoSendUi
 {
-    /// <summary>The saved choice; not answered yet when the key is absent.</summary>
+    /// <summary>The saved switch; Unset (it was never touched, which behaves as on) when the key is absent or unreadable.</summary>
     public static AutoSendState State => AutoSend.Parse(Settings.String(AutoSend.Key));
 
+    /// <summary>Only the switch in My PC writes this, and always an explicit "on" or "off".</summary>
     private static void Set(AutoSendState state) => Settings.Set(AutoSend.Key, AutoSend.Store(state));
 
-    /// <summary>The app's own checks (`--autoBenchmark`, `--autoStress`, screenshots) run unattended: they never send, whatever was chosen.</summary>
+    /// <summary>The app's own checks (`--autoBenchmark`, `--autoStress`, screenshots) run unattended: they never send, whatever the switch says.</summary>
     private static bool Automated => App.AutoBenchmark || App.AutoStress || App.Flag("--screenshot") || App.Flag("--headlessBenchmark");
-
-    private static bool asking;
 
     /// <summary>
     /// A result of a run that just finished is on screen: [eligible] it can be sent now (what the Add to rankings button needs),
-    /// [alreadySent] it is on the board or on its way. Sends it with [send] — the Add to rankings button's own path — or asks once first.
+    /// [alreadySent] it is on the board or on its way. Sends it with [send] — the Add to rankings button's own path — unless the switch was
+    /// turned off, this is a debug build or an unattended check; nothing is asked.
     /// </summary>
     public static void OnResult(bool eligible, bool alreadySent, Action send)
     {
-        switch (AutoSend.Decide(State, eligible, alreadySent, AutoSend.ReleaseBuild && !Automated))
-        {
-            case AutoSendAction.Send: send(); break;
-            case AutoSendAction.Ask: Ask(send); break;
-        }
-    }
-
-    /// <summary>
-    /// The one-time question. Add it: on, and [send] now. Not now, or closing it (Esc): off — the Add to rankings button stays as it was.
-    /// The answer is kept either way, so it is never asked twice.
-    /// </summary>
-    private static void Ask(Action send)
-    {
-        if (asking) return;
-        asking = true;
-        bool answered = false;
-        Action close = () => { };
-        void Answer(bool add)
-        {
-            if (answered) return;
-            answered = true;
-            asking = false;
-            Set(add ? AutoSendState.On : AutoSendState.Off);
-            AppTelemetry.LogAutoSendChoice(add);
-            close();
-            if (add) send();
-        }
-        var col = Ui.VStack(14, D.Title(AutoSend.AskTitle, 20), D.Body(AutoSend.AskBody()),
-            Ui.HStack(10, D.Secondary(AutoSend.NotNow, () => Answer(false), height: 48).Grow(),
-                D.Primary(AutoSend.AddIt, () => Answer(true), height: 48).Grow()).Pad(0, 6, 0, 0));
-        close = Sheets.Show(D.Sheet(col, 440), closed: () => Answer(false));
+        if (AutoSend.Decide(State, eligible, alreadySent, AutoSend.ReleaseBuild && !Automated) == AutoSendAction.Send) send();
     }
 
     // ── My PC ──
 
     /// <summary>
-    /// The row at the bottom of My PC: the switch and what it sends. Turning it on only keeps the choice — runs already made are not
-    /// sent (each has its own Add to rankings).
+    /// The row at the bottom of My PC: the switch and what it sends. It shows on for a PC that never touched it, and a toggle stores an
+    /// explicit "on" or "off". Turning it on only keeps the choice — runs already made are not sent (each has its own Add to rankings).
     /// </summary>
     public static FrameworkElement SettingRow()
     {
         var words = Ui.VStack(4, D.Title(AutoSend.SettingLabel), D.Caption(AutoSend.SettingHelp(), 12, D.Ink2));
-        var toggle = Switch(AutoSend.SettingLabel, State == AutoSendState.On, on =>
+        var toggle = Switch(AutoSend.SettingLabel, AutoSend.IsOn(State), on =>
         {
             Set(on ? AutoSendState.On : AutoSendState.Off);
             AppTelemetry.LogAutoSendSetting(on);

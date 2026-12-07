@@ -595,7 +595,7 @@ public partial class MainWindow : Window
             onCompare: () => Nav.ToRankings(true));
         ShowOverlay(v);
         if (autoSubmit && sc.IsVerified) v.Submit();      // Retry on the connection overlay: the user asked for it
-        else AutoSendUi.OnResult(eligible: sc.IsVerified && NetworkMonitor.Shared.IsConnected && run != null, alreadySent: stressServerId != null, send: v.Submit);
+        else AutoSendUi.OnResult(eligible: sc.IsVerified && NetworkMonitor.Shared.IsConnected && run != null, alreadySent: stressServerId != null, send: v.Submit);   // on unless My PC's switch was turned off
     }
 
     /// <summary>EXPORT CSV of the stress run just finished: every stamp, against the calibration baseline.</summary>

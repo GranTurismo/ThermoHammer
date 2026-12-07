@@ -224,11 +224,7 @@ public static class AppTelemetry
     public static void LogChallengeSent(string where) =>
         Enqueue("challenge_sent", new() { ["where"] = Clip(where) });
 
-    /// <summary>The user answered the one-time auto-send question: add (Add it) or not_now (Not now, or closed).</summary>
-    public static void LogAutoSendChoice(bool add) =>
-        Enqueue("auto_send_choice", new() { ["choice"] = add ? "add" : "not_now" });
-
-    /// <summary>The auto-send switch in My PC was changed: on 1 or 0.</summary>
+    /// <summary>The auto-send switch in My PC was changed: on 1 or 0 (what it was changed to; a PC that never touched it is on).</summary>
     public static void LogAutoSendSetting(bool on) =>
         Enqueue("auto_send_setting", new() { ["on"] = on ? 1 : 0 });
 

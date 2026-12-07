@@ -68,8 +68,9 @@ public sealed class BenchmarkResultView : Grid
     }
 
     /// <summary>
-    /// Auto-send (AutoSend.Decide) for the run just finished, once per screen: sends it by the Add to rankings button's own path, or asks
-    /// the one-time question first. An earlier run opened from Home or My PC is never sent by opening it.
+    /// Auto-send (AutoSend.Decide) for the run just finished, once per screen: sends it by the Add to rankings button's own path unless
+    /// My PC's switch was turned off (it is on until then, and nothing is asked). An earlier run opened from Home or My PC is never sent
+    /// by opening it.
     /// </summary>
     private void MaybeAutoSend()
     {
