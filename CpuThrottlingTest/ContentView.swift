@@ -52,9 +52,7 @@ struct ContentView: View {
     @State private var submitErrorMessage: String? = nil
     @State private var currentPendingResultId: UUID? = nil
     @State private var stressServerId: Int? = nil          // the verdict's run once on the leaderboard (X-Run-Id)
-    // AutoSend for the stress result (the benchmark's is in BenchmarkResultView): the question's alert, and whether this
-    // verdict already sent its run or asked
-    @State private var askAutoSendStress = false
+    // AutoSend for the stress result (the benchmark's is in BenchmarkResultView): whether this verdict already sent its run
     @State private var stressAutoSendHandled = false
 
     private var capacity: Double {
@@ -155,9 +153,6 @@ struct ContentView: View {
                     onDismiss: closeStressResult
                 )
                 .task(id: networkMonitor.isConnected) { await stressAutoSend() }
-                .autoSendAlert(isPresented: $askAutoSendStress) {
-                    if retainedScorecard?.isVerified == true, submitSuccessMessage == nil, !isSubmittingScore { submitScore() }
-                }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 .zIndex(11)
             }
@@ -381,24 +376,16 @@ struct ContentView: View {
 
     /**
      AutoSend for the stress result, as BenchmarkResultView does for the benchmark: send the verdict's run on its own through
-     the same submit as its button, or ask once whether to. Once per verdict, so a failed send isn't tried again by itself.
+     the same submit as its button (unless the switch on My phone was turned off). Once per verdict, so a failed send isn't
+     tried again by itself.
      */
     private func stressAutoSend() async {
         guard !stressAutoSendHandled, let sc = retainedScorecard else { return }
         let action = AutoSend.decide(state: AutoSendStore.shared.state, eligible: sc.isVerified && networkMonitor.isConnected,
                                      alreadySent: submitSuccessMessage != nil || isSubmittingScore, releaseBuild: AutoSend.releaseBuild)
-        switch action {
-        case .none:
-            return
-        case .send:
-            stressAutoSendHandled = true
-            submitScore()
-        case .ask:
-            try? await Task.sleep(nanoseconds: 500_000_000)      // the verdict has slid in; then the question
-            guard !Task.isCancelled, !stressAutoSendHandled else { return }
-            stressAutoSendHandled = true
-            askAutoSendStress = true
-        }
+        guard action == .send else { return }
+        stressAutoSendHandled = true
+        submitScore()
     }
 
     /** The benchmark: the stage while it runs, then the result. */

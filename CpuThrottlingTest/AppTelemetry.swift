@@ -214,14 +214,6 @@ enum AppTelemetry {
         #endif
     }
 
-    /// The one-time question before auto-send: `add` ADD IT, otherwise NOT NOW.
-    static func logAutoSendChoice(add: Bool) {
-        #if !DEBUG
-        guard configured else { return }
-        Analytics.logEvent("auto_send_choice", parameters: ["choice": add ? "add" : "not_now"])
-        #endif
-    }
-
     /// The switch on My phone was turned `on` or off.
     static func logAutoSendSetting(on: Bool) {
         #if !DEBUG

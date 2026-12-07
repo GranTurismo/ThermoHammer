@@ -62,7 +62,7 @@ final class RedesignScreenshotTests: XCTestCase {
         try snapshot(BenchmarkResultView(result: r, record: nil, onDismiss: { _ in }), "redesign-result-below.png", size: CGSize(width: 390, height: 2300))
     }
 
-    /// My phone with the auto-send switch at the bottom (the switch is off: nothing was ever answered on this simulator).
+    /// My phone with the auto-send switch at the bottom (shown on: auto-send is on until someone turns it off).
     func testMyPhoneWithTheAutoSendRowRenders() throws {
         try snapshot(MyPhoneScreen(onRunBenchmark: {}, onPhoneCheck: {}, stressUpdate: { EmptyView() }),
                      "redesign-my-phone-auto-send.png", size: CGSize(width: 390, height: 844))

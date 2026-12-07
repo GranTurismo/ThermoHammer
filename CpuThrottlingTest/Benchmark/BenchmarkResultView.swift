@@ -23,9 +23,8 @@ struct BenchmarkResultView: View {
     @State private var submitAnswer: BenchmarkSubmitResponse?
     @State private var copied = false
     @State private var showDetails = false
-    // AutoSend: the question's alert, and whether this screen already sent the run or asked (once each, so a failed send
-    // is never tried again on its own — the button is still there)
-    @State private var askAutoSend = false
+    // AutoSend: whether this screen already sent the run (once, so a failed send is never tried again on its own — the
+    // button is still there)
     @State private var autoSendHandled = false
     @ObservedObject private var history = BenchmarkHistoryStore.shared
     @ObservedObject private var statsStore = ModelStatsStore.shared
@@ -105,9 +104,6 @@ struct BenchmarkResultView: View {
             await statsStore.load(force: true)
             remember()
             await autoSend()
-        }
-        .autoSendAlert(isPresented: $askAutoSend) {
-            if let record, !submitted, !submitting { submit(record) }
         }
     }
 
@@ -325,28 +321,19 @@ struct BenchmarkResultView: View {
 
     /**
      AutoSend, as the result is shown: send the run on its own (the same submit as the button, so a challenge answer still
-     carries its challenge and the highlights and duel come back), or ask once whether to. After the statistics, so the
-     run is never counted twice in "others of its model" by a load that was already on its way.
+     carries its challenge and the highlights and duel come back) unless the switch on My phone was turned off. After the
+     statistics, so the run is never counted twice in "others of its model" by a load that was already on its way.
      */
     private func autoSend() async {
         guard !autoSendHandled, let record else { return }
         let action = AutoSend.decide(state: AutoSendStore.shared.state, eligible: sendable, alreadySent: submitted || submitting,
                                      releaseBuild: AutoSend.releaseBuild)
-        switch action {
-        case .none:
-            return
-        case .send:
-            var waited = 0       // a statistics load someone else started is still on its way: up to 5 s for it
-            while statsStore.loading, waited < 50, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
-            guard !Task.isCancelled, !autoSendHandled, !submitted, !submitting else { return }
-            autoSendHandled = true
-            submit(record)
-        case .ask:
-            try? await Task.sleep(nanoseconds: 500_000_000)      // the result has slid in; then the question
-            guard !Task.isCancelled, !autoSendHandled else { return }
-            autoSendHandled = true
-            askAutoSend = true
-        }
+        guard action == .send else { return }
+        var waited = 0       // a statistics load someone else started is still on its way: up to 5 s for it
+        while statsStore.loading, waited < 50, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        guard !Task.isCancelled, !autoSendHandled, !submitted, !submitting else { return }
+        autoSendHandled = true
+        submit(record)
     }
 
     private func submit(_ record: BenchmarkRecord) {

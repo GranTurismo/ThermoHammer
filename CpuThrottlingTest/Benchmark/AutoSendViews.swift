@@ -1,47 +1,15 @@
 import SwiftUI
 
 /**
- The one-time question on a result (AutoSend.decide said ask): ADD IT turns auto-send on and sends this run now through
- the caller's own send, so a challenge answer still carries its challenge; NOT NOW turns it off and leaves the manual
- button as it was. An alert has no other way out, so either answer is always stored.
- */
-private struct AutoSendAlert: ViewModifier {
-    @Binding var isPresented: Bool
-    let onAdd: () -> Void
-
-    func body(content: Content) -> some View {
-        content.alert(AutoSend.askTitle, isPresented: $isPresented) {
-            Button(AutoSend.askAdd) { answer(add: true) }
-                .keyboardShortcut(.defaultAction)
-            Button(AutoSend.askNotNow, role: .cancel) { answer(add: false) }
-        } message: {
-            Text(AutoSend.askMessage(noun: DS.deviceNoun))
-        }
-    }
-
-    private func answer(add: Bool) {
-        AutoSendStore.shared.set(add ? .on : .off)
-        AppTelemetry.logAutoSendChoice(add: add)
-        if add { onAdd() }
-    }
-}
-
-extension View {
-    /// The auto-send question (AutoSendAlert); `onAdd` sends the run on screen.
-    func autoSendAlert(isPresented: Binding<Bool>, onAdd: @escaping () -> Void) -> some View {
-        modifier(AutoSendAlert(isPresented: isPresented, onAdd: onAdd))
-    }
-}
-
-/**
- My phone's switch for the same choice, at the bottom. Turning it on only stores the answer: runs already made are not
- sent (they have their own button); the next ones are.
+ My phone's switch for auto-send, at the bottom. It shows ON for a phone that never touched it (auto-send is on by
+ default) and always writes an explicit on or off, so an "off" survives. Turning it on only stores the choice: runs
+ already made are not sent (they have their own button); the next ones are.
  */
 struct AutoSendSettingRow: View {
     @ObservedObject private var store = AutoSendStore.shared
 
     private var isOn: Binding<Bool> {
-        Binding(get: { store.state == .on },
+        Binding(get: { store.state.isOn },
                 set: { on in
                     store.set(on ? .on : .off)
                     AppTelemetry.logAutoSendSetting(on: on)

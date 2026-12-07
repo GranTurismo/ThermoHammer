@@ -1,17 +1,26 @@
 import Foundation
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AUTO-SEND — a finished, verified run goes to the public rankings on its own once the user has agreed (once, in a
-// dialog on the result; switchable later on My phone). Only 1 run in 4 was ever sent by hand, so 3 in 4 never got the
-// server's "Faster than X%" line, a challenge link or a page. What is sent doesn't change: it is the same submit the
-// button makes. Pure logic and the stored answer, Foundation only; the same rules as Android and Windows.
+// AUTO-SEND — a finished, verified run goes to the public rankings on its own, ON BY DEFAULT: no question, no warning.
+// Only 1 run in 4 was ever sent by hand, so 3 in 4 never got the server's "Faster than X%" line, a challenge link or a
+// page; the rankings should hold every run that can be sent. Whoever wants it off turns the switch on My phone off, and
+// only that explicit "off" stops it. What is sent doesn't change: it is the same submit the button makes. Pure logic and
+// the stored switch, Foundation only; the same rules as Android and Windows.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The user's answer: not asked yet, yes (runs are sent as they finish) or no. */
-enum AutoSendState: Equatable { case unset, on, off }
+/**
+ What the My phone switch says: never touched (`unset`: nothing stored, or something unreadable), or explicitly on or off.
+ `unset` behaves as on; only `off` (written by turning the switch off) stops auto-send.
+ */
+enum AutoSendState: Equatable {
+    case unset, on, off
 
-/** What to do as a result is shown: ask the question, send now, or leave the manual Send as it is. */
-enum AutoSendAction: Equatable { case ask, send, none }
+    /// Whether runs are sent as they finish: everything but an explicit off, so a phone that never answered sends.
+    var isOn: Bool { self != .off }
+}
+
+/** What to do as a result is shown: send it now, or leave the manual Send as it is. */
+enum AutoSendAction: Equatable { case send, none }
 
 enum AutoSend {
     /**
@@ -22,11 +31,7 @@ enum AutoSend {
      */
     static func decide(state: AutoSendState, eligible: Bool, alreadySent: Bool, releaseBuild: Bool) -> AutoSendAction {
         guard releaseBuild, eligible, !alreadySent else { return .none }
-        switch state {
-        case .unset: return .ask
-        case .on: return .send
-        case .off: return .none
-        }
+        return state.isOn ? .send : .none
     }
 
     /// A release build a person runs: never a debug build, a unit test or a screenshot / simulator check (the launch
@@ -41,21 +46,14 @@ enum AutoSend {
 
     // MARK: words (no platform, store or company names: App Store guideline 2.3.10)
 
-    static let askTitle = "Add your score to the public rankings?"
-    static let askAdd = "Add it"
-    static let askNotNow = "Not now"
-
-    /// `noun`: DS.deviceNoun (phone, iPad, Mac), also the name of the My … tab where the setting is.
-    static func askMessage(noun: String) -> String {
-        "Your \(noun)'s model, its scores and the test numbers are added to the public rankings, so you can see how it compares. "
-            + "No name, account or personal data is sent. Later runs are added automatically. You can change this any time in My \(noun)."
-    }
-
     static let settingLabel = "Add my results to the rankings automatically"
     static let settingHelp = "Your device's model and scores. No name or account."
 }
 
-/** The stored answer (UserDefaults; no key = not asked yet). Published, so the dialog and My phone's switch agree. */
+/**
+ The stored switch (UserDefaults; no key, or a value that isn't a Bool, = never touched = on). Published, so My phone's
+ switch follows it.
+ */
 final class AutoSendStore: ObservableObject {
     static let shared = AutoSendStore()
     private static let key = "autoSend.state"
@@ -68,7 +66,7 @@ final class AutoSendStore: ObservableObject {
         state = Self.read(defaults)
     }
 
-    /// Stores the answer; `.unset` forgets it (the dialog would ask again).
+    /// Stores the choice; `.unset` forgets it (back to the default, on). The switch always writes an explicit on or off.
     func set(_ new: AutoSendState) {
         switch new {
         case .unset: defaults.removeObject(forKey: Self.key)
