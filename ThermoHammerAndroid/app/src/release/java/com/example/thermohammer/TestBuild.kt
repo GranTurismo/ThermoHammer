@@ -4,6 +4,6 @@ package com.example.thermohammer
 object TestBuild {
     const val PROBES = false
 
-    /** Only this build sends a finished run to the rankings by itself (AutoSend), once the user has agreed. */
+    /** Only this build sends a finished run to the rankings by itself (AutoSend), unless My phone's switch is off. */
     const val AUTO_SEND = true
 }

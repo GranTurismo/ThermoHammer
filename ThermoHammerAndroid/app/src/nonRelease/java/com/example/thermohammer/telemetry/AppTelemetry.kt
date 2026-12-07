@@ -19,7 +19,6 @@ object AppTelemetry {
     fun logChallengeAnswered(won: Boolean?, marginPct: Int) {}
     fun logChallengeAnswerSeen(challengerWon: Boolean?) {}
     fun logChallengeSent(where: String) {}
-    fun logAutoSendChoice(choice: String) {}
     fun logAutoSendSetting(on: Boolean) {}
     fun logUpdateNotified() {}
 }

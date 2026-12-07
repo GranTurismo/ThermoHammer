@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older. The answer to "add my results to the rankings automatically" belongs to this phone: a restore on a
-     new one must ask again, never send on the old answer. -->
-<full-backup-content>
-    <exclude domain="sharedpref" path="rankings.xml"/>
-</full-backup-content>
+<!-- Android 11 and older. Nothing is excluded: the "add my results to the rankings automatically" switch (rankings.xml)
+     goes along with a backup, so a phone that turned it off stays off after a restore. -->
+<full-backup-content/>

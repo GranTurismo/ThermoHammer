@@ -68,6 +68,7 @@ import com.example.thermohammer.network.DuelDto
 import com.example.thermohammer.network.HighlightDto
 import com.example.thermohammer.network.ModelStatsDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -174,6 +175,8 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     var submitSuccess by remember { mutableStateOf<String?>(null) }
     var submitError by remember { mutableStateOf<String?>(null) }
     var currentPendingResultId by remember { mutableStateOf<String?>(null) }
+    var stressSaveJob by remember { mutableStateOf<Job?>(null) }    // the verdict's run being written (pending result + history)
+    var stressSaved by remember { mutableStateOf(false) }           // …and it is written: safe to send by itself
     var stressServerId by remember { mutableStateOf<Int?>(null) }   // the verdict's run on the leaderboard (X-Run-Id)
     var showConnectionRequest by remember { mutableStateOf(false) }
     var showComparison by remember { mutableStateOf(false) }
@@ -269,24 +272,102 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
             o.score, d.opponent?.totalScore ?: 0, d.won, ShareLinks.runUrl(o.serverId)))
     }
 
-    // ── Auto-send: a finished run goes to the rankings by itself once the user has said yes (AutoSend). The first time the
-    // result screen asks; My phone's switch changes the answer. Each run is decided once, so a failed send is never retried
-    // in a loop — the button says "Try again", as with a manual send. Stress tests are not sent by themselves. ──
+    // ── Auto-send: a finished run goes to the rankings by itself (AutoSend), unless My phone's switch was turned off. No
+    // question: a phone that never touched the switch sends. Each run is decided once, so a failed send is never retried
+    // in a loop — the button says "Try again", as with a manual send. ──
     val autoSendStore = remember { AutoSendStore(context) }
     var autoSend by remember { mutableStateOf(autoSendStore.state) }
-    var autoSendAsk by remember { mutableStateOf<BenchmarkRecord?>(null) }     // the run the one-time question is about
     var autoSendDecided by remember { mutableStateOf<String?>(null) }          // the run auto-send already acted on
     fun setAutoSend(next: AutoSendState) { autoSendStore.state = next; autoSend = next }
     LaunchedEffect(showBenchResult, benchRecordId, benchAll, isNetworkConnected) {
-        if (!showBenchResult) { autoSendAsk = null; return@LaunchedEffect }
+        if (!showBenchResult) return@LaunchedEffect
         val rec = benchRecordOnScreen()
         if (rec == null || rec.id == autoSendDecided) return@LaunchedEffect
         val eligible = AutoSend.eligible(verified = rec.validityFlags == 0, complete = rec.isComplete,
             currentVersion = rec.version == BenchmarkScore.VERSION, online = isNetworkConnected)
         val alreadySent = rec.submitted || benchOutcome?.recordId == rec.id
         when (AutoSend.decide(autoSend, eligible, alreadySent, releaseBuild = com.example.thermohammer.TestBuild.AUTO_SEND)) {
-            AutoSendAction.ASK -> { autoSendDecided = rec.id; autoSendAsk = rec }
             AutoSendAction.SEND -> { autoSendDecided = rec.id; submitBenchmark(rec) }
+            AutoSendAction.NONE -> Unit
+        }
+    }
+
+    // ── The stress verdict's run: the same submit as its button, and the same gate (AutoSend.decide). The pending result is
+    // written on another thread while the verdict slides in, so the send waits for that save (and never starts before it
+    // finished, stressSaved): a send that got ahead of it would leave a run that is already on the board in "Unsent stress
+    // tests", to be sent a second time. Once per run (stressAutoSendDecided); a failed send shows "Try again". ──
+    fun submitStress() {
+        if (isSubmitting) return
+        // what the verdict shows, read now: closing the result resets the engine while the send is still on its way
+        val s = state
+        val stamps = s.recordedStamps
+        val card = s.scorecard
+        val saving = stressSaveJob
+        isSubmitting = true; submitError = null
+        coroutineScope.launch {
+            try {
+                saving?.join()
+                val pendingId = currentPendingResultId          // this run's, now that its save is done
+                val durationType = when (s.testDuration) {
+                    TestDuration.MINUTES_5 -> 0; TestDuration.MINUTES_15 -> 1; TestDuration.MINUTES_30 -> 2
+                }
+                val session = com.example.thermohammer.network.ApiClient.api.createSession()
+                val wireStamps = stamps.toWire()
+                val hash = com.example.thermohammer.network.ThermoHasher.computeHash(session.encryptionKey, wireStamps)
+                val metaCanonical = "v2|$durationType|${s.testThreadingType.value}|${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() }}|${engine.getDeviceModel()}|${engine.getAndroidVersion()}|${card?.baselineIps?.toLong() ?: 0L}|${"%.4f".format(java.util.Locale.US, card?.deliveredCapacity ?: 0f)}|${card?.validityFlags ?: 0}"
+                val hashV2 = com.example.thermohammer.network.ThermoHasher.computeHashV2(session.encryptionKey, metaCanonical, wireStamps)
+                val payload = com.example.thermohammer.network.HammerPayload(
+                    stamps = wireStamps, type = durationType,
+                    testThreadingType = s.testThreadingType.value,
+                    deviceManufacturer = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() },
+                    deviceModel = engine.getDeviceModel(), os = 2,
+                    osVersion = engine.getAndroidVersion(),
+                    osBuild = engine.getOsBuild().ifBlank { null },
+                    securityPatch = engine.getSecurityPatch().ifBlank { null },
+                    sessionId = session.id, hash = hash,
+                    schemaVersion = 2,
+                    baselineScore = card?.baselineIps?.toLong(),
+                    deliveredCapacity = card?.deliveredCapacity?.toDouble(),
+                    sustainedRatio = card?.sustainedRatio?.toDouble(),
+                    throttleOnsetSec = card?.throttleOnsetSec,
+                    confidence = card?.confidence,
+                    validityFlags = card?.validityFlags,
+                    socModel = engine.getSocModel(),
+                    clusterTopology = engine.topology.describe(),
+                    governor = engine.governor,
+                    hashV2 = hashV2,
+                    stressMode = s.stressMode.value,
+                    gpuBaselineFps = card?.gpuBaselineFps,
+                    gpuDeliveredCapacity = card?.gpuDeliveredCapacity?.toDouble(),
+                    gpuSustainedRatio = card?.gpuSustainedRatio?.toDouble(),
+                    gpuName = card?.gpuName?.ifEmpty { null }
+                )
+                val runId = com.example.thermohammer.network.ApiClient.api.submitHammer(payload)
+                stressServerId = runId
+
+                pendingId?.let { pid ->
+                    withContext(Dispatchers.IO) {
+                        com.example.thermohammer.data.PendingResultStore(context).deleteResult(pid)
+                        // the server's id: the run's share link (SITE/stress/{id}/)
+                        if (runId != null) historyStore.setServerId(pid, runId)
+                    }
+                }
+                isSubmitting = false; submitSuccess = "SUBMITTED TO LEADERBOARD!"
+            } catch (e: Exception) {
+                isSubmitting = false; submitError = e.message ?: "Submission failed"
+            }
+        }
+    }
+    var stressAutoSendDecided by remember { mutableStateOf<String?>(null) }   // the run auto-send already acted on
+    LaunchedEffect(showSummary, stressSaved, isNetworkConnected) {
+        if (!showSummary) return@LaunchedEffect
+        val pid = currentPendingResultId
+        if (pid == null || pid == stressAutoSendDecided) return@LaunchedEffect
+        val eligible = AutoSend.eligibleStress(verified = state.scorecard?.isVerified == true, saved = stressSaved,
+            online = isNetworkConnected)
+        val alreadySent = submitSuccess != null || isSubmitting || stressServerId != null
+        when (AutoSend.decide(autoSend, eligible, alreadySent, releaseBuild = com.example.thermohammer.TestBuild.AUTO_SEND)) {
+            AutoSendAction.SEND -> { stressAutoSendDecided = pid; submitStress() }
             AutoSendAction.NONE -> Unit
         }
     }
@@ -528,10 +609,12 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
         }
         if (!state.isRunning && state.elapsedSeconds > 0) {
             isSubmitting = false; submitSuccess = null; submitError = null; stressServerId = null
+            // the last run's save must not pass for this one's: the send (button or by itself) waits for stressSaveJob
+            currentPendingResultId = null; stressSaved = false; stressSaveJob = null
             stressRunAt = System.currentTimeMillis()
             if (state.wasCompleted) {
                 // Automatically save run to pending results in background thread!
-                coroutineScope.launch(Dispatchers.IO) {
+                stressSaveJob = coroutineScope.launch(Dispatchers.IO) {
                     try {
                         val stamps = state.recordedStamps
                         val card = state.scorecard
@@ -610,8 +693,9 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                             ))
                             historyTick++
                         }
+                        stressSaved = true      // both writes done: the run may go to the rankings by itself
                     } catch (e: Exception) {
-                        // Ignore background errors
+                        // Ignore background errors (the run then stays a manual send)
                     }
                 }
 
@@ -800,60 +884,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
             submitError = submitError,
             lostSpeedWhileCool = card != null &&
                 SpeedCheck.lostSpeedWhileCool(card.deliveredCapacity.toDouble(), card.throttleOnsetSec, stamps),
-            onSubmit = {
-                isSubmitting = true; submitError = null
-                coroutineScope.launch {
-                    try {
-                        val durationType = when (state.testDuration) {
-                            TestDuration.MINUTES_5 -> 0; TestDuration.MINUTES_15 -> 1; TestDuration.MINUTES_30 -> 2
-                        }
-                        val session = com.example.thermohammer.network.ApiClient.api.createSession()
-                        val wireStamps = stamps.toWire()
-                        val hash = com.example.thermohammer.network.ThermoHasher.computeHash(session.encryptionKey, wireStamps)
-                        val metaCanonical = "v2|$durationType|${state.testThreadingType.value}|${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() }}|${engine.getDeviceModel()}|${engine.getAndroidVersion()}|${card?.baselineIps?.toLong() ?: 0L}|${"%.4f".format(java.util.Locale.US, card?.deliveredCapacity ?: 0f)}|${card?.validityFlags ?: 0}"
-                        val hashV2 = com.example.thermohammer.network.ThermoHasher.computeHashV2(session.encryptionKey, metaCanonical, wireStamps)
-                        val payload = com.example.thermohammer.network.HammerPayload(
-                            stamps = wireStamps, type = durationType,
-                            testThreadingType = state.testThreadingType.value,
-                            deviceManufacturer = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() },
-                            deviceModel = engine.getDeviceModel(), os = 2,
-                            osVersion = engine.getAndroidVersion(),
-                            osBuild = engine.getOsBuild().ifBlank { null },
-                            securityPatch = engine.getSecurityPatch().ifBlank { null },
-                            sessionId = session.id, hash = hash,
-                            schemaVersion = 2,
-                            baselineScore = card?.baselineIps?.toLong(),
-                            deliveredCapacity = card?.deliveredCapacity?.toDouble(),
-                            sustainedRatio = card?.sustainedRatio?.toDouble(),
-                            throttleOnsetSec = card?.throttleOnsetSec,
-                            confidence = card?.confidence,
-                            validityFlags = card?.validityFlags,
-                            socModel = engine.getSocModel(),
-                            clusterTopology = engine.topology.describe(),
-                            governor = engine.governor,
-                            hashV2 = hashV2,
-                            stressMode = state.stressMode.value,
-                            gpuBaselineFps = card?.gpuBaselineFps,
-                            gpuDeliveredCapacity = card?.gpuDeliveredCapacity?.toDouble(),
-                            gpuSustainedRatio = card?.gpuSustainedRatio?.toDouble(),
-                            gpuName = card?.gpuName?.ifEmpty { null }
-                        )
-                        val runId = com.example.thermohammer.network.ApiClient.api.submitHammer(payload)
-                        stressServerId = runId
-
-                        currentPendingResultId?.let { pid ->
-                            withContext(Dispatchers.IO) {
-                                com.example.thermohammer.data.PendingResultStore(context).deleteResult(pid)
-                                // the server's id: the run's share link (SITE/stress/{id}/)
-                                if (runId != null) historyStore.setServerId(pid, runId)
-                            }
-                        }
-                        isSubmitting = false; submitSuccess = "SUBMITTED TO LEADERBOARD!"
-                    } catch (e: Exception) {
-                        isSubmitting = false; submitError = e.message ?: "Submission failed"
-                    }
-                }
-            },
+            onSubmit = { submitStress() },
             onSavePending = { submitSuccess = "SAVED TO PENDING RESULTS!" },
             onDismiss = { closeSummary() },
             onShare = {
@@ -936,23 +967,6 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 onVerdict = { shownVerdict = it }
             )
         }
-    }
-
-    // the one-time question, on top of the result screen: the first finished run that could be sent
-    autoSendAsk?.let { rec ->
-        com.example.thermohammer.ui.overlays.AutoSendDialog(
-            onAdd = {
-                autoSendAsk = null
-                setAutoSend(AutoSendState.ON)
-                AppTelemetry.logAutoSendChoice("add")
-                submitBenchmark(rec)                // the Send button's own path: a pending challenge and the duel ride along
-            },
-            onNotNow = {                            // also Back and a tap outside
-                autoSendAsk = null
-                setAutoSend(AutoSendState.OFF)
-                AppTelemetry.logAutoSendChoice("not_now")
-            }
-        )
     }
 
     // a saved run's result: Home's Details, a row of My phone

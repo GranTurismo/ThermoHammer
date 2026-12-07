@@ -147,11 +147,6 @@ object AppTelemetry {
         logEvent("challenge_sent") { putString("where", clipParam(where)) }
     }
 
-    /** The one-time "Add your score to the public rankings?" question was answered: [choice] add or not_now. */
-    fun logAutoSendChoice(choice: String) {
-        logEvent("auto_send_choice") { putString("choice", clipParam(choice)) }
-    }
-
     /** My phone's "add my results automatically" switch was changed: [on] 1 turned on, 0 turned off. */
     fun logAutoSendSetting(on: Boolean) {
         logEvent("auto_send_setting") { putLong("on", if (on) 1L else 0L) }

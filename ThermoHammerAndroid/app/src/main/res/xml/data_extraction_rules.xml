@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer: the same rule for cloud backup and for moving to a new phone (see backup_rules.xml). -->
+<!-- Android 12 and newer: the same rule for cloud backup and for moving to a new phone (see backup_rules.xml). Nothing is
+     excluded: the "add my results to the rankings automatically" switch (rankings.xml) goes along, so an "off" survives. -->
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="sharedpref" path="rankings.xml"/>
-    </cloud-backup>
-    <device-transfer>
-        <exclude domain="sharedpref" path="rankings.xml"/>
-    </device-transfer>
+    <cloud-backup/>
+    <device-transfer/>
 </data-extraction-rules>

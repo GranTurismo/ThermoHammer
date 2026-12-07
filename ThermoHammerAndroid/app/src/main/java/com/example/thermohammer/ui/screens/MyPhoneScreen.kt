@@ -123,7 +123,7 @@ fun MyPhoneScreen(
             ListRow(KitIcons.shield, Forge.ice, "Phone check", "A verified report for selling this phone", onPhoneCheck)
         }
 
-        // the one setting of the rankings: sending by itself, after the first answer (turning it on sends no old run)
+        // the one setting of the rankings: sending by itself, on unless turned off here (turning it on sends no old run)
         KitCard(padding = 16.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
