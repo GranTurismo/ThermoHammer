@@ -216,12 +216,30 @@ public sealed class BenchmarkEngine
         catch (Exception) { return new WebOutcome([], "unreadable result"); }
     }
 
-    /// <summary>A finished frame, as the benchmark's display copy (worker thread).</summary>
+    private readonly Stack<byte[]> framePool = new();
+    private int framesWaiting;
+
+    /// <summary>
+    /// A finished frame, as the benchmark's display copy (worker thread). The copies are pooled: a new 2 MB array for each of ~30 frames
+    /// a second would pile up on the large-object heap, and the collections would stall the timed loop. A frame is dropped when the
+    /// screen is already two behind. The picture pulls the newest one itself (<see cref="GpuFrameView"/>), so a frame does not wake the stage.
+    /// </summary>
     public void PublishGpuFrame(byte[] bgra)
     {
-        var copy = (byte[])bgra.Clone();
-        if (ui == null) return;
-        ui.BeginInvoke(() => { GpuFrame = copy; GpuFrameNumber++; Changed?.Invoke(); });
+        if (ui == null || Volatile.Read(ref framesWaiting) >= 2) return;
+        byte[] copy;
+        lock (framePool) copy = framePool.Count > 0 ? framePool.Pop() : new byte[bgra.Length];
+        if (copy.Length != bgra.Length) copy = new byte[bgra.Length];
+        Buffer.BlockCopy(bgra, 0, copy, 0, bgra.Length);
+        Interlocked.Increment(ref framesWaiting);
+        ui.BeginInvoke(() =>
+        {
+            Interlocked.Decrement(ref framesWaiting);
+            var old = GpuFrame;
+            GpuFrame = copy;
+            GpuFrameNumber++;
+            if (old != null) lock (framePool) { if (framePool.Count < 4) framePool.Push(old); }
+        });
     }
 
     public void Start()

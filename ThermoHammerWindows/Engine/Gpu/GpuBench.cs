@@ -203,15 +203,23 @@ public sealed class GpuBench : IDisposable
 
     // ── the run ──
 
+    /// <summary>Gap between the pictures shown on screen: about 30 a second. The picture is a copy read back from the GPU, so showing a
+    /// frame costs time between two frames; it is never part of a timed frame, and the live fps leaves it out.</summary>
+    private const long PreviewGapNs = 33_000_000;
+
+    /// <summary>How often the live number is handed to the stage (the number itself is over the last ~¼ s).</summary>
+    private const long PublishGapNs = 66_000_000;
+
     /// <summary>
     /// Renders `seconds` of the scene's timeline (wall time, like the phones) and returns every frame's timeline start and
-    /// render time. <paramref name="onFrame"/> gets the timeline position and the fps of the last ~¼ s.
+    /// render time. <paramref name="onFrame"/> gets the timeline position and the fps of the last ~¼ s. The test draws as fast as the
+    /// GPU goes, with no wait for the screen: the number is that speed, and the picture on screen is a ~30 a second copy of it.
     /// </summary>
     public (float[] starts, long[] durNs) Run(IGpuScene scene, float seconds, Func<bool> isActive, Action<float, double> onFrame)
     {
         var starts = new List<float>(8192);
         var durs = new List<long>(8192);
-        long start = Clock.Ns(), lastPresent = 0, windowStart = start;
+        long start = Clock.Ns(), lastPresent = 0, lastPublish = 0, windowStart = start, previewNs = 0;
         int windowFrames = 0;
         double fps = 0;
         while (isActive())
@@ -230,13 +238,18 @@ public sealed class GpuBench : IDisposable
             windowFrames++;
             if (end - windowStart > 250_000_000)
             {
-                fps = windowFrames * 1e9 / (end - windowStart);
-                windowStart = end; windowFrames = 0;
+                fps = windowFrames * 1e9 / Math.Max(1, end - windowStart - previewNs);
+                windowStart = end; windowFrames = 0; previewNs = 0;
             }
-            if (end - lastPresent > 66_000_000)   // ~15 fps on screen, never timed
+            if (end - lastPresent > PreviewGapNs)   // never timed
             {
                 lastPresent = end;
                 Show(scene.Output);
+                previewNs += Clock.Ns() - end;
+            }
+            if (end - lastPublish > PublishGapNs)
+            {
+                lastPublish = end;
                 onFrame(sceneT, fps);
             }
         }

@@ -23,7 +23,8 @@ public sealed record TelemetrySample
     public double[] CoreMhz { get; init; } = [];
     /// <summary>The processor's base clock, MHz.</summary>
     public double? BaseMhz { get; init; }
-    /// <summary>Hottest ACPI thermal zone, °C — what the firmware cools by; null on machines without zones (most desktops).</summary>
+    /// <summary>Hottest ACPI thermal zone that is really measuring, °C — what the firmware cools by; null on machines without zones (most
+    /// desktops) and on boards whose zone only answers a fixed number (see <see cref="ZoneSensors"/>).</summary>
     public double? ZoneTempC { get; init; }
     /// <summary>Lowest "% Passive Limit" of the zones: below 100 the firmware is throttling to cool.</summary>
     public double? PassiveLimitPct { get; init; }
@@ -37,6 +38,32 @@ public sealed record TelemetrySample
     public bool LowPower => BatterySaver || PowerMode == "BEST POWER EFFICIENCY";
     public double CpuMhzAverage => CoreMhz.Length > 0 ? CoreMhz.Average() : 0;
     public bool HasClocks => CoreMhz.Length > 0 && BaseMhz is > 0;
+}
+
+/// <summary>
+/// Which thermal zones can be believed. Many boards publish an ACPI zone that is only a placeholder: it answers the same number
+/// forever (301 K, "28 °C") however hot the PC gets, and showing it tells the user their PC is cold during a stress test. A real
+/// sensor moves, so a zone counts only after its reading has changed by half a degree or more since the app first read it; a
+/// zone that never moves is left out, and with none left the screens show Windows' thermal state instead of a number.
+/// </summary>
+public sealed class ZoneSensors
+{
+    private readonly Dictionary<string, double> first = new();
+    private readonly HashSet<string> moving = new();
+
+    /// <summary>The hottest reading, °C, among the zones that have moved; null while none has. <paramref name="kelvin"/>: instance name → reading.</summary>
+    public double? HottestC(IReadOnlyDictionary<string, double> kelvin)
+    {
+        double? hottest = null;
+        foreach (var (name, k) in kelvin)
+        {
+            if (k <= 200 || k >= 400) continue;               // not a temperature (0 = no reading)
+            if (!first.TryGetValue(name, out var f)) first[name] = k;
+            else if (Math.Abs(k - f) >= 0.5) moving.Add(name);
+            if (moving.Contains(name) && (hottest is null || k > hottest)) hottest = k;
+        }
+        return hottest is { } h ? h - 273.15 : null;
+    }
 }
 
 /// <summary>
@@ -56,6 +83,7 @@ public sealed class Telemetry
     private TelemetrySample current = new();
     private IntPtr query;
     private IntPtr perfCounter, limitCounter, freqCounter, zoneTempCounter, zonePassiveCounter;
+    private readonly ZoneSensors zones = new();
 
     public TelemetrySample Current { get { lock (gate) return current; } }
 
@@ -142,8 +170,7 @@ public sealed class Telemetry
             var coreLimits = lim.Where(kv => IsCore(kv.Key)).Select(kv => kv.Value).ToList();
             if (coreLimits.Count > 0) limit = coreLimits.Min();
             else if (lim.TryGetValue("_Total", out var tl)) limit = tl;
-            var temps = Read(zoneTempCounter).Values.Where(k => k > 200 && k < 400).ToList();   // Kelvin
-            if (temps.Count > 0) zoneC = temps.Max() - 273.15;
+            zoneC = zones.HottestC(Read(zoneTempCounter));      // Kelvin in, only the zones that have moved
             var passives = Read(zonePassiveCounter).Values.Where(v => v > 0 && v <= 100).ToList();
             if (passives.Count > 0) passive = passives.Min();
         }

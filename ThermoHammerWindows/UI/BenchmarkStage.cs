@@ -655,18 +655,29 @@ public sealed class TickerText : TextBlock
     }
 }
 
-/// <summary>The GPU test's frame, a 16:9 picture the benchmark thread hands over a few times a second.</summary>
+/// <summary>The GPU test's frame, a 16:9 picture the benchmark thread hands over about 30 times a second.</summary>
 public sealed class GpuFrameView : FrameworkElement
 {
     private readonly WriteableBitmap bitmap = new((int)GpuBench.ViewW, (int)GpuBench.ViewH, 96, 96, PixelFormats.Bgr32, null);
+    private BenchmarkEngine? engine;
     private object? test;
     private int shown;
     private bool hasFrame;
     private bool labels;
 
-    /// <summary>Takes the engine's newest frame; a frame left over from the previous test is not shown. `labels`: name the photo editor's panels.</summary>
+    public GpuFrameView()
+    {
+        // the picture takes the newest frame once per screen refresh, so it moves as smoothly as the frames come in
+        Loaded += (_, _) => { CompositionTarget.Rendering -= Pull; CompositionTarget.Rendering += Pull; };
+        Unloaded += (_, _) => CompositionTarget.Rendering -= Pull;
+    }
+
+    private void Pull(object? sender, EventArgs e) { if (engine != null) Take(engine); }
+
+    /// <summary>Follows the engine's test; a frame left over from the previous test is not shown. `labels`: name the photo editor's panels.</summary>
     public void Update(BenchmarkEngine engine, object? key, bool labels)
     {
+        this.engine = engine;
         this.labels = labels;
         if (!Equals(key, test))
         {
@@ -675,6 +686,11 @@ public sealed class GpuFrameView : FrameworkElement
             hasFrame = false;
             InvalidateVisual();
         }
+        Take(engine);
+    }
+
+    private void Take(BenchmarkEngine engine)
+    {
         if (engine.GpuFrame is { } f && engine.GpuFrameNumber != shown)
         {
             shown = engine.GpuFrameNumber;
