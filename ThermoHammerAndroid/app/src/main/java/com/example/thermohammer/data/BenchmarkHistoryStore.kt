@@ -106,14 +106,16 @@ data class BenchmarkRecord(
     val osVersion: String? = null,        // what it ran on — Phone Health spots a slowdown after an update
     val osBuild: String? = null,
     val serverId: Int? = null,            // the leaderboard's id once submitted: SITE/run/{id}/ and SITE/cert/{id}/
-    val deviceModel: String? = null       // "HONOR VKP-NX9"; null in runs saved before 2.1 (made on this phone)
+    val deviceModel: String? = null,      // "HONOR VKP-NX9"; null in runs saved before 2.1 (made on this phone)
+    val specs: DeviceSpecs? = null        // cores, top clock, RAM of the phone it ran on; null in runs saved before they were kept
 ) {
     /** Every section scored — what the certificate and the update comparison count as a complete run. */
     val isComplete: Boolean
         get() = cpuScore > 0 && memScore > 0 && gpuScore > 0 && uxScore > 0 && aiScore > 0
 
     companion object {
-        fun of(result: BenchmarkResult, id: String, timestamp: Long): BenchmarkRecord {
+        /** [specs]: this phone's hardware; the one read at start (DeviceSpecsReader) unless told, never read here (this runs on the main thread). */
+        fun of(result: BenchmarkResult, id: String, timestamp: Long, specs: DeviceSpecs? = DeviceSpecsReader.peek()): BenchmarkRecord {
             fun of(t: BenchmarkTest) = result.tests.first { it.test == t }
             val t1 = of(BenchmarkTest.LAKE_VALLEY)
             val t2 = of(BenchmarkTest.NEON_CITY)
@@ -156,7 +158,7 @@ data class BenchmarkRecord(
                 test3Fps = t3.avgFps, test3LowFps = t3.lowFps, test3Points = t3.points, rayTracing = t3.supported,
                 gpuName = result.gpuName, validityFlags = result.validityFlags,
                 osVersion = android.os.Build.VERSION.RELEASE, osBuild = android.os.Build.ID.ifBlank { null },
-                deviceModel = thisDeviceModel())
+                deviceModel = thisDeviceModel(), specs = specs)
         }
 
         /** The name every upload sends (StressEngine.getDeviceModel): the manufacturer, then Build.MODEL. */

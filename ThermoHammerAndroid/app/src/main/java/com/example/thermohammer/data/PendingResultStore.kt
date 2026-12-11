@@ -48,7 +48,9 @@ data class PendingTestResult(
     // ── OS build the run was MEASURED on — captured at test time, not at upload time ──
     // Nullable on purpose: results saved by older app versions have neither field.
     val osBuild: String? = null,
-    val securityPatch: String? = null
+    val securityPatch: String? = null,
+    // ── Cores, the top clock and the RAM of the phone the run was made on; null in results saved by older versions ──
+    val specs: DeviceSpecs? = null
 )
 
 class PendingResultStore(context: Context) {

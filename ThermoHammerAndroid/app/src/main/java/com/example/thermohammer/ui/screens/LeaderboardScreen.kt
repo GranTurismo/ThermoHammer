@@ -557,6 +557,7 @@ private fun StressBoard(isNetworkConnected: Boolean, platform: Int, chip: String
                                             osVersion = pending.osVersion,
                                             osBuild = pending.osBuild?.ifBlank { null },
                                             securityPatch = pending.securityPatch?.ifBlank { null },
+                                            specs = pending.specs?.takeUnless { it.isEmpty },
                                             sessionId = session.id,
                                             hash = hash,
                                             schemaVersion = 2,
@@ -940,6 +941,12 @@ internal fun BenchmarkDetailOverlay(
             }
             for ((n, v) in sections) com.example.thermohammer.ui.kit.SectionBarRow(n, com.example.thermohammer.ui.share.sectionColor(n),
                 v, null, plain = v / top)
+        }
+        // what the device is made of, as the server worded it (a run from an older app, or an older server, has none: no card)
+        detail?.hardwareRows?.takeIf { it.isNotEmpty() }?.let { facts ->
+            com.example.thermohammer.ui.kit.KitCard(padding = 16.dp, gap = 4.dp) {
+                for (row in facts) com.example.thermohammer.ui.kit.FactRow(row.label, row.value)
+            }
         }
         if (onPresent != null) com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
             com.example.thermohammer.ui.kit.ListRow(com.example.thermohammer.ui.kit.KitIcons.present, Forge.ink1, "Present",

@@ -1,5 +1,6 @@
 package com.example.thermohammer.network
 
+import com.example.thermohammer.data.DeviceSpecs
 import com.example.thermohammer.engine.StampV2
 import com.google.gson.annotations.SerializedName
 import okhttp3.OkHttpClient
@@ -52,7 +53,9 @@ data class HammerPayload(
     @SerializedName("gpuName") val gpuName: String? = null,
     // ── OS build identity — lets the server compare OS updates fairly ──
     @SerializedName("osBuild") val osBuild: String? = null,
-    @SerializedName("securityPatch") val securityPatch: String? = null
+    @SerializedName("securityPatch") val securityPatch: String? = null,
+    // ── What the phone is made of — like osBuild it is not signed (not in the hashes); left out when nothing could be read ──
+    @SerializedName("specs") val specs: DeviceSpecs? = null
 )
 
 /** Convert a StampV2 (recorded truth) to the wire stamp the server hashes/stores. */
@@ -193,7 +196,9 @@ data class BenchmarkPayload(
     @SerializedName("appVersion") val appVersion: String? = null,
     // The leaderboard run whose challenge this run answers. Like appVersion it is not signed (not in canonical()), and
     // Gson leaves a null out of the body, so it is sent only while a challenge is pending.
-    @SerializedName("challengeOf") val challengeOf: Int? = null
+    @SerializedName("challengeOf") val challengeOf: Int? = null,
+    // Cores, the top clock and the RAM, like appVersion not signed (not in canonical()); left out when nothing could be read.
+    @SerializedName("specs") val specs: DeviceSpecs? = null
 ) {
     /** Exactly what the server re-derives and verifies: fps at 2 decimals, invariant format. */
     fun canonical(): String = listOf("bench", benchmarkVersion, deviceManufacturer, deviceModel, osVersion, gpuName,
@@ -338,8 +343,14 @@ data class BenchmarkDetailDto(
     // newer servers only — null otherwise
     @SerializedName("highlights") val highlights: List<HighlightDto>? = null,
     @SerializedName("challenge") val challenge: DuelDto? = null,              // the challenge this run answered
-    @SerializedName("answers") val answers: List<ChallengeAnswerDto>? = null   // who took this run's own challenge
+    @SerializedName("answers") val answers: List<ChallengeAnswerDto>? = null,  // who took this run's own challenge
+    @SerializedName("hardware") val hardware: List<DetailRowDto>? = null       // cores, clocks and RAM, worded by the server
 ) {
+    /** The device's hardware rows as the server worded them; empty from a server (or a run) that has none. Gson leaves a missing list null. */
+    val hardwareRows: List<DetailRowDto>
+        get() = (hardware as List<DetailRowDto?>?).orEmpty().filterNotNull()
+            .filter { (it.label as String?)?.isNotBlank() == true && (it.value as String?)?.isNotBlank() == true }
+
     /** What the app shows: every section but an LLM one (version 5 has no LLM test; a server may still send one). */
     val shownSections: List<DetailSectionDto> get() = (sections as List<DetailSectionDto>?).orEmpty().filter { it.key != "llm" }   // Gson leaves a missing list null
 }

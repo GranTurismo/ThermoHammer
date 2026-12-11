@@ -98,7 +98,8 @@ object BenchmarkUpload {
             dbUpdate = BenchmarkPayload.round2(record.dbUpdate),
             dbQuery = BenchmarkPayload.round2(record.dbQuery),
             validityFlags = record.validityFlags,
-            appVersion = appVersion
+            appVersion = appVersion,
+            specs = record.specs?.takeUnless { it.isEmpty }
         )
         val payload = unsigned.copy(hash = ThermoHasher.computeBenchmarkHash(session.encryptionKey, unsigned.canonical()),
             challengeOf = challengeOf?.takeIf { it > 0 })

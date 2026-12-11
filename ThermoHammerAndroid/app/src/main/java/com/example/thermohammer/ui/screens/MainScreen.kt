@@ -218,6 +218,9 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     val benchRecords = remember(benchAll) { benchAll.filter { it.version == BenchmarkScore.VERSION } }
     suspend fun reloadRecords() { benchAll = withContext(Dispatchers.IO) { benchStore.all() } }
     LaunchedEffect(Unit) { reloadRecords() }
+    // this phone's cores, clock and RAM: read once off the main thread, early enough that a finished test already finds them
+    var phoneSpecs by remember { mutableStateOf<com.example.thermohammer.data.DeviceSpecs?>(null) }
+    LaunchedEffect(Unit) { phoneSpecs = com.example.thermohammer.data.DeviceSpecsReader.load(context) }
     val myHistory = remember(benchAll) { MyRuns.build(benchAll, BenchmarkRecord.thisDeviceModel()) }
 
     // ── The model's verified runs (Home's last check, the phone check): asked again after a submit ──
@@ -312,6 +315,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                     TestDuration.MINUTES_5 -> 0; TestDuration.MINUTES_15 -> 1; TestDuration.MINUTES_30 -> 2
                 }
                 val session = com.example.thermohammer.network.ApiClient.api.createSession()
+                val specs = com.example.thermohammer.data.DeviceSpecsReader.load(context)
                 val wireStamps = stamps.toWire()
                 val hash = com.example.thermohammer.network.ThermoHasher.computeHash(session.encryptionKey, wireStamps)
                 val metaCanonical = "v2|$durationType|${s.testThreadingType.value}|${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercaseChar() }}|${engine.getDeviceModel()}|${engine.getAndroidVersion()}|${card?.baselineIps?.toLong() ?: 0L}|${"%.4f".format(java.util.Locale.US, card?.deliveredCapacity ?: 0f)}|${card?.validityFlags ?: 0}"
@@ -324,6 +328,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                     osVersion = engine.getAndroidVersion(),
                     osBuild = engine.getOsBuild().ifBlank { null },
                     securityPatch = engine.getSecurityPatch().ifBlank { null },
+                    specs = specs,
                     sessionId = session.id, hash = hash,
                     schemaVersion = 2,
                     baselineScore = card?.baselineIps?.toLong(),
@@ -667,7 +672,8 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                             gpuBaselineFps = card?.gpuBaselineFps ?: 0.0,
                             gpuDeliveredCapacity = card?.gpuDeliveredCapacity ?: 0f,
                             gpuSustainedRatio = card?.gpuSustainedRatio ?: 0f,
-                            gpuName = card?.gpuName ?: ""
+                            gpuName = card?.gpuName ?: "",
+                            specs = com.example.thermohammer.data.DeviceSpecsReader.get(context)
                         )
                         com.example.thermohammer.data.PendingResultStore(context).saveResult(pending)
                         currentPendingResultId = pending.id
@@ -724,6 +730,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 tab == 1 -> LeaderboardScreen(isNetworkConnected, board, onBoardChange = { board = it })
                 tab == 2 -> MyPhoneScreen(
                     model = deviceName,
+                    specs = phoneSpecs,
                     history = myHistory,
                     impact = benchImpact,
                     isNetworkConnected = isNetworkConnected,
@@ -1138,12 +1145,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
  * less than that). While the title is only the maker, the phone's [code] leads instead: "2107113SG · Android 14 · 8 GB".
  */
 private fun deviceLine(context: Context, engine: StressEngine, code: String? = null): String {
-    val ram = runCatching {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        val advertised = if (android.os.Build.VERSION.SDK_INT >= 34) info.advertisedMem else 0L
-        com.example.thermohammer.data.RamSize.soldGb(info.totalMem, advertised)
-    }.getOrNull()
+    val ram = com.example.thermohammer.data.DeviceSpecsReader.ramGb(context)
     return listOfNotNull(code ?: engine.getSocModel().ifBlank { null }, "Android ${engine.getAndroidVersion()}", ram?.let { "$it GB" })
         .joinToString(" · ")
 }

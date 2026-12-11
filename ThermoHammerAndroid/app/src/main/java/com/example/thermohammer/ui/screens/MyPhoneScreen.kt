@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.example.thermohammer.data.AutoSend
 import com.example.thermohammer.data.BenchmarkRecord
 import com.example.thermohammer.data.BenchmarkUpdateImpact
+import com.example.thermohammer.data.DeviceSpecs
 import com.example.thermohammer.data.MyRuns
 import com.example.thermohammer.engine.ValidityFlag
 import com.example.thermohammer.ui.kit.*
@@ -51,6 +52,7 @@ import java.util.Locale
 @Composable
 fun MyPhoneScreen(
     model: String,
+    specs: DeviceSpecs?,                        // what the phone is made of; null while unread (or unreadable): no card then
     history: MyRuns.History,
     impact: BenchmarkUpdateImpact.Insight?,
     isNetworkConnected: Boolean,
@@ -78,6 +80,13 @@ fun MyPhoneScreen(
             val since = rows.lastOrNull()?.record?.timestamp?.let { SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(it)) }
             Text(if (rows.isEmpty()) model else "$model · ${rows.size} ${if (rows.size == 1) "run" else "runs"} since $since",
                 style = Kit.mono(12f, Forge.ink1))
+        }
+
+        // the phone itself: its cores, top clock and RAM, in plain words (only what could be read)
+        specs?.rows()?.takeIf { it.isNotEmpty() }?.let { facts ->
+            KitCard(padding = 16.dp, gap = 4.dp) {
+                for ((label, value) in facts) FactRow(label, value)
+            }
         }
 
         if (rows.isEmpty()) {

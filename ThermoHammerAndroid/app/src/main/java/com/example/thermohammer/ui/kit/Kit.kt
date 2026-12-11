@@ -339,6 +339,15 @@ fun ListRow(icon: ImageVector, iconTint: Color, title: String, sub: String?, onC
 @Composable
 fun RowDivider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Forge.divider))
 
+/** One fact of a card, the name on the left and the value on the right: "Cores" · "8 cores (1 + 3 + 4)". */
+@Composable
+fun FactRow(label: String, value: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(0.4f), style = Kit.body(13f, Forge.ink2))
+        Text(value, modifier = Modifier.weight(0.6f), style = Kit.mono(13f, Forge.ink0).copy(textAlign = TextAlign.End))
+    }
+}
+
 @Composable
 fun SectionDot(color: Color, size: Dp = 8.dp) = Box(Modifier.size(size).clip(CircleShape).background(color))
 
