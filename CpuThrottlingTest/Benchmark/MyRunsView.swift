@@ -31,6 +31,7 @@ struct MyPhoneScreen<StressUpdate: View>: View {
                     Text(subtitle(h)).font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
                 }
                 .padding(.top, 12)
+                HardwareCard(rows: DeviceSpecs.current?.rows ?? [])
                 if h.rows.isEmpty {
                     empty
                 } else {

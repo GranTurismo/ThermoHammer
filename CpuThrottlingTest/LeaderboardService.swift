@@ -37,6 +37,9 @@ struct HammerPayload: Codable {
     // Exact OS build (kern.osversion, e.g. "23F77") — lets the server tell point releases and
     // betas apart. Defaulted so existing call sites keep compiling; nil is omitted from the JSON.
     var osBuild: String? = nil
+
+    // Cores and RAM (DeviceSpecs): descriptive, never part of either hash. nil is omitted from the JSON.
+    var specs: DeviceSpecs? = nil
 }
 
 struct SessionResponse: Codable {

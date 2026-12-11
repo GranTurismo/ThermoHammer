@@ -47,7 +47,7 @@ enum AutoSend {
     // MARK: words (no platform, store or company names: App Store guideline 2.3.10)
 
     static let settingLabel = "Add my results to the rankings automatically"
-    static let settingHelp = "Your device's model and scores. No name or account."
+    static let settingHelp = "Your device's model, specs and scores. No name or account."
 }
 
 /**

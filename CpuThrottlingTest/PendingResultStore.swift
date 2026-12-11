@@ -29,6 +29,10 @@ struct PendingTestResult: Codable, Identifiable {
     // OS build the run was MEASURED on — captured at test time, never filled in at upload time.
     // Optional: results saved by older app versions decode without it.
     var osBuild: String? = nil
+
+    // Cores and RAM of the device, read when the run was made (DeviceSpecs) so a result sent later still carries them.
+    // Optional: results saved by older app versions decode without it.
+    var specs: DeviceSpecs? = nil
 }
 
 class PendingResultStore: ObservableObject {

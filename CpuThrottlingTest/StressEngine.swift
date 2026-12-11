@@ -304,7 +304,8 @@ final class StressEngine: ObservableObject {
         sysctlbyname(key, &buf, &size, nil, 0)
         return String(cString: buf)
     }
-    private static func sysctlInt(_ key: String) -> Int? {
+    /// Also read by DeviceSpecs (core counts).
+    static func sysctlInt(_ key: String) -> Int? {
         var v = 0; var size = MemoryLayout<Int>.stride
         return sysctlbyname(key, &v, &size, nil, 0) == 0 ? v : nil
     }

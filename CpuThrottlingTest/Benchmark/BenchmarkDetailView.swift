@@ -39,11 +39,14 @@ struct BenchmarkDetail: Decodable {
     let challenge: ChallengeDuel?
     /// The runs that took this run's challenge, newest first.
     let answers: [ChallengeAnswer]
+    /// What the device is made of, as the server words it (Cores, RAM…): ready-made rows to show as they are; none from an
+    /// older server, or for a run whose app sent no specs.
+    let hardware: [Row]
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, deviceManufacturer, deviceModel, socModel, gpuName, os, osVersion, osBuild, appVersion, totalScore
         case serverSections = "sections"
-        case highlights, challenge, answers
+        case highlights, challenge, answers, hardware
     }
 
     init(from decoder: Decoder) throws {
@@ -64,6 +67,7 @@ struct BenchmarkDetail: Decodable {
         highlights = (try? c.decodeIfPresent([Highlight].self, forKey: .highlights)) ?? []
         challenge = try? c.decodeIfPresent(ChallengeDuel.self, forKey: .challenge)
         answers = (try? c.decodeIfPresent([ChallengeAnswer].self, forKey: .answers)) ?? []
+        hardware = (try? c.decodeIfPresent([Row].self, forKey: .hardware)) ?? []
     }
 
     /// UTC time of the run, "27 Oct 2026" — the server sends .NET's 7 fractional digits, which are dropped here.
@@ -153,6 +157,7 @@ struct BenchmarkDetailOverlay: View {
                             }
                         } else if let detail {
                             ForEach(detail.sections) { sectionCard($0) }
+                            HardwareCard(rows: detail.hardware)
                         }
                         Button { AppOverlays.shared.present = .benchmark(card) } label: {
                             HStack(spacing: 6) {

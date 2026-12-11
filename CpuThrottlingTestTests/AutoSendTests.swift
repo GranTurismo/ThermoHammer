@@ -130,7 +130,7 @@ final class AutoSendTests: XCTestCase {
 
     func testTheSwitchsWords() {
         XCTAssertEqual(AutoSend.settingLabel, "Add my results to the rankings automatically")
-        XCTAssertEqual(AutoSend.settingHelp, "Your device's model and scores. No name or account.")
+        XCTAssertEqual(AutoSend.settingHelp, "Your device's model, specs and scores. No name or account.")
     }
 
     /// App Store guideline 2.3.10: nothing in the app names another platform, a PC, or another company's store.

@@ -43,6 +43,8 @@ struct BenchmarkRecord: Codable, Identifiable {
     var osBuild: String?       // kern.osversion it ran on: the benchmark's "did the update slow my phone?"
     var deviceModel: String?   // the model it ran on (nil in earlier runs: they count as this phone's)
     var serverId: Int?         // the leaderboard's id once submitted (POST /benchmark's id): SITE/run/{id}/
+    // cores and RAM it ran on, read when it was made: a run sent later still carries them (nil in earlier runs)
+    var specs: DeviceSpecs?
 
     init(_ r: BenchmarkResult) {
         let q = BenchmarkScore.round2
@@ -89,6 +91,7 @@ struct BenchmarkRecord: Codable, Identifiable {
         osVersion = UIDevice.current.systemVersion
         osBuild = StressEngine.osBuild()
         deviceModel = LeaderboardService.shared.getDeviceModelName()
+        specs = DeviceSpecs.current
     }
 }
 
@@ -147,6 +150,9 @@ struct BenchmarkPayload: Encodable {
     /// The leaderboard run whose challenge this run answers — sent only while one is pending (nil is left out of the
     /// JSON), and, like appVersion, not part of the signed text: the server ignores an id it can't verify.
     var challengeOf: Int? = nil
+    /// Cores and RAM of the device (DeviceSpecs) — sent when known, left out of the JSON when not, and, like appVersion,
+    /// not part of the signed text.
+    var specs: DeviceSpecs? = nil
 
     /** Exactly what the server re-derives and verifies (BenchmarkScoring.Canonical). */
     func canonical() -> String {
@@ -230,7 +236,7 @@ enum BenchmarkUpload {
             dbInsert: r.dbInsert, dbUpdate: r.dbUpdate, dbQuery: r.dbQuery,
             validityFlags: r.validityFlags,
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-            challengeOf: challengeOf)
+            challengeOf: challengeOf, specs: r.specs)
         let mac = HMAC<SHA256>.authenticationCode(for: Data(payload.canonical().utf8), using: SymmetricKey(data: Data(session.encryptionKey.utf8)))
         payload.hash = Data(mac).base64EncodedString()
         var request = URLRequest(url: baseURL.appendingPathComponent("benchmark"))

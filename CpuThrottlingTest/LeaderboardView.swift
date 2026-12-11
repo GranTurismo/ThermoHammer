@@ -453,7 +453,8 @@ struct LeaderboardView: View {
                     clusterTopology: pending.clusterTopology,
                     governor: nil,
                     hashV2: pending.baselineScore != nil ? hashV2 : nil,
-                    osBuild: pending.osBuild   // what was recorded at test time, never today's build
+                    osBuild: pending.osBuild,   // what was recorded at test time, never today's build
+                    specs: pending.specs        // likewise: what the device was made of when the run was made
                 )
                 let runId = try await LeaderboardService.shared.submitScore(payload: payload)
                 await MainActor.run {

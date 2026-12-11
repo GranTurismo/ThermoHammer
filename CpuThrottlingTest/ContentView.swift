@@ -501,7 +501,8 @@ struct ContentView: View {
             validityFlags: sc?.validityFlags,
             socModel: StressEngine.socModel(),
             clusterTopology: engine.topology.describe(),
-            osBuild: StressEngine.osBuild()
+            osBuild: StressEngine.osBuild(),
+            specs: DeviceSpecs.current
         )
         PendingResultStore.shared.saveResult(pending)
         currentPendingResultId = pending.id
@@ -574,7 +575,8 @@ struct ContentView: View {
                     clusterTopology: engine.topology.describe(),
                     governor: nil,
                     hashV2: hashV2,
-                    osBuild: StressEngine.osBuild()
+                    osBuild: StressEngine.osBuild(),
+                    specs: DeviceSpecs.current
                 )
                 let runId = try await LeaderboardService.shared.submitScore(payload: payload)
                 await MainActor.run {
