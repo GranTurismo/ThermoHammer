@@ -61,6 +61,9 @@ public sealed class BenchmarkPayload
     /// <summary>The board run whose challenge this run answers; null (left out of the body) when none is waiting. Like
     /// <see cref="AppVersion"/> it isn't signed: the server ignores an id it can't match to a verified run.</summary>
     public int? ChallengeOf;
+    /// <summary>What this PC is made of (cores, clocks, memory); null (left out of the body) when Windows says nothing. Like
+    /// <see cref="AppVersion"/> it isn't signed: <see cref="Canonical"/> never reads it, so it can't change the hash.</summary>
+    public DeviceSpecs? Specs;
 
     /// <summary>Exactly what the server re-derives and verifies (BenchmarkScoring.Canonical).</summary>
     public string Canonical()

@@ -15,8 +15,10 @@ namespace ThermoHammer.Engine;
 /// <summary>The record's part that reads this PC (the rest, with no Windows calls, is in BenchmarkRecord.cs).</summary>
 public sealed partial record BenchmarkRecord
 {
-    /// <summary>The run as kept on this PC: its Windows version and build, and the model it was made on.</summary>
-    public static BenchmarkRecord From(BenchmarkResult r) => From(r, DeviceInfo.OsVersion, DeviceInfo.OsBuild, DeviceInfo.Model);
+    /// <summary>The run as kept on this PC: its Windows version and build, the model it was made on, and what the PC is made of (with the highest
+    /// clock Windows reported while the run lasted).</summary>
+    public static BenchmarkRecord From(BenchmarkResult r) =>
+        From(r, DeviceInfo.OsVersion, DeviceInfo.OsBuild, DeviceInfo.Model, DeviceInfo.ReadSpecs(Telemetry.Shared.ClockPeakMhz));
 }
 
 /// <summary>One machine's best benchmark run, as GET /benchmark/leaderboard returns it.</summary>
@@ -30,10 +32,11 @@ public sealed record BenchmarkDto(int Id, string DeviceManufacturer, string Devi
 
 /// <summary>GET /benchmark/{id}: one run's numbers section by section, already written as text by the server — a new measurement needs no app update.
 /// Since the server of 2.3 also what's worth telling about it ([Highlights]), the challenge it answered ([Challenge]) and who took its own
-/// ([Answers]); an older server leaves them out.</summary>
+/// ([Answers]); since the server of 2.3.4 what the device is made of ([Hardware]: ready-written rows, "12 cores (8 + 4) · 20 threads"); an older
+/// server leaves them out.</summary>
 public sealed record BenchmarkDetail(int Id, DateTime CreatedAt, int BenchmarkVersion, string DeviceManufacturer, string DeviceModel,
     string? SocModel, string? GpuName, int Os, string OsVersion, string? OsBuild, string? AppVersion, int TotalScore, List<BenchmarkDetail.Section> Sections,
-    List<Highlight>? Highlights = null, ChallengeDuel? Challenge = null, List<ChallengeAnswer>? Answers = null)
+    List<Highlight>? Highlights = null, ChallengeDuel? Challenge = null, List<ChallengeAnswer>? Answers = null, List<SpecRow>? Hardware = null)
 {
     /// <summary>The run as a challenge card shows it: device, platform, total and the five section scores.</summary>
     public ChallengeOpponent AsOpponent()
@@ -111,6 +114,7 @@ public static class BenchmarkUpload
             ValidityFlags = r.ValidityFlags,
             AppVersion = DeviceInfo.ClipOrNull(AppVersion),
             ChallengeOf = challengeOf,
+            Specs = r.Specs?.Clean(),   // as it was when the run was made
         };
         p.Hash = ThermoHasher.Hmac(session.EncryptionKey, p.Canonical());
         try

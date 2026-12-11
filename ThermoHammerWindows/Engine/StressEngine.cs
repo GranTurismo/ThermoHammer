@@ -229,6 +229,8 @@ public sealed class StressEngine
         displayBaselines = Enumerable.Repeat(1.0, CoreCount).ToArray();
         Array.Clear(counters);
         var t = Telemetry.Shared.Current;
+        Telemetry.Shared.ResetClockPeak();   // the specs' highest clock is the highest of this run
+        DeviceInfo.WarmSpecs();
         State = new StressState
         {
             Phase = RunPhase.Cooldown,

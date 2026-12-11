@@ -35,6 +35,8 @@ public sealed record HammerPayload
     public string? Governor { get; init; }
     public string? HashV2 { get; init; }
     public string? OsBuild { get; init; }
+    /// <summary>What this PC is made of (cores, clocks, memory); left out of the body when null. Not signed: neither hash reads it.</summary>
+    public DeviceSpecs? Specs { get; init; }
 }
 
 public sealed record SessionResponse(int Id, string EncryptionKey);
@@ -167,6 +169,7 @@ public static class Api
                 ClusterTopology = p.ClusterTopology,
                 HashV2 = v2 ? ThermoHasher.ComputeHashV2(session.EncryptionKey, meta, p.Stamps) : null,
                 OsBuild = p.OsBuild,   // what was recorded at test time, never today's build
+                Specs = p.Specs?.Clean(),   // as it was at test time
             });
             AppTelemetry.LogResultUploaded("stress", true);
             return id;

@@ -67,6 +67,42 @@ public sealed class ZoneSensors
 }
 
 /// <summary>
+/// The highest clock Windows reported for a core during a run (a boosting CPU's clock is above its base clock): the device specs' "max
+/// clock". It is the peak of a believable sample, not of whatever the counters said once:
+/// · a reading above <see cref="MaxOverBase"/> times the base clock is a counter glitch (the ratio counters are measured over a short
+///   interval and can spike) and is ignored;
+/// · each sample counts by its fastest core, and the answer is the SECOND-highest sample: one stray sample can never be the peak, the
+///   clock has to have been seen in two samples (boost holds for seconds; samples come twice a second).
+/// Null until two samples were seen, or when Windows reports no clocks (<see cref="TelemetrySample.HasClocks"/>).
+/// </summary>
+public sealed class ClockPeak
+{
+    public const double MaxOverBase = 4;
+
+    private readonly object gate = new();
+    private double top, second;
+
+    public void Reset() { lock (gate) top = second = 0; }
+
+    public void Add(TelemetrySample sample)
+    {
+        if (!sample.HasClocks) return;
+        double cap = sample.BaseMhz!.Value * MaxOverBase, fastest = 0;
+        foreach (double mhz in sample.CoreMhz)
+            if (mhz > fastest && mhz <= cap) fastest = mhz;
+        if (fastest <= 0) return;
+        lock (gate)
+        {
+            if (fastest > top) { second = top; top = fastest; }
+            else if (fastest > second) second = fastest;
+        }
+    }
+
+    /// <summary>MHz, rounded.</summary>
+    public int? Mhz { get { lock (gate) return second > 0 ? (int)Math.Round(second) : null; } }
+}
+
+/// <summary>
 /// The machine's telemetry, sampled twice a second on its own thread (the stress engine and the stage read the latest).
 ///
 /// Windows has no thermal state for apps the way iOS (ProcessInfo.thermalState) and Android (PowerManager) do. What it
@@ -86,6 +122,14 @@ public sealed class Telemetry
     private readonly ZoneSensors zones = new();
 
     public TelemetrySample Current { get { lock (gate) return current; } }
+
+    private readonly ClockPeak peak = new();
+
+    /// <summary>A run starts: the highest clock is looked for from now on (the benchmark and the stress test call this).</summary>
+    public void ResetClockPeak() => peak.Reset();
+
+    /// <summary>The highest clock any core was reported at since <see cref="ResetClockPeak"/>, MHz; null when Windows reports no clocks.</summary>
+    public int? ClockPeakMhz => peak.Mhz;
 
     private Telemetry()
     {
@@ -119,6 +163,7 @@ public sealed class Telemetry
             Thread.Sleep(500);
             var s = Sample();
             lock (gate) current = s;
+            peak.Add(s);
         }
     }
 

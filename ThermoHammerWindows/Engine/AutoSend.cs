@@ -67,5 +67,5 @@ public static class AutoSend
     public const string SettingLabel = "Add my results to the rankings automatically";
 
     /// <summary>The line under the switch in My PC.</summary>
-    public static string SettingHelp(string device = ShareLinks.Device) => $"Your {device}'s model and scores. No name or account.";
+    public static string SettingHelp(string device = ShareLinks.Device) => $"Your {device}'s model, specs and scores. No name or account.";
 }

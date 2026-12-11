@@ -127,6 +127,13 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetLogicalProcessorInformationEx(int relationship, IntPtr buffer, ref uint length);
 
+    /// <summary>
+    /// A firmware table: with <paramref name="provider"/> <see cref="Smbios.RawSmbiosProvider"/> and table 0, the raw SMBIOS table (no admin rights).
+    /// With no buffer the answer is the size needed; the bytes written when it fits; 0 on failure.
+    /// </summary>
+    [LibraryImport("kernel32.dll")]
+    public static partial uint GetSystemFirmwareTable(uint provider, uint tableId, IntPtr buffer, uint size);
+
     [LibraryImport("ntdll.dll")] public static partial int RtlGetVersion(ref OsVersionInfo info);
 
     [StructLayout(LayoutKind.Sequential)]

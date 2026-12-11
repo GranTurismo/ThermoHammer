@@ -156,7 +156,7 @@ public class AutoSendTests
     {
         Assert.Equal(ShareLinks.Device, "PC");
         Assert.Equal("Add my results to the rankings automatically", AutoSend.SettingLabel);
-        Assert.Equal("Your PC's model and scores. No name or account.", AutoSend.SettingHelp());
-        Assert.Equal("Your Mac's model and scores. No name or account.", AutoSend.SettingHelp("Mac"));
+        Assert.Equal("Your PC's model, specs and scores. No name or account.", AutoSend.SettingHelp());
+        Assert.Equal("Your Mac's model, specs and scores. No name or account.", AutoSend.SettingHelp("Mac"));
     }
 }

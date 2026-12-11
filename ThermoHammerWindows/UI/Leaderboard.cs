@@ -461,6 +461,8 @@ public sealed class BenchmarkBoard : Grid
         foreach (var bt in new[] { D.Small("Share", () => ShareSheet.Run(showcase)), D.Small("Present", () => PresentWindow.Open(showcase)) })
         { bt.Margin = new Thickness(0, 0, 8, 0); tools.Children.Add(bt); }
         col.Children.Add(tools);
+        // what the device is made of, as the server wrote it (an older server sends none: no card)
+        if (HardwareCard.Of(d.Hardware) is { } hardware) col.Children.Add(hardware);
         // the heading only over something: a run the server sent without its numbers (or with empty sections) has none
         var withNumbers = (d.Sections ?? []).Where(s => s.Groups?.Any(g => g.Rows?.Count > 0 || g.Points != null) == true).ToList();
         if (withNumbers.Count > 0) col.Children.Add(D.Eyebrow("Every test's numbers").Pad(0, 6, 0, 0));

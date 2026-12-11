@@ -91,6 +91,8 @@ public sealed record PendingTestResult
     public string? SocModel { get; init; }
     public string? ClusterTopology { get; init; }
     public string? OsBuild { get; init; }
+    /// <summary>What the PC was made of when the run was made (null before 2.3.4): sent with it whenever it goes to the board.</summary>
+    public DeviceSpecs? Specs { get; init; }
 
     /// <summary>The name the boards print: the maker only when the model doesn't already start with it.</summary>
     [JsonIgnore] public string Name => DeviceInfo.DisplayName(DeviceManufacturer, DeviceModel);
@@ -112,11 +114,11 @@ public sealed class PendingResultStore
 /// One finished, scored run, kept on the PC (summary only) — for "did the Windows update change my PC?". [ServerId] is the run's id
 /// on the board once submitted (its page SITE/stress/{id}/); [Curve] its throughput as % of the baseline, at most 120 evenly spaced
 /// points over [CurveSeconds] (StressCurve), so the run can be shared, presented and exported without its stamps. All three are
-/// null in runs saved before 2.1.
+/// null in runs saved before 2.1. [Specs] is what the PC was made of at the time (cores, clocks, memory), null before 2.3.4.
 /// </summary>
 public sealed record RunRecord(Guid Id, double Timestamp, string DeviceModel, string OsVersion, string? OsBuild, int DurationType,
     int ThreadingType, double Capacity, int? OnsetSec, int ValidityFlags, int Confidence, int? ServerId = null, List<double>? Curve = null,
-    double? CurveSeconds = null)
+    double? CurveSeconds = null, DeviceSpecs? Specs = null)
 {
     public string OsKey => UpdateImpact.OsKey(OsVersion, OsBuild);
 }

@@ -57,6 +57,9 @@ public sealed class MyRunsView : ContentControl, IDisposable
         col.Children.Add(Ui.VStack(8, D.H1($"My {ShareLinks.Device}"),
             D.Mono(h.Rows.Count == 0 ? PcHealth.Name(ModelStatsCache.Current)
                 : $"{PcHealth.Name(ModelStatsCache.Current)} · {h.Rows.Count} run{(h.Rows.Count == 1 ? "" : "s")} since {first!.Timestamp.ToString("MMMM", CultureInfo.InvariantCulture)}", 13)));
+        // this PC's cores, clocks and memory; the clock is the highest any run kept here has seen
+        int? fastest = h.Rows.Select(r => r.Record.Specs?.CpuMaxMhz).Where(m => m is > 0).Max();
+        if (HardwareCard.Of(SpecsText.Rows(DeviceInfo.ReadSpecs(fastest))) is { } hardware) col.Children.Add(hardware);
         if (h.Rows.Count == 0)
         {
             col.Children.Add(D.Card(Ui.VStack(12, D.Title("No benchmark runs yet", 18),

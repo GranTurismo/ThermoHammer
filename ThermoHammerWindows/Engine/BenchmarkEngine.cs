@@ -246,6 +246,8 @@ public sealed class BenchmarkEngine
     {
         if (IsRunning) return;
         lock (gate) { active = true; lostFront = false; }
+        Telemetry.Shared.ResetClockPeak();   // the specs' highest clock is the highest of this run
+        DeviceInfo.WarmSpecs();
         Result = null; Error = null; Record = null; CpuTest = null; MemTest = null; CpuProgress = null; MemProgress = null;
         InBackground = false; Cancelled = false;
         gpuPlan = GpuTests.All;

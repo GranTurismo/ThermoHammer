@@ -181,48 +181,111 @@ public static class DeviceInfo
     }
 
     /// <summary>
-    /// Logical processors grouped by core type (Windows' efficiency class: the higher, the faster), fastest first —
-    /// "PERF" and "EFF" on hybrid chips (Intel's P- and E-cores), one "CPU" group otherwise. Totals the logical count.
+    /// The physical cores Windows lists (RelationProcessorCore), each with its efficiency class and logical processors, read once: the
+    /// stress test's clusters and the device specs (<see cref="ReadSpecs"/>) are both made from this one walk. Null when Windows won't say
+    /// or its list is not well formed (a half-read list would count the wrong cores).
     /// </summary>
-    public static ClusterTopology ReadTopology(int logical)
+    private static readonly Lazy<List<CoreEntry>?> coreEntries = new(ReadCoreEntries);
+
+    private static List<CoreEntry>? ReadCoreEntries()
     {
         try
         {
             uint len = 0;
             Win32.GetLogicalProcessorInformationEx(0 /* RelationProcessorCore */, IntPtr.Zero, ref len);
-            if (len == 0) return ClusterTopology.Flat(logical);
+            if (len == 0) return null;
             IntPtr buf = Marshal.AllocHGlobal((int)len);
             try
             {
-                if (!Win32.GetLogicalProcessorInformationEx(0, buf, ref len)) return ClusterTopology.Flat(logical);
-                var byClass = new SortedDictionary<int, int>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+                if (!Win32.GetLogicalProcessorInformationEx(0, buf, ref len)) return null;
+                var cores = new List<CoreEntry>();
                 for (int off = 0; off < len;)
                 {
                     IntPtr p = buf + off;
                     int size = Marshal.ReadInt32(p, 4);
                     // PROCESSOR_RELATIONSHIP: Flags (byte 8), EfficiencyClass (byte 9), GroupCount (ushort 30),
                     // GroupMask[] at 32 (KAFFINITY Mask, WORD Group, 3 WORD reserved = 16 bytes each)
+                    int groups = size >= 48 ? Marshal.ReadInt16(p, 30) : 0;
+                    if (size < 48 || off + size > len || groups < 1 || 32 + 16 * groups > size) return null;
                     int efficiency = Marshal.ReadByte(p, 9);
-                    int groups = Marshal.ReadInt16(p, 30);
                     int threads = 0;
                     for (int g = 0; g < groups; g++) threads += System.Numerics.BitOperations.PopCount((ulong)Marshal.ReadInt64(p, 32 + 16 * g));
-                    byClass[efficiency] = byClass.GetValueOrDefault(efficiency) + threads;
+                    cores.Add(new CoreEntry(efficiency, threads));
                     off += size;
                 }
-                if (byClass.Values.Sum() != logical || byClass.Count < 2) return ClusterTopology.Flat(logical);
-                var clusters = new List<int[]>();
-                var names = new List<string>();
-                int at = 0, k = 0;
-                foreach (var (_, n) in byClass)
-                {
-                    clusters.Add(Enumerable.Range(at, n).ToArray());
-                    names.Add(k++ == 0 ? "PERF" : "EFF");
-                    at += n;
-                }
-                return new ClusterTopology(clusters, names);
+                return cores;
             }
             finally { Marshal.FreeHGlobal(buf); }
         }
-        catch (Exception) { return ClusterTopology.Flat(logical); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>
+    /// Logical processors grouped by core type (Windows' efficiency class: the higher, the faster), fastest first —
+    /// "PERF" and "EFF" on hybrid chips (Intel's P- and E-cores), one "CPU" group otherwise. Totals the logical count.
+    /// </summary>
+    public static ClusterTopology ReadTopology(int logical)
+    {
+        if (coreEntries.Value is not { } cores) return ClusterTopology.Flat(logical);
+        var perClass = CpuShape.ThreadsPerClass(cores);
+        if (perClass.Sum() != logical || perClass.Count < 2) return ClusterTopology.Flat(logical);
+        var clusters = new List<int[]>();
+        var names = new List<string>();
+        int at = 0, k = 0;
+        foreach (int n in perClass)
+        {
+            clusters.Add(Enumerable.Range(at, n).ToArray());
+            names.Add(k++ == 0 ? "PERF" : "EFF");
+            at += n;
+        }
+        return new ClusterTopology(clusters, names);
+    }
+
+    // ── device specs: what this PC is made of (cores, clocks, memory), sent with a run and shown on My PC ──
+
+    private static readonly Lazy<SmbiosMemory?> memoryTable = new(ReadMemoryTable);
+
+    /// <summary>The firmware's memory table (the raw SMBIOS table, Type 17 structures), read once; null when Windows has none or it can't be read.</summary>
+    private static SmbiosMemory? ReadMemoryTable()
+    {
+        try
+        {
+            uint size = Win32.GetSystemFirmwareTable(Smbios.RawSmbiosProvider, 0, IntPtr.Zero, 0);
+            if (size == 0 || size > 4 << 20) return null;   // none (a virtual machine), or not an SMBIOS table (a real one is some tens of KB)
+            IntPtr buf = Marshal.AllocHGlobal((int)size);
+            try
+            {
+                if (Win32.GetSystemFirmwareTable(Smbios.RawSmbiosProvider, 0, buf, size) != size) return null;
+                var raw = new byte[size];
+                Marshal.Copy(buf, raw, 0, (int)size);
+                return Smbios.Memory(raw);
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>The processor's base clock, MHz: what Windows' counters report ([Telemetry]), else the clock Windows measured at boot (the registry's ~MHz).</summary>
+    private static double? ReadBaseMhz()
+    {
+        if (Telemetry.Shared.Current.BaseMhz is > 0 and var b) return b;
+        try
+        {
+            return Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", null) is int mhz and > 0 ? (double?)mhz : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Reads the parts of the specs that never change (cores, memory table) off the timed path: a run's start calls this.</summary>
+    public static void WarmSpecs() => Task.Run(() => { _ = coreEntries.Value; _ = memoryTable.Value; });
+
+    /// <summary>
+    /// This PC's cores, clocks and memory ([DeviceSpecs]): null when Windows says nothing. [peakMhz]: the highest clock Windows reported
+    /// during the run (<see cref="Telemetry.ClockPeakMhz"/>), null outside a run or when it reports no clocks. Cheap after the first call.
+    /// </summary>
+    public static DeviceSpecs? ReadSpecs(int? peakMhz)
+    {
+        try { return DeviceSpecs.Compose(coreEntries.Value is { } cores ? CpuShape.Of(cores) : null, ReadBaseMhz(), peakMhz, TotalRamGb, memoryTable.Value); }
+        catch (Exception) { return null; }
     }
 }

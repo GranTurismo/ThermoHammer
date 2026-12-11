@@ -521,6 +521,7 @@ public partial class MainWindow : Window
             SocModel = DeviceInfo.ShortCpu(DeviceInfo.CpuName),
             ClusterTopology = engine.Topology.Describe(),
             OsBuild = DeviceInfo.OsBuild,
+            Specs = DeviceInfo.ReadSpecs(Telemetry.Shared.ClockPeakMhz),   // the highest clock Windows reported while this run lasted
         };
         PendingResultStore.Shared.Save(pending);
         currentPendingId = pending.Id;
@@ -530,7 +531,7 @@ public partial class MainWindow : Window
             var curve = StressCurve.Downsample(StressCurve.OfBaseline(s.Stamps.Select(x => (x.ElapsedMs, (double)x.IpsTotal)), sc.BaselineIps));
             RunHistoryStore.Shared.Add(new RunRecord(pending.Id, pending.Timestamp, pending.DeviceModel, pending.OsVersion, pending.OsBuild,
                 pending.TestDurationType, (int)engine.ThreadingType, sc.DeliveredCapacity, sc.ThrottleOnsetSec, sc.ValidityFlags, sc.Confidence,
-                Curve: StressCurve.Compact(curve), CurveSeconds: Math.Round(s.Stamps[^1].ElapsedMs / 1000.0, 1)));
+                Curve: StressCurve.Compact(curve), CurveSeconds: Math.Round(s.Stamps[^1].ElapsedMs / 1000.0, 1), Specs: pending.Specs));
         }
         retainedScorecard = sc;
         retainedStamps = s.Stamps.ToList();

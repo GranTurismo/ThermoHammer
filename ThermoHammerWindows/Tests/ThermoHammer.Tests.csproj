@@ -3,7 +3,8 @@
   <!--
     Unit tests for the Windows app's pure logic — the benchmark's scoring and signed payload, share links and texts, CSV export, the
     stress curve, the speed check, the benchmark's update impact, the record's section scores, MY RUNS' history, the result's verdict, highlights and
-    challenges (links, texts, the server's answers), auto-send's rule and the store-rating ask. The app itself is WPF and only builds
+    challenges (links, texts, the server's answers), auto-send's rule and the store-rating ask, the device specs (core layout, the SMBIOS memory
+    table, the clock peak, the specs' wording and JSON). The app itself is WPF and only builds
     for Windows, so the tests compile just the engine files with no Windows calls in them (linked below) on plain .NET: `dotnet test` on a Mac works too.
   -->
   <PropertyGroup>
@@ -24,7 +25,9 @@
     <Compile Include="..\Engine\BenchmarkRecord.cs" Link="Engine\BenchmarkRecord.cs" />
     <Compile Include="..\Engine\BenchmarkUpdateImpact.cs" Link="Engine\BenchmarkUpdateImpact.cs" />
     <Compile Include="..\Engine\Challenges.cs" Link="Engine\Challenges.cs" />
+    <Compile Include="..\Engine\CpuShape.cs" Link="Engine\CpuShape.cs" />
     <Compile Include="..\Engine\CrashText.cs" Link="Engine\CrashText.cs" />
+    <Compile Include="..\Engine\DeviceSpecs.cs" Link="Engine\DeviceSpecs.cs" />
     <Compile Include="..\Engine\DisplayText.cs" Link="Engine\DisplayText.cs" />
     <Compile Include="..\Engine\MyRuns.cs" Link="Engine\MyRuns.cs" />
     <Compile Include="..\Engine\Native.cs" Link="Engine\Native.cs" />
@@ -33,7 +36,9 @@
     <Compile Include="..\Engine\ReviewPolicy.cs" Link="Engine\ReviewPolicy.cs" />
     <Compile Include="..\Engine\RunCsv.cs" Link="Engine\RunCsv.cs" />
     <Compile Include="..\Engine\ShareLinks.cs" Link="Engine\ShareLinks.cs" />
+    <Compile Include="..\Engine\Smbios.cs" Link="Engine\Smbios.cs" />
     <Compile Include="..\Engine\SpeedCheckLogic.cs" Link="Engine\SpeedCheckLogic.cs" />
+    <Compile Include="..\Engine\SpecsText.cs" Link="Engine\SpecsText.cs" />
     <Compile Include="..\Engine\StressCurve.cs" Link="Engine\StressCurve.cs" />
     <Compile Include="..\Engine\Telemetry.cs" Link="Engine\Telemetry.cs" />
   </ItemGroup>

@@ -67,8 +67,11 @@ public sealed partial record BenchmarkRecord
     public string? OsBuild;
     /// <summary>The PC's model when the run was made, as the leaderboard names it. Null before 2.1 (those runs count as this PC's).</summary>
     public string? DeviceModel;
+    /// <summary>What the PC was made of when the run was made (cores, clocks, memory): a run sent later, or sent again, carries it as it was.
+    /// Null for runs kept before 2.3.4 (or when Windows said nothing).</summary>
+    public DeviceSpecs? Specs;
 
-    public static BenchmarkRecord From(BenchmarkResult r, string? osVersion, string? osBuild, string? deviceModel)
+    public static BenchmarkRecord From(BenchmarkResult r, string? osVersion, string? osBuild, string? deviceModel, DeviceSpecs? specs = null)
     {
         static double Q(double v) => BenchmarkScore.Round2(v);
         GpuTestResult? G(GpuTest t) => r.Gpu.FirstOrDefault(x => x.Test == t);
@@ -110,6 +113,7 @@ public sealed partial record BenchmarkRecord
             OsVersion = osVersion,
             OsBuild = osBuild,
             DeviceModel = deviceModel,
+            Specs = specs,
             ValidityFlags = r.ValidityFlags,
             Complete = r.IsComplete,
         };
