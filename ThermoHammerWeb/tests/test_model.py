@@ -2,7 +2,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from thweb.model import BenchRun, Device
+from thweb.model import BenchRun, Device, bench_run_from_detail
 
 
 def run(run_id, total, os_version, day, build=""):
@@ -75,3 +75,18 @@ class NounTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HardwareRowsTest(unittest.TestCase):
+    detail = {"id": 7, "createdAt": "2026-12-10T10:00:00Z", "totalScore": 41000, "sections": [], "benchmarkVersion": 5}
+
+    def test_the_apis_rows_ride_with_the_run(self):
+        d = {**self.detail, "hardware": [{"label": "Cores", "value": "12 cores (8 + 4) · 20 threads", "number": 12},
+                                         {"label": "RAM", "value": "32 GB DDR5-6000 · 2 sticks"}]}
+        self.assertEqual([{"label": "Cores", "value": "12 cores (8 + 4) · 20 threads"},
+                          {"label": "RAM", "value": "32 GB DDR5-6000 · 2 sticks"}], bench_run_from_detail(d).hardware)
+
+    def test_an_older_server_or_an_app_that_sent_none_gives_no_rows(self):
+        self.assertEqual([], bench_run_from_detail(self.detail).hardware)
+        self.assertEqual([], bench_run_from_detail({**self.detail, "hardware": None}).hardware)
+        self.assertEqual([], bench_run_from_detail({**self.detail, "hardware": [{"label": "", "value": "x"}, {"label": "RAM"}]}).hardware)

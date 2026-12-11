@@ -529,7 +529,51 @@ namespace ThermoHammer.Api.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.OwnsOne("ThermoHammer.Api.Models.DeviceSpecs", "Specs", b1 =>
+                        {
+                            b1.Property<int>("BenchmarkRunId")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("CpuBaseMhz")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("CpuCores")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("CpuLayout")
+                                .HasMaxLength(16)
+                                .HasColumnType("nvarchar(16)");
+
+                            b1.Property<int?>("CpuMaxMhz")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("CpuThreads")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("RamGb")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("RamModules")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("RamSpeedMts")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("RamType")
+                                .HasMaxLength(12)
+                                .HasColumnType("nvarchar(12)");
+
+                            b1.HasKey("BenchmarkRunId");
+
+                            b1.ToTable("BenchmarkRuns");
+
+                            b1.WithOwner()
+                                .HasForeignKey("BenchmarkRunId");
+                        });
+
                     b.Navigation("Session");
+
+                    b.Navigation("Specs");
                 });
 
             modelBuilder.Entity("ThermoHammer.Api.Models.Hammer", b =>
@@ -540,7 +584,51 @@ namespace ThermoHammer.Api.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.OwnsOne("ThermoHammer.Api.Models.DeviceSpecs", "Specs", b1 =>
+                        {
+                            b1.Property<int>("HammerId")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("CpuBaseMhz")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("CpuCores")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("CpuLayout")
+                                .HasMaxLength(16)
+                                .HasColumnType("nvarchar(16)");
+
+                            b1.Property<int?>("CpuMaxMhz")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("CpuThreads")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("RamGb")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("RamModules")
+                                .HasColumnType("int");
+
+                            b1.Property<int?>("RamSpeedMts")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("RamType")
+                                .HasMaxLength(12)
+                                .HasColumnType("nvarchar(12)");
+
+                            b1.HasKey("HammerId");
+
+                            b1.ToTable("Hammers");
+
+                            b1.WithOwner()
+                                .HasForeignKey("HammerId");
+                        });
+
                     b.Navigation("Session");
+
+                    b.Navigation("Specs");
                 });
 
             modelBuilder.Entity("ThermoHammer.Api.Models.HammerStamp", b =>

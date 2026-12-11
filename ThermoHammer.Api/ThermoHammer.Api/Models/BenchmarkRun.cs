@@ -32,6 +32,8 @@ public class BenchmarkRun
     public string? SocModel { get; set; }
     public string? GpuName { get; set; }
     public string? AppVersion { get; set; }
+    /// <summary>Cores, clocks and RAM as the app read them (columns Specs_*); null for a run from an app that sent none.</summary>
+    public DeviceSpecs? Specs { get; set; }
 
     public double Test1Fps { get; set; }
     public double Test1LowFps { get; set; }
@@ -157,6 +159,8 @@ public class BenchmarkRequest
     public string? OsBuild { get; set; }
     public string? SocModel { get; set; }
     public required string GpuName { get; set; }
+    /// <summary>Cores, clocks and RAM, as far as the app's OS lets it read them. Not signed (like AppVersion), and never a reason to refuse a run: bad values are dropped.</summary>
+    public DeviceSpecs? Specs { get; set; }
     public double Test1Fps { get; set; }
     public double Test1LowFps { get; set; }
     public double Test2Fps { get; set; }
@@ -612,6 +616,7 @@ public static class BenchmarkScoring
             SocModel = Clip(r.SocModel),
             GpuName = Clip(r.GpuName),
             AppVersion = Clip(r.AppVersion),
+            Specs = r.Specs?.Clean(),
             Test1Fps = r.Test1Fps,
             Test1LowFps = r.Test1LowFps,
             Test2Fps = r.Test2Fps,

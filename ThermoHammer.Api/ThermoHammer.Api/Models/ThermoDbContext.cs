@@ -9,6 +9,16 @@ public class ThermoDbContext(DbContextOptions<ThermoDbContext> options) : DbCont
     public DbSet<Hammer> Hammers => Set<Hammer>();
     public DbSet<BenchmarkRun> BenchmarkRuns => Set<BenchmarkRun>();
 
+    /// <summary>The device specs sit in the run's own table as nullable columns Specs_CpuCores…, so a read of a run needs no join.</summary>
+    private static void Specs(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<Hammer, DeviceSpecs> b) => Limits(b);
+    private static void Specs(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<BenchmarkRun, DeviceSpecs> b) => Limits(b);
+
+    private static void Limits<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<T, DeviceSpecs> b) where T : class
+    {
+        b.Property(s => s.CpuLayout).HasMaxLength(DeviceSpecs.MaxLayout);
+        b.Property(s => s.RamType).HasMaxLength(DeviceSpecs.MaxRamType);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -22,6 +32,7 @@ public class ThermoDbContext(DbContextOptions<ThermoDbContext> options) : DbCont
         modelBuilder.Entity<Hammer>().Property(o => o.SocModel).HasMaxLength(Hammer.MaxShortText);
         modelBuilder.Entity<Hammer>().Property(o => o.OsBuild).HasMaxLength(Hammer.MaxShortText);
         modelBuilder.Entity<Hammer>().Property(o => o.SecurityPatch).HasMaxLength(Hammer.MaxPatchText);
+        modelBuilder.Entity<Hammer>().OwnsOne(o => o.Specs, Specs);
 
         modelBuilder.Entity<Hammer>()
         .HasOne(o => o.Session)
@@ -35,6 +46,7 @@ public class ThermoDbContext(DbContextOptions<ThermoDbContext> options) : DbCont
                      nameof(BenchmarkRun.OsVersion), nameof(BenchmarkRun.OsBuild), nameof(BenchmarkRun.SocModel),
                      nameof(BenchmarkRun.GpuName), nameof(BenchmarkRun.AppVersion) })
             bench.Property(p).HasMaxLength(BenchmarkRun.MaxText);
+        bench.OwnsOne(o => o.Specs, Specs);
         bench.HasIndex(o => new { o.BenchmarkVersion, o.TotalScore });
         bench.HasIndex(o => o.ChallengeOf);
     }

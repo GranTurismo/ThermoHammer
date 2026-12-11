@@ -19,6 +19,8 @@ public class HammerDto
     public string? OsBuild { get; set; }
     public int? StressMode { get; set; }         // 0=CPU 1=GPU 2=COMBINED; null = legacy CPU
     public string? SocModel { get; set; }
+    /// <summary>Cores, clocks and RAM as the run's app read them; null when it sent none.</summary>
+    public DeviceSpecs? Specs { get; set; }
 }
 
 public class Hammer
@@ -51,6 +53,7 @@ public class Hammer
     public string? SocModel { get; set; }
     public string? OsBuild { get; set; }       // Android Build.ID / iOS kern.osversion
     public string? SecurityPatch { get; set; } // Android Build.VERSION.SECURITY_PATCH
+    public DeviceSpecs? Specs { get; set; }    // cores, clocks, RAM (columns Specs_*); null = the app sent none
 }
 
 public class HammerRequest : HammerRequestBase
@@ -150,7 +153,8 @@ public static class HammerExtensions
             StressMode = request.StressMode is >= 0 and <= 2 ? request.StressMode : null,
             SocModel = Clip(request.SocModel, Hammer.MaxShortText),
             OsBuild = Clip(request.OsBuild, Hammer.MaxShortText),
-            SecurityPatch = Clip(request.SecurityPatch, Hammer.MaxPatchText)
+            SecurityPatch = Clip(request.SecurityPatch, Hammer.MaxPatchText),
+            Specs = request.Specs?.Clean()
         };
     }
 
@@ -177,7 +181,8 @@ public static class HammerExtensions
             CreatedAt = hammer.Session?.CreatedAt,
             OsBuild = hammer.OsBuild,
             StressMode = hammer.StressMode,
-            SocModel = hammer.SocModel
+            SocModel = hammer.SocModel,
+            Specs = hammer.Specs
         };
     }
 }
@@ -209,6 +214,9 @@ public class HammerRequestBase
     // ── OS build identity — optional; lets monthly updates be told apart ──
     public string? OsBuild { get; set; }
     public string? SecurityPatch { get; set; }
+
+    // ── What the device is made of — optional, never signed, bad values dropped (DeviceSpecs.Clean) ──
+    public DeviceSpecs? Specs { get; set; }
 
     // ── GPU channel (3D benchmark) — null on CPU-only / legacy runs ──
     public int? StressMode { get; set; }              // 0=CPU 1=GPU 2=COMBINED

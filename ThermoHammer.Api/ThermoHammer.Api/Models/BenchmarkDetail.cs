@@ -19,6 +19,10 @@ public class BenchmarkDetailDto
     public required string OsVersion { get; set; }
     public string? OsBuild { get; set; }
     public string? AppVersion { get; set; }
+    /// <summary>Cores, clocks and RAM as the run's app read them; null when it sent none.</summary>
+    public DeviceSpecs? Specs { get; set; }
+    /// <summary>The same as plain-words rows ("12 cores (8 + 4) · 20 threads", "32 GB DDR5-6000"), ready to show; empty when Specs is null.</summary>
+    public List<DetailRow> Hardware { get; set; } = new();
     public int TotalScore { get; set; }
     public List<DetailSection> Sections { get; set; } = new();
     /// <summary>The best true lines about this run on today's board, best first (empty for a run that isn't on it).</summary>
@@ -75,6 +79,8 @@ public static class BenchmarkDetail
             OsVersion = r.OsVersion,
             OsBuild = r.OsBuild,
             AppVersion = r.AppVersion,
+            Specs = r.Specs,
+            Hardware = r.Specs?.Rows() ?? new(),
             TotalScore = r.TotalScore,
             Sections =
             {

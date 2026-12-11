@@ -12,6 +12,7 @@
       {% if d.chip and d.os_id != 4 %}<span><b>Chip</b>{{ d.chip }}</span>{% elif d.soc %}<span><b>CPU</b>{{ d.soc }}</span>{% endif %}
       {% if d.gpu %}<span><b>GPU</b>{{ d.gpu }}</span>{% endif %}
       <span><b>OS</b>{{ d.os_text }}</span>
+      {% if d.best %}{% for h in d.best.hardware %}<span><b>{{ h.label }}</b>{{ h.value }}</span>{% endfor %}{% endif %}
     </p>
   </div>
   {% if d.has_bench %}

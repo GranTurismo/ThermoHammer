@@ -256,6 +256,9 @@ class BenchRun:
     highlights: list[dict] = field(default_factory=list)
     challenge: dict | None = None
     answers: list[dict] = field(default_factory=list)
+    # what the device is made of, as the run's app read it: the API's ready-made rows [{label, value}] (Cores, Max clock, Base clock,
+    # RAM); empty for a run from an app that sent none
+    hardware: list[dict] = field(default_factory=list)
 
     @property
     def highlight(self) -> dict | None:
@@ -289,7 +292,8 @@ def bench_run_from_detail(d: dict) -> BenchRun:
         os_version=d.get("osVersion") or "", os_build=d.get("osBuild") or "", total=int(d.get("totalScore") or 0),
         scores=scores, sections=d.get("sections", []), benchmark_version=int(d.get("benchmarkVersion") or 0),
         highlights=[h for h in (d.get("highlights") or []) if h.get("text")], challenge=d.get("challenge") or None,
-        answers=list(d.get("answers") or []))
+        answers=list(d.get("answers") or []),
+        hardware=[{"label": str(h["label"]), "value": str(h["value"])} for h in (d.get("hardware") or []) if h.get("label") and h.get("value")])
 
 
 # ── devices ──────────────────────────────────────────────────────────────────────────────────────────────────────────

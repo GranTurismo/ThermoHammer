@@ -8,6 +8,7 @@
     <p class="dev-meta">
       {% if d.chip and d.os_id != 4 %}<span><b>Chip</b>{{ d.chip }}</span>{% endif %}
       <span><b>OS</b>{{ run.os_text }}{% if run.os_build %} <small>{{ run.os_build }}</small>{% endif %}</span>
+      {% for h in run.hardware %}<span><b>{{ h.label }}</b>{{ h.value }}</span>{% endfor %}
       {% if run.created %}<span><b>Tested</b>{{ run.created | day }}</span>{% endif %}
       {% if run.app_version %}<span><b>App</b>{{ run.app_version }}</span>{% endif %}
     </p>
