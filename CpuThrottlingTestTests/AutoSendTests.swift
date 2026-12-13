@@ -129,13 +129,15 @@ final class AutoSendTests: XCTestCase {
     // MARK: words
 
     func testTheSwitchsWords() {
-        XCTAssertEqual(AutoSend.settingLabel, "Add my results to the rankings automatically")
+        XCTAssertEqual(AutoSend.settingLabel, "Share results with the rankings")   // the simple design's wording
         XCTAssertEqual(AutoSend.settingHelp, "Your device's model, specs and scores. No name or account.")
+        XCTAssertEqual(AutoSend.settingHelp(on: true, noun: "iPhone"), "Your iPhone's model, specs and scores. No name or account.")
+        XCTAssertEqual(AutoSend.settingHelp(on: false, noun: "Mac"), "Results stay on this Mac.")
     }
 
     /// App Store guideline 2.3.10: nothing in the app names another platform, a PC, or another company's store.
     func testNoPlatformOrStoreNames() {
-        for text in [AutoSend.settingLabel, AutoSend.settingHelp] {
+        for text in [AutoSend.settingLabel, AutoSend.settingHelp, AutoSend.settingHelp(on: true, noun: "iPad"), AutoSend.settingHelp(on: false, noun: "iPhone")] {
             for word in ["Android", "Windows", "Google", "Microsoft", "PC", "Pixel", "Galaxy"] {
                 XCTAssertFalse(text.contains(word), "\(word) in: \(text)")
             }

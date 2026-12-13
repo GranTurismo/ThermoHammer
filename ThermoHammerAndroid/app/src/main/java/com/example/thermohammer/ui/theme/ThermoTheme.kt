@@ -23,20 +23,25 @@ import com.example.thermohammer.engine.ThermalState
 // ─────────────────────────────────────────────────────────────────────────────
 
 object Forge {
-    val bg        = Color(0xFF06090B)  // deepest layer — inside of a cold forge
-    val surface   = Color(0xFF0B1117)  // card surface
-    val raised    = Color(0xFF111A21)  // raised panels / overlay cards
-    val interact  = Color(0xFF1A2630)  // interactive elements / selected states
-    val hairline  = Color.White.copy(alpha = 0.08f)
-    val ink0      = Color(0xFFEAF4F4)  // primary data text
-    val ink1      = Color(0xFF9FB4BC)  // secondary text
-    val ink2      = Color(0xFF7D919A)  // eyebrows, captions — passes 4.5:1 on bg and surface (redesign)
-    val divider   = Color.White.copy(alpha = 0.06f)  // rows inside cards
-    val hair2     = Color.White.copy(alpha = 0.15f)  // secondary buttons, chips
-    val teal      = Color(0xFF3DE8C2)  // primary action, good verdict, active tab
+    // The "simpler, clearer" design's tokens (simple-design brief): near-black ground, one mint accent, ember only for heat.
+    val bg        = Color(0xFF0A0E12)  // ground
+    val surface   = Color(0xFF121820)  // cards: 1 px hairline border, radius 20
+    val raised    = Color(0xFF18212A)  // dialogs / raised panels
+    val interact  = Color(0xFF1C2833)  // interactive elements / selected states
+    val tabBar    = Color(0xFF0E141A)  // the tab bar
+    val hairline  = Color.White.copy(alpha = 0.07f)
+    val ink0      = Color(0xFFF2F6F8)  // primary text
+    val ink1      = Color(0xFFA3B2BB)  // secondary text
+    val ink2      = Color(0xFF8A9BA5)  // quiet text, captions: 4.5:1 or better on the ground and on cards
+    val divider   = Color.White.copy(alpha = 0.07f)  // rows inside cards
+    val hair2     = Color.White.copy(alpha = 0.18f)  // secondary buttons, chips
+    val track     = Color.White.copy(alpha = 0.10f)  // the empty part of bars and rings
+    val teal      = Color(0xFF3DE8C2)  // mint: go / good / you (primary action, active tab)
+    val onTeal    = Color(0xFF06090B)  // text and icons ON mint
     val amber     = Color(0xFFFFB545)  // below typical / attention
-    val ember     = Color(0xFFFF6A3D)  // heat
-    val emberText = Color(0xFFFF8A63)  // heat, as text
+    val ember     = Color(0xFFFF8A5C)  // heat and slowdown: lines and icons
+    val emberText = Color(0xFFFFB08A)  // heat, as text on dark
+    val emberTint = Color(0xFFFF7A45).copy(alpha = 0.14f)  // heat tint fill
     val ice       = Color(0xFF5BC8FF)  // phone check
 
     // Phase accents
@@ -144,6 +149,12 @@ val DisplayFont = FontFamily(
     Font(R.font.spacegrotesk_500, FontWeight.Medium),
     Font(R.font.spacegrotesk_700, FontWeight.Bold)
 )
+
+/** Everything else is set in the system UI font (Roboto on Android): no big font file is added for it. */
+val UiFont: FontFamily = FontFamily.Default
+
+/** The height of the system navigation bar, read above the app's own inset padding (the tab bar paints under it). */
+val LocalNavBarInset = androidx.compose.runtime.compositionLocalOf { androidx.compose.ui.unit.Dp.Hairline }
 
 // ── Modifiers & drawing helpers ────────────────────────────────────────────────
 

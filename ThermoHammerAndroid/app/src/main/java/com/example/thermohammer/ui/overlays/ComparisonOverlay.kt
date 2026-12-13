@@ -155,7 +155,7 @@ fun ComparisonOverlay(
     }
 
     KitScreen(
-        title = "Compare stress tests", onClose = onDismiss, closeIcon = KitIcons.close, closeLabel = "Close",
+        title = "Compare heat tests", onClose = onDismiss, closeIcon = KitIcons.close, closeLabel = "Close",
         action = if (allComparableRuns.size > 1) ({
             IconAction(KitIcons.compare, "Swap the two runs", { val t = selectedIndexA; selectedIndexA = selectedIndexB; selectedIndexB = t })
         }) else null
@@ -163,7 +163,7 @@ fun ComparisonOverlay(
         if (allComparableRuns.isEmpty()) {
             H1("Nothing to compare yet", size = 26f)
             Text(
-                "There are no matching stress tests to compare. A one-core test compares only with one-core tests, and an " +
+                "There are no matching heat tests to compare. A one-core test compares only with one-core tests, and an " +
                     "all-core test with all-core tests.",
                 style = Kit.body()
             )
@@ -199,7 +199,7 @@ fun ComparisonOverlay(
             val waitA = waiting(rawRunA)
             val waitB = waiting(rawRunB)
 
-            Eyebrow("Stress test · " + if (targetThreadingType == 0) "one core" else "all cores")
+            Eyebrow("Heat test · " + if (targetThreadingType == 0) "one core" else "all cores")
             Text(StressComparison.headline(sideA, sideB), style = Kit.h1(26f), modifier = Modifier.semantics { heading() })
 
             // the two runs, each a menu of every comparable run: your own or any on the rankings

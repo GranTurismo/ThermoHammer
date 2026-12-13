@@ -12,13 +12,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.thermohammer.data.HeatVerdict
 import com.example.thermohammer.data.RunFacts
 import com.example.thermohammer.data.StressCurve
 import com.example.thermohammer.engine.Scorecard
@@ -45,8 +50,8 @@ fun StressSetupScreen(
     onDuration: (TestDuration) -> Unit, onMode: (StressMode) -> Unit, onThreading: (StressThreadingType) -> Unit,
     onStart: () -> Unit, onClose: () -> Unit
 ) {
-    KitScreen(title = "", onClose = onClose, bottom = { PrimaryAction("Start stress test", onStart) }) {
-        H1("Stress test")
+    KitScreen(title = "", onClose = onClose, bottom = { PrimaryAction("Start the heat test", onStart) }) {
+        H1("Heat test")
         Text("Runs the chip flat out and records every second: when it slows down, how far, and how hot it gets.",
             style = Kit.body())
         val durations = listOf(TestDuration.MINUTES_5, TestDuration.MINUTES_15, TestDuration.MINUTES_30)
@@ -96,7 +101,8 @@ fun StressResultScreen(
     onCompare: () -> Unit,
     elapsedSec: Int = 0,
     batteryTempStart: Float = 0f, batteryTempEnd: Float = 0f,
-    worstThermal: com.example.thermohammer.engine.ThermalState? = null
+    worstThermal: com.example.thermohammer.engine.ThermalState? = null,
+    onRunAgain: (() -> Unit)? = null
 ) {
     val minutes = minutesOf(testDuration)
     val kept = (card?.deliveredCapacity ?: finalStability)
@@ -110,81 +116,159 @@ fun StressResultScreen(
     val battTemps = stamps.map { it.battTempMilliC / 1000f }.filter { it > 0f }
     val cpuTemps = stamps.map { it.cpuTempMilliC / 1000f }.filter { it > 0f }
     val temps = if (battTemps.isNotEmpty()) battTemps else cpuTemps
-    val tempSource = if (battTemps.isNotEmpty()) "battery sensor" else "CPU sensor"
+    val level = HeatVerdict.of(kept.toDouble())
+    val levelColor = when (level) { HeatVerdict.Level.WELL -> Forge.teal; HeatVerdict.Level.LITTLE -> Forge.amber; HeatVerdict.Level.LOT -> Forge.ember }
 
     KitScreen(
-        title = "Stress test", onClose = onDismiss, closeIcon = KitIcons.close, closeLabel = "Close",
-        action = { if (onShare != null) IconAction(KitIcons.share, "Share result", onShare) else Spacer(Modifier.size(44.dp)) },
+        title = "Heat test result", onClose = onDismiss, closeIcon = KitIcons.back, closeLabel = "Back",
         bottom = {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (onExportCsv != null) SecondaryAction("Export CSV", onExportCsv, Modifier.weight(1f))
-                PrimaryAction("Compare", onCompare, Modifier.weight(1f), height = 56.dp)
-            }
+            PrimaryAction("See rankings", onCompare, Modifier.fillMaxWidth(), height = 56.dp)
+            if (onRunAgain != null) SecondaryAction("Run again", onRunAgain, Modifier.fillMaxWidth())
         }
     ) {
-        Eyebrow("$minutes min · ${stressChannel(stressMode.value, threading.value)} · $model")
-        H1("Keeps %.0f%% of its speed after %d minutes".format(kept, minutes))
+        // ── the verdict: a pill, how much of its speed it kept, and the speed over time ──
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatusPill(HeatVerdict.pill(level), levelColor)
+            val size = 88f / androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Text("%.0f%%".format(kept), style = Kit.display(size, tracking = -0.04f, lineHeight = 1.0f), maxLines = 1, softWrap = false,
+                modifier = Modifier.semantics { heading() })
+            Text("of its speed kept after $minutes minutes at full power", style = Kit.body(17f), textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp).offset(y = (-6).dp))
+        }
         if (!verified) {
             val names = notVerifiedReasons(flags).joinToString(", ")
             Text("Not verified" + (if (names.isNotEmpty()) ": $names." else ".") + " It stays on your phone and isn't ranked.",
                 style = Kit.body(14f, Forge.amber))
         }
-        if (curve.size > 1) SpeedChart(curve, if (temps.size > 1) (if (battTemps.isNotEmpty()) stamps.map { it.battTempMilliC / 1000f }
-            else stamps.map { it.cpuTempMilliC / 1000f }) else null, minutes, slowdown)
+        if (curve.size > 1) HeatChart(curve, minutes, slowdown, kept)
 
         // the tiles: only what the run lets us compute truthfully
         val tiles = buildList<@Composable (Modifier) -> Unit> {
-            add { m -> StatTile("Stability", "%.0f%%".format(kept), m, "average ÷ starting speed") }
-            if (covered) add { m -> StatTile("First slowdown", slowdown?.let { RunFacts.clock(it) } ?: "None", m,
-                if (slowdown != null) "min:sec in" else "stayed above 90%") }
-            temps.maxOrNull()?.let { hot -> add { m -> StatTile("Hottest", "%.0f °C".format(hot), m, tempSource, Forge.emberText) } }
+            if (covered) add { m -> StatTile("Slows from", slowdown?.let { HeatVerdict.startsAt(it) } ?: "Never", m) }
+            temps.maxOrNull()?.let { hot -> add { m -> StatTile("Hottest", "%.0f °C".format(hot), m) } }
             if (initialBatteryLevel > 0 && finalBatteryLevel > 0) add { m ->
-                StatTile("Battery used", "${(initialBatteryLevel - finalBatteryLevel).coerceAtLeast(0)}%", m,
-                    "$initialBatteryLevel% → $finalBatteryLevel%") }
-            if ((card?.gpuBaselineFps ?: 0.0) > 0 && (card?.gpuDeliveredCapacity ?: 0f) > 0f) add { m ->
-                StatTile("Graphics", "%.0f%%".format(card!!.gpuDeliveredCapacity), m, "average ÷ starting frame rate") }
+                StatTile("Battery used", "${(initialBatteryLevel - finalBatteryLevel).coerceAtLeast(0)}%", m) }
         }
-        for (pair in tiles.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            pair.forEach { it(Modifier.weight(1f)) }
-            if (pair.size == 1) Spacer(Modifier.weight(1f))
-        }
+        if (tiles.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { tiles.forEach { it(Modifier.weight(1f)) } }
 
-        if (card != null) EveryNumber(card, elapsedSec, batteryTempStart, batteryTempEnd, worstThermal)
+        // ── what became of the run ──
+        HeatRankStatus(flags, isNetworkConnected, isSubmitting, submitSuccess, submitError, onSubmit, onSavePending)
 
+        // ── below the first screen ──
         if (lostSpeedWhileCool && onFindLostSpeed != null) KitCard(border = Forge.amber.copy(alpha = 0.35f),
             background = Forge.amber.copy(alpha = 0.05f)) {
             Text("It slowed down while still cool", style = Kit.title(15f))
             Text("That's usually a power setting, not heat. A 30-second check finds it.", style = Kit.body(14f))
             SmallAction("Find my lost speed", onFindLostSpeed, Forge.amber)
         }
+        if (card != null) EveryNumber(card, elapsedSec, batteryTempStart, batteryTempEnd, worstThermal, stressChannel(stressMode.value, threading.value), model)
+        if (onShare != null || onPresent != null || onExportCsv != null) KitCard(padding = 0.dp, gap = 0.dp) {
+            if (onShare != null) ListRow(KitIcons.share, Forge.ink1, "Share result", "A picture of this heat test", onClick = onShare)
+            if (onShare != null && (onPresent != null || onExportCsv != null)) RowDivider()
+            if (onPresent != null) ListRow(KitIcons.present, Forge.ink1, "Present", "Full screen, for a camera or a reviewer", onClick = onPresent)
+            if (onPresent != null && onExportCsv != null) RowDivider()
+            if (onExportCsv != null) ListRow(KitIcons.download, Forge.ink1, "Export CSV", "Every second of this heat test", onClick = onExportCsv)
+        }
+    }
+}
 
-        // the leaderboard
-        KitCard {
-            Text("Rankings", style = Kit.title(15f))
-            when {
-                !ValidityFlag.submittable(flags) -> Text("Only verified runs go to the leaderboard. This one is kept on your phone for your own comparisons.", style = Kit.body(14f))
-                submitSuccess != null && submitError == null -> Text(if (submitSuccess.startsWith("SAVED")) "Saved. Send it from Rankings › Stress test when you're online."
-                    else "On the leaderboard.", style = Kit.body(14f, Forge.teal))
-                isSubmitting -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(14.dp), color = Forge.teal, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp)); Text("Sending…", style = Kit.body(14f))
-                }
-                isNetworkConnected -> {
-                    if (submitError != null) Text("Couldn't send it: $submitError", style = Kit.body(14f, Forge.amber))
-                    else Text("Adds the model and this run to the public stress-test list, nothing about you.", style = Kit.body(14f))
-                    SecondaryAction(if (submitError != null) "Try again" else "Send to rankings", onSubmit)
-                }
-                else -> {
-                    Text("You're offline. It's saved on this phone; send it when you're back online.", style = Kit.body(14f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SecondaryAction("Keep for later", onSavePending, Modifier.weight(1f))
-                        SecondaryAction("Try now", onSubmit, Modifier.weight(1f))
-                    }
+/** Where the heat test stands with the rankings: in them, being sent, or the buttons that send it (the same choices as before). */
+@Composable
+private fun HeatRankStatus(flags: Int, online: Boolean, submitting: Boolean, submitSuccess: String?, submitError: String?,
+                           onSubmit: () -> Unit, onSavePending: () -> Unit) {
+    KitCard(padding = 16.dp, gap = 10.dp) {
+        when {
+            !ValidityFlag.submittable(flags) -> Text("Only heat tests run under normal conditions go to the rankings. This one stays on your phone for your own comparisons.", style = Kit.body(14f))
+            submitSuccess != null && submitError == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                KitIcon(KitIcons.checkCircle, Forge.teal, 24.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(if (submitSuccess.startsWith("SAVED")) "Saved. Add it from Rankings › Stays fast when you're online."
+                    else "Added to the rankings", style = Kit.title(16f))
+            }
+            submitting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = Forge.teal, strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp)); Text("Adding to the rankings…", style = Kit.title(16f))
+            }
+            online -> {
+                if (submitError != null) Text("Couldn't add it: $submitError", style = Kit.body(14f, Forge.amber))
+                else Text("Not in the rankings yet. Adds the phone's model and this heat test, nothing about you.", style = Kit.body(14f))
+                SecondaryAction(if (submitError != null) "Try again" else "Add it to the rankings", onSubmit)
+            }
+            else -> {
+                Text("You're offline. It's saved on this phone; add it when you're back online.", style = Kit.body(14f))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryAction("Keep for later", onSavePending, Modifier.weight(1f))
+                    SecondaryAction("Try now", onSubmit, Modifier.weight(1f))
                 }
             }
         }
-        if (onPresent != null) KitCard(padding = 0.dp, gap = 0.dp) {
-            ListRow(KitIcons.present, Forge.ink1, "Present", "Full screen, for a camera or a reviewer", onClick = onPresent)
+    }
+}
+
+/**
+ * "Speed over time" (Heat.dc.html): the speed as a share of the starting speed, mint until the slowdown starts and ember
+ * after it, a dashed marker where it starts slowing, and the value at the end. Samples are taken as evenly spaced over [minutes].
+ */
+@Composable
+internal fun HeatChart(curve: List<Double>, minutes: Int, slowdownSec: Int?, kept: Float) {
+    val lo0 = curve.min(); val hi0 = curve.max()
+    val top = (kotlin.math.ceil(maxOf(100.0, hi0) / 10) * 10)
+    val bottom = (kotlin.math.floor((lo0 - 3) / 10) * 10).coerceIn(0.0, 80.0)
+    val mid = (top + bottom) / 2
+    val plotH = 150.dp
+    val slowFrac = slowdownSec?.let { (it / (minutes * 60f)).coerceIn(0f, 1f) }
+    val description = "Speed over $minutes minutes as a share of the starting speed, ending at %.0f%%".format(curve.last()) +
+        (slowdownSec?.let { "; it starts slowing at ${HeatVerdict.startsAt(it)}" } ?: "")
+    KitCard(padding = 16.dp, gap = 10.dp) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Speed over time", style = Kit.display(17f, tracking = -0.01f), modifier = Modifier.weight(1f))
+            Text("Higher is better", style = Kit.body(13f, Forge.ink2))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Box(Modifier.width(42.dp).height(plotH)) {
+                for (g in listOf(top, mid, bottom)) Text("%.0f%%".format(g), style = Kit.body(13f, Forge.ink2), maxLines = 1,
+                    modifier = Modifier.offset(y = plotH * (1 - ((g - bottom) / (top - bottom)).toFloat()) - 10.dp))
+            }
+            BoxWithConstraints(Modifier.weight(1f).height(plotH).semantics { contentDescription = description }) {
+                val w = maxWidth
+                Canvas(Modifier.fillMaxSize()) {
+                    val padR = 6.dp.toPx()
+                    fun x(i: Int) = (size.width - padR) * i / (curve.size - 1).coerceAtLeast(1)
+                    fun y(p: Double) = (size.height * (1 - (p - bottom) / (top - bottom))).toFloat()
+                    drawRoundRect(Color.White.copy(alpha = 0.03f), Offset.Zero, size, androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
+                    for (g in listOf(top, mid, bottom)) drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, y(g)), Offset(size.width, y(g)), 1.dp.toPx())
+                    val path = Path()
+                    curve.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(i), y(p)) else path.lineTo(x(i), y(p)) }
+                    val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+                    val sx = slowFrac?.let { (size.width - padR) * it }
+                    if (sx == null) drawPath(path, Forge.teal, style = stroke)
+                    else {
+                        drawPath(path, Forge.ember, style = stroke)
+                        clipRect(0f, 0f, sx, size.height) { drawPath(path, Forge.teal, style = stroke) }
+                        drawLine(Forge.ember.copy(alpha = 0.7f), Offset(sx, 0f), Offset(sx, size.height), 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                    }
+                    drawCircle(if (sx == null) Forge.teal else Forge.ember, 5.dp.toPx(), Offset(x(curve.lastIndex), y(curve.last())))
+                }
+                // the value at the end, above the last point
+                val endY = plotH * (1 - ((curve.last() - bottom) / (top - bottom)).toFloat())
+                Text("%.0f%%".format(curve.last()), style = Kit.title(15f), maxLines = 1,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = (endY - 30.dp).coerceAtLeast(0.dp)))
+                if (slowFrac != null) {
+                    // beside the marker, on the side with room: left of it when it is in the right half
+                    val markerX = (w - 6.dp) * slowFrac
+                    val label = "Starts slowing at ${HeatVerdict.startsAt(slowdownSec)}"
+                    if (slowFrac > 0.5f) Text(label, style = Kit.title(14f, Forge.emberText), maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomEnd).offset(x = -(w - markerX) - 8.dp, y = (-10).dp))
+                    else Text(label, style = Kit.title(14f, Forge.emberText), maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomStart).offset(x = markerX + 8.dp, y = (-10).dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 42.dp)) {
+            Text("Start", style = Kit.body(13f, Forge.ink2), modifier = Modifier.weight(1f))
+            Text(if (minutes >= 2) "${minutes / 2} min" else "", style = Kit.body(13f, Forge.ink2))
+            Text("$minutes min", style = Kit.body(13f, Forge.ink2), textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -192,18 +276,19 @@ fun StressResultScreen(
 /** The scorecard's other figures (the old summary's rows), in words, behind one tap. */
 @Composable
 private fun EveryNumber(card: Scorecard, elapsedSec: Int, battStart: Float, battEnd: Float,
-                        worst: com.example.thermohammer.engine.ThermalState?) {
+                        worst: com.example.thermohammer.engine.ThermalState?, channel: String, model: String) {
     var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val rows = buildList {
+        add(Triple("What ran", channel, model))
         if (elapsedSec > 0) add(Triple("Test time", RunFacts.clock(elapsedSec), null))
         if (card.baselineIps > 0) add(Triple("Starting speed", "%,.0f work units/s".fmt(card.baselineIps), null))
-        add(Triple("Average ÷ starting speed", "%.1f%%".format(card.deliveredCapacity), "the stability above"))
+        add(Triple("Average ÷ starting speed", "%.1f%%".format(card.deliveredCapacity), "the share kept above"))
         add(Triple("Last quarter ÷ starting speed", "%.1f%%".format(card.sustainedRatio), null))
         // what each counts, so they don't read as contradicting the First slowdown tile (10 s below 90 %)
         add(Triple("Slowest 5 s held back by heat", card.minSustained?.let { "%.0f%%".format(it) } ?: "Never held back",
             "of the starting speed"))
         add(Triple("First short dip", card.throttleOnsetSec?.let { RunFacts.clock(it) } ?: "None",
-            "3 s below 90%, any cause (the tile counts 10 s)"))
+            "3 s below 90%, any cause (the result counts 10 s)"))
         if (card.timeInThrottlePct > 0f) add(Triple("Time held back by heat", "%.0f%%".format(card.timeInThrottlePct), null))
         worst?.let { add(Triple("Hottest thermal state", com.example.thermohammer.ui.components.thermalName(it), "what Android reported")) }
         if (battStart > 0f && battEnd > 0f) add(Triple("Battery temperature", "%.1f → %.1f °C".format(battStart, battEnd), null))
@@ -216,7 +301,7 @@ private fun EveryNumber(card: Scorecard, elapsedSec: Int, battStart: Float, batt
         add(Triple("Confidence", "${card.confidence}%", "how complete the sensor data was"))
     }
     KitCard(padding = 0.dp, gap = 0.dp) {
-        ListRow(KitIcons.list, Forge.ink1, "Every number", if (open) null else "The full scorecard of this run", onClick = { open = !open })
+        ListRow(KitIcons.list, Forge.ink1, "Every number", if (open) null else "The full scorecard of this heat test", onClick = { open = !open })
         if (open) rows.forEach { (label, value, note) ->
             RowDivider()
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),

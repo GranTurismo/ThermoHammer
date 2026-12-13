@@ -344,3 +344,215 @@ internal sealed class ChartPeer(FrameworkElement owner) : System.Windows.Automat
         System.Windows.Automation.Peers.AutomationControlType.Image;
     protected override string GetClassNameCore() => "Chart";
 }
+
+/// <summary>
+/// A thin bar for a list row: a track (white 8 %) with [Fraction] of it filled in [Fill]. Drawn, 4 high, as wide as it is given; the row's
+/// words carry the value, so it has nothing to say to a screen reader.
+/// </summary>
+public sealed class FractionBar : FrameworkElement
+{
+    public double Fraction { get; }
+    public Color Fill { get; }
+    private static readonly Brush Track = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+
+    public FractionBar(double fraction, Color fill)
+    {
+        Fraction = Math.Clamp(fraction, 0, 1);
+        Fill = fill;
+        Height = 4;
+        IsHitTestVisible = false;
+        SnapsToDevicePixels = true;
+        Track.Freeze();
+    }
+
+    protected override Size MeasureOverride(Size available) => new(double.IsInfinity(available.Width) ? 0 : available.Width, 4);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth;
+        if (w <= 0) return;
+        dc.DrawRoundedRectangle(Track, null, new Rect(0, 0, w, 4), 2, 2);
+        if (Fraction > 0) dc.DrawRoundedRectangle(Fill.Brush(), null, new Rect(0, 0, Math.Max(4, w * Fraction), 4), 2, 2);
+    }
+}
+
+/// <summary>
+/// My PC's score line: one point per run, oldest to newest, a mint line over a faint fill, the newest run a dot, the month under the first run of
+/// each (the points come from <see cref="ScoresSpark"/>). Plain on purpose: the detailed chart (power saving, Windows changes) is further down.
+/// </summary>
+public sealed class ScoreSpark : FrameworkElement
+{
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
+
+    private readonly IReadOnlyList<(int Score, DateTime At)> runs;
+
+    public ScoreSpark(IReadOnlyList<(int Score, DateTime At)> runs)
+    {
+        this.runs = runs;
+        Height = 104;
+        AutomationProperties.SetName(this, runs.Count == 0 ? "No runs yet" :
+            $"{runs.Count} run{(runs.Count == 1 ? "" : "s")} from {runs.Min(r => r.Score).N0()} to {runs.Max(r => r.Score).N0()} points; the latest {runs[^1].Score.N0()}");
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        if (runs.Count == 0 || w < 60) return;
+        double top = 10, bottom = h - 26, left = 8, right = w - 10;
+        var pts = ScoresSpark.Points(runs.Select(r => (double)r.Score).ToList(), left, right, top, bottom).Select(p => new Point(p.x, p.y)).ToList();
+        if (pts.Count >= 2)
+        {
+            var area = new StreamGeometry();
+            using (var c = area.Open())
+            {
+                c.BeginFigure(new Point(pts[0].X, bottom + 4), true, true);
+                foreach (var p in pts) c.LineTo(p, false, false);
+                c.LineTo(new Point(pts[^1].X, bottom + 4), false, false);
+            }
+            area.Freeze();
+            dc.DrawGeometry(D.Teal.WithAlpha(0.14).Brush(), null, area);
+            var line = new StreamGeometry();
+            using (var c = line.Open())
+            {
+                c.BeginFigure(pts[0], false, false);
+                foreach (var p in pts.Skip(1)) c.LineTo(p, true, true);
+            }
+            line.Freeze();
+            var pen = new Pen(D.Teal.Brush(), 2.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            pen.Freeze();
+            dc.DrawGeometry(null, pen, line);
+        }
+        dc.DrawEllipse(D.Teal.Brush(), null, pts[^1], 5, 5);
+        foreach (var (index, label) in ScoresSpark.Months(runs.Select(r => r.At).ToList()))
+            dc.DrawText(label, 12, D.Ink2, new Point(pts[index].X, h - 4), runs.Count == 1 ? 0.5 : index == 0 ? 0 : index == runs.Count - 1 ? 1 : 0.5, 1);
+    }
+}
+
+/// <summary>
+/// The result's Slower · Typical · Faster bar: a track filled in mint up to where this run falls among its model's runs, a tick at Typical, a
+/// round "You" marker on it, the three words under it (<see cref="ResultGauge"/> gives the position, 0…1; there is no number on it, only a place).
+/// Drawn at a fixed 76 high: it holds no wrapping text, so a long window or a big title never squeezes it.
+/// </summary>
+public sealed class VerdictBar : FrameworkElement
+{
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
+
+    private readonly double position;
+
+    public VerdictBar(double position, string model)
+    {
+        this.position = Math.Clamp(position, 0, 1);
+        Height = 76;
+        string where = this.position < 0.4 ? "on the slower side" : this.position > 0.6 ? "on the faster side" : "typical";
+        AutomationProperties.SetName(this, $"Where your score falls among other {model}s, slower to faster: {where}");
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth;
+        if (w < 80) return;
+        double trackY = 34, edge = 14;
+        double x = edge + (w - 2 * edge) * position;
+        var track = new Rect(0, trackY - 4, w, 8);
+        dc.DrawRoundedRectangle(Color.FromArgb(30, 255, 255, 255).Brush(), null, track, 4, 4);
+        dc.DrawRoundedRectangle(D.Teal.Brush(), null, new Rect(0, trackY - 4, Math.Max(8, x), 8), 4, 4);
+        // Typical: a thin tick in the middle
+        dc.DrawLine(D.Ink2.Pen(2), new Point(w / 2, trackY - 9), new Point(w / 2, trackY + 9));
+        // You: a light disc with a mint ring, its label above
+        dc.DrawEllipse(D.Ink0.Brush(), D.Teal.Pen(3), new Point(x, trackY), 11, 11);
+        dc.DrawText("You", 14, D.Ink0, new Point(x, 2), x < 24 ? 0 : x > w - 24 ? 1 : 0.5, 0, Forge.W.Bold);
+        dc.DrawText("Slower", 14, D.Ink1, new Point(0, 72), 0, 1);
+        dc.DrawText("Typical", 14, D.Ink1, new Point(w / 2, 72), 0.5, 1);
+        dc.DrawText("Faster", 14, D.Ink1, new Point(w, 72), 1, 1);
+    }
+}
+
+/// <summary>
+/// The heat result's "Speed over time" (Heat.dc.html): the run's speed as % of its start, a gridline at 100 %, the middle and the lowest
+/// 20 % step (<see cref="HeatChartMath"/>), mint until the slowdown starts and ember after it, a dashed marker "Starts slowing at 8 min" and a
+/// dot at the end with its value. Drawn at a fixed 230 high: its words are drawn text, so nothing in it wraps or clips.
+/// </summary>
+public sealed class HeatChart : FrameworkElement
+{
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
+
+    private readonly IReadOnlyList<(double sec, double pct)> curve;
+    private readonly int endSec;
+    private readonly int? slowdownSec;
+
+    public HeatChart(IReadOnlyList<(double sec, double pct)> curve, int endSec, int? slowdownSec)
+    {
+        this.curve = curve;
+        this.endSec = Math.Max(1, endSec);
+        this.slowdownSec = slowdownSec;
+        Height = 230;
+        AutomationProperties.SetName(this, curve.Count == 0 ? "Speed over time: nothing recorded" :
+            $"Speed over time, from {curve[0].pct:0}% to {curve[^1].pct:0}% of its starting speed, lowest {curve.Min(c => c.pct):0}%" +
+            (slowdownSec is { } s ? $"; starts slowing at {HeatWords.Minutes(s)}" : "; never slowed down"));
+    }
+
+    private static Pen Line(Color c)
+    {
+        var pen = new Pen(c.Brush(), 2.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        pen.Freeze();
+        return pen;
+    }
+
+    private static void Poly(DrawingContext dc, IReadOnlyList<Point> pts, Pen pen)
+    {
+        if (pts.Count < 2) return;
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(pts[0], false, false);
+            foreach (var p in pts.Skip(1)) c.LineTo(p, true, true);
+        }
+        g.Freeze();
+        dc.DrawGeometry(null, pen, g);
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        if (w < 120) return;
+        double left = 50, right = w - 12, top = 10, bottom = h - 34;
+        double end = Math.Max(endSec, curve.Count > 0 ? curve[^1].sec : 0);
+        double lowest = curve.Count > 0 ? curve.Min(c => c.pct) : 100;
+        int[] grid = HeatChartMath.Gridlines(lowest);
+        double low = grid[2];
+        dc.DrawRoundedRectangle(Color.FromArgb(10, 255, 255, 255).Brush(), null, new Rect(left, top, right - left, bottom - top), 6, 6);
+        var gridPen = Color.FromArgb(26, 255, 255, 255).Pen(1);
+        foreach (int g in grid)
+        {
+            double y = Math.Round(HeatChartMath.Y(g, low, top, bottom)) + 0.5;
+            dc.DrawLine(gridPen, new Point(left, y), new Point(right, y));
+            dc.DrawText($"{g}%", 14, D.Ink1, new Point(left - 8, y), 1, 0.5);
+        }
+        Point P((double sec, double pct) c) => new(HeatChartMath.X(c.sec, end, left, right), HeatChartMath.Y(c.pct, low, top, bottom));
+        var (mint, ember) = HeatChartMath.Split(curve, slowdownSec);
+        Poly(dc, mint.Select(P).ToList(), Line(D.Teal));
+        Poly(dc, ember.Select(P).ToList(), Line(D.Ember));
+        // the slowdown: a dashed marker with its words, on the side with room
+        if (slowdownSec is { } s && ember.Count > 0)
+        {
+            double x = Math.Round(HeatChartMath.X(s, end, left, right)) + 0.5;
+            dc.DrawLine(D.Ember.WithAlpha(0.7).Pen(1.5, new DashStyle([3, 3], 0)), new Point(x, top), new Point(x, bottom));
+            string words = $"Starts slowing at {HeatWords.Minutes(s)}";
+            double room = right - x - 12;
+            bool onRight = Forge.Text(words, 14, D.EmberText, Forge.W.Medium).Width <= room;
+            dc.DrawText(words, 14, D.EmberText, new Point(onRight ? x + 8 : x - 8, bottom - 8), onRight ? 0 : 1, 1, Forge.W.Medium);
+        }
+        // the end of the line: a dot and its value
+        if (curve.Count > 0)
+        {
+            var last = P(curve[^1]);
+            var color = slowdownSec != null && ember.Count > 0 ? D.Ember : D.Teal;
+            dc.DrawEllipse(color.Brush(), null, last, 5, 5);
+            dc.DrawText($"{curve[^1].pct:0}%", 15, D.Ink0, new Point(last.X, last.Y - 10), last.X > left + 60 ? 1 : 0, 1, Forge.W.Bold);
+        }
+        // the time axis: Start, the middle, the end
+        dc.DrawText("Start", 14, D.Ink1, new Point(left, h - 4), 0, 1);
+        if (end >= 120) dc.DrawText(HeatWords.Minutes((int)Math.Round(end / 2)), 14, D.Ink1, new Point((left + right) / 2, h - 4), 0.5, 1);
+        dc.DrawText(HeatWords.Minutes((int)Math.Round(end)), 14, D.Ink1, new Point(right, h - 4), 1, 1);
+    }
+}

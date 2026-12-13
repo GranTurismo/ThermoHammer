@@ -155,8 +155,10 @@ public class AutoSendTests
     public void The_switch_in_My_PC_has_its_label_and_helper_line()
     {
         Assert.Equal(ShareLinks.Device, "PC");
-        Assert.Equal("Add my results to the rankings automatically", AutoSend.SettingLabel);
+        Assert.Equal("Share results with the rankings", AutoSend.SettingLabel);   // the simpler design's wording (was "Add my results to the rankings automatically")
         Assert.Equal("Your PC's model, specs and scores. No name or account.", AutoSend.SettingHelp());
+        Assert.Equal("Results stay on this PC.", AutoSend.SettingHelpOff());
+        Assert.Equal("Results stay on this Mac.", AutoSend.SettingHelpOff("Mac"));
         Assert.Equal("Your Mac's model, specs and scores. No name or account.", AutoSend.SettingHelp("Mac"));
     }
 }

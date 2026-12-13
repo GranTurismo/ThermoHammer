@@ -69,8 +69,8 @@ enum MyRuns {
     static func footnotes(_ h: History, device: String = "phone") -> [String] {
         var out: [String] = []
         if h.olderVersion > 0 {
-            out.append(h.olderVersion == 1 ? "1 earlier run used an older version of the benchmark, so it isn't shown: its score doesn't compare."
-                       : "\(h.olderVersion) earlier runs used an older version of the benchmark, so they aren't shown: their scores don't compare.")
+            out.append(h.olderVersion == 1 ? "1 earlier run used an older version of the speed test, so it isn't shown: its score doesn't compare."
+                       : "\(h.olderVersion) earlier runs used an older version of the speed test, so they aren't shown: their scores don't compare.")
         }
         if h.otherPhone > 0 {
             out.append(h.otherPhone == 1 ? "1 run was made on another \(device) (restored from a backup), so it isn't shown."

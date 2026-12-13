@@ -161,7 +161,7 @@ public sealed class RunComparison : Grid
     }
 
     private FrameworkElement Empty() => D.Card(Ui.VStack(10, D.Title("No runs to compare yet", 18),
-        D.Caption($"Runs on {Threads(threading)} are compared only with runs on {Threads(threading)}. Run a stress test, or pick runs on the stress rankings.", 14),
+        D.Caption($"Runs on {Threads(threading)} are compared only with runs on {Threads(threading)}. Run a heat test, or pick runs on the Stays fast rankings.", 14),
         D.Small("Close", close).Align(HorizontalAlignment.Left)), 20);
 
     /// <summary>One side's card: its dot and label, and a drop-down over every run that can be compared (this PC's, then the online rankings).</summary>

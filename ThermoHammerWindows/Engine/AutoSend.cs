@@ -64,8 +64,11 @@ public static class AutoSend
 
     // ── the words ([device] is what the app calls this kind of device) ──
 
-    public const string SettingLabel = "Add my results to the rankings automatically";
+    public const string SettingLabel = "Share results with the rankings";
 
-    /// <summary>The line under the switch in My PC.</summary>
+    /// <summary>The line under the switch in My PC while it is on.</summary>
     public static string SettingHelp(string device = ShareLinks.Device) => $"Your {device}'s model, specs and scores. No name or account.";
+
+    /// <summary>The line under the switch while it is off.</summary>
+    public static string SettingHelpOff(string device = ShareLinks.Device) => $"Results stay on this {device}.";
 }

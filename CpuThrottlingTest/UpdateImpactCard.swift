@@ -28,7 +28,7 @@ struct UpdateImpactCard: View {
         let accent = DS.amber
         return shell(accent) {
             HStack(spacing: 8) {
-                Eyebrow("Stress test · update detected", color: accent)
+                Eyebrow("Heat test · update detected", color: accent)
                 Spacer()
                 Button("Not now", action: onDismiss)
                     .font(ThermoFont.display(13, weight: .bold)).foregroundColor(Forge.ink1)
@@ -58,7 +58,7 @@ struct UpdateImpactCard: View {
         let tint = verdictColor(c.verdict)
         return shell(tint) {
             HStack {
-                Eyebrow("Stress test · update impact", color: tint)
+                Eyebrow("Heat test · update impact", color: tint)
                 Spacer()
                 Button(action: onDismiss) {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundColor(Forge.ink1)

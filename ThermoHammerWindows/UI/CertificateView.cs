@@ -45,8 +45,8 @@ public sealed class CertificateView : Grid
         var rec = mine.Rows.Select(r => r.Record).FirstOrDefault(r => r.ValidityFlags == 0 && r.Complete);
         if (rec == null)
         {
-            D.Message($"{ShareLinks.Device} check", $"The check is built from a verified benchmark run of this {ShareLinks.Device}: run the benchmark " +
-                "first, plugged in, with nothing else open. It takes a few minutes.", "Run benchmark", onRunBenchmark, "Not now");
+            D.Message($"{ShareLinks.Device} check", $"The check is built from a complete speed test of this {ShareLinks.Device}, made in normal conditions: run the speed test " +
+                "first, plugged in, with nothing else open. It takes a few minutes.", "Start the speed test", onRunBenchmark, "Not now");
             return;
         }
         Open(rec, ModelStatsCache.Current, null, null, RunWords.Counted(rec));

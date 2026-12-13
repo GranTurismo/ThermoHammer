@@ -16,6 +16,8 @@ import com.example.thermohammer.engine.StressEngineFactory
 import com.example.thermohammer.ui.screens.MainScreen
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -34,7 +36,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // a dark app: light status and navigation bar icons whatever the phone's own light or dark mode is
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -141,21 +147,26 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ThermoHammerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = com.example.thermohammer.ui.theme.Forge.bg,
-            surface = com.example.thermohammer.ui.theme.Forge.surface,
-            primary = com.example.thermohammer.ui.theme.Forge.phaseMeasured
-        ),
-        content = {
-            androidx.compose.foundation.layout.Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(com.example.thermohammer.ui.theme.Forge.bg)
-                    .systemBarsPadding()
-            ) {
-                content()
+    // read before the padding below takes the inset: the tab bar paints its background under the navigation bar
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val navInset = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    androidx.compose.runtime.CompositionLocalProvider(com.example.thermohammer.ui.theme.LocalNavBarInset provides navInset) {
+        MaterialTheme(
+            colorScheme = darkColorScheme(
+                background = com.example.thermohammer.ui.theme.Forge.bg,
+                surface = com.example.thermohammer.ui.theme.Forge.surface,
+                primary = com.example.thermohammer.ui.theme.Forge.phaseMeasured
+            ),
+            content = {
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(com.example.thermohammer.ui.theme.Forge.bg)
+                        .systemBarsPadding()
+                ) {
+                    content()
+                }
             }
-        }
-    )
+        )
+    }
 }

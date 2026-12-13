@@ -112,7 +112,7 @@ enum Challenge {
         "\(opponent) scored \(total). Can your \(noun) beat it?"
     }
     /// The home card's line while the challenge's run isn't fetched yet.
-    static let friendText = "A friend challenged you. Run the benchmark to answer."
+    static let friendText = "A friend challenged you. Take the speed test to answer."
 
     static func isExpired(_ c: PendingChallenge, now: Date = Date()) -> Bool { now.timeIntervalSince(c.receivedAt) >= lifetime }
 

@@ -67,7 +67,7 @@ final class SpeedCheckTests: XCTestCase {
                                     health: SpeedCheck.HealthNote(percentBelow: 18, model: "iPhone 15"))
         XCTAssertEqual(d.findings.map(\.cause), [.powerSaving, .heldBackWhileCool])
         XCTAssertEqual(d.findings[0].text, "Low Power Mode caps the CPU. Settings › Battery › Low Power Mode — turn it off.")
-        XCTAssertEqual(d.note, "Your last benchmark was 18% below the median iPhone 15.")
+        XCTAssertEqual(d.note, "Your last speed test scored 18% below a typical iPhone 15.")
     }
 
     func testMacTexts() {

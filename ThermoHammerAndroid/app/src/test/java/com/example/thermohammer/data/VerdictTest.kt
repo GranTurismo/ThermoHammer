@@ -48,7 +48,7 @@ class VerdictTest {
         Verdict.of(15400, m, stats, false, locale = us).let {
             assertEquals("Among the fastest of this model", it.pill)
             assertEquals(Verdict.Tone.TEAL, it.tone)
-            assertEquals("Faster than the median Galaxy A55 5G", it.headline)
+            assertEquals("Faster than a typical Galaxy A55 5G", it.headline)
         }
         Verdict.of(14000, m, stats, false, locale = us).let {
             assertEquals("Normal for this model", it.pill)
@@ -63,12 +63,12 @@ class VerdictTest {
             assertEquals("Your Galaxy A55 5G can do about 28% better", it.headline)
             assertEquals(28, it.better)
         }
-        assertEquals("Faster than the median Galaxy A55 5G",
+        assertEquals("Faster than a typical Galaxy A55 5G",
             Verdict.of(15000, m, stats.copy(runs = 3), false, locale = us).headline)
         Verdict.of(14000, m, stats.copy(runs = 4), false, locale = us).let {
             assertEquals("4 other runs of this model", it.pill)
             assertEquals(Verdict.Tone.NEUTRAL, it.tone)
-            // the same fallback as fastest/normal on every platform: never "slower than the median"
+            // the same fallback as fastest/normal on every platform: never "slower than a typical"
             assertEquals("Close to a typical Galaxy A55 5G", it.headline)
         }
         assertEquals("1 other run of this model", Verdict.of(14000, m, stats.copy(runs = 1), false, locale = us).pill)
@@ -114,7 +114,7 @@ class VerdictTest {
         assertEquals(listOf("Among the fastest of this model", "Normal for this model", "Below typical for this model",
             "No others of this model yet", "First of its model on the board", "2 other runs of this model"), pills)
         // the headline still names it
-        assertEquals("Faster than the median $long", Verdict.of(15400, long, stats, false, locale = Locale.US).headline)
+        assertEquals("Faster than a typical $long", Verdict.of(15400, long, stats, false, locale = Locale.US).headline)
     }
 
     @Test fun theOnlyOtherRunIsNotThisOne() {

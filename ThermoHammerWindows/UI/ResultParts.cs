@@ -109,3 +109,34 @@ public static class RunWords
         return Ui.VStack(4, new RangeBar(total, s, v.ShowsBand), caption);
     }
 }
+
+/// <summary>
+/// The status row under a result's verdict ("Added to the rankings · Change"): an icon for how the run stands on the board, the words
+/// (<see cref="ResultStatus"/>), and the one action that goes with it — Change opens the switch on My PC; Add it / Try again send this one run.
+/// Shared by the speed test's result and the heat test's.
+/// </summary>
+internal static class RankStatusRow
+{
+    public static FrameworkElement View(RankStatus s, string text, Action change, Action send, bool canSend = true)
+    {
+        FrameworkElement icon = s.State switch
+        {
+            RankState.Sent => Icons.Of(Icons.CircleCheck, D.Teal, 24, 1.8),
+            RankState.Sending => new Spinner(D.Teal, 22),
+            RankState.Failed => Ui.Text("⚠", 18, D.Amber, Forge.W.Bold),
+            RankState.WaitingOnline => D.Dot(D.Amber, 10),
+            _ => D.Dot(D.Ink2, 10),
+        };
+        FrameworkElement? action = s.Action switch
+        {
+            "Change" => D.Link("Change", change),
+            "Try again" or "Add it" => D.Small(s.Action, send, D.Teal, filled: true, enabled: canSend),
+            _ => null,
+        };
+        var row = D.Row(12, icon, Ui.Text(text, 16, D.Ink0, Forge.W.Medium, ui: true, wrap: true).Grow(), action);
+        var col = Ui.VStack(6, row);
+        if (s.State == RankState.NotSent && s.Action != null)
+            col.Children.Add(D.Caption($"Adds this {ShareLinks.Device}'s model and its scores. No name or account.", 12, D.Ink2));
+        return new Border { Child = col, Padding = new Thickness(18, 10, 12, 10), MinHeight = 56 };
+    }
+}

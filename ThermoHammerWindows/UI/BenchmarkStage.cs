@@ -9,11 +9,16 @@ using ThermoHammer.Engine.Gpu;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BENCHMARK STAGE — the whole window while the benchmark runs. The tests' live
+// BENCHMARK STAGE — the whole window while the speed test runs. The tests' live
 // visuals are as they were (the 3D scenes, the real WebView, the QR frame, the
-// CPU lanes, the block map); the chrome around them is the redesign's testing
-// strip — the section, "{i} of 5", the five-part progress in the sections'
-// colours, how warm the PC is, Stop — and, between tests, the Running layout.
+// CPU lanes, the block map). Around them, the "Speed test" screen (Running.dc.html):
+//   · the testing strip over the top — "Speed test", the step, the percent and
+//     the time left, the five-part progress, how warm the PC is, Cancel (held);
+//   · between tests and while getting ready, the wait drawn in the middle: the
+//     ring, the five steps, temperature and battery, a tip;
+//   · beside a test's own picture, on a window wide enough, the same panel in a
+//     column at the left (the picture moves right to make room; the two browser
+//     tests keep the whole stage — a web page cannot be drawn under anything).
 // The old header and progress rows stay in the layout, invisible, so the stage
 // keeps exactly the room it had: the browser tests render at the same size.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -72,6 +77,10 @@ public sealed class BenchmarkStage : Grid
     private readonly TextBlock liveBackground = Ui.Text($"Keep ThermoHammer in front — a covered window runs slower, so this run is now unverified.",
         13, D.Amber, Forge.W.Bold, display: true, wrap: true);
     private readonly double[] heldFractions = new double[5];
+    // the wait, drawn: in the middle between tests, in a column beside a test's picture
+    private const double SideWidth = 380, SideNeeds = 1180;
+    private readonly RunPanel runFull = new(240, 460), runSide = new(190, SideWidth);
+    private readonly Border sidePanel;
     private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
     public BenchmarkStage(BenchmarkEngine engine)
@@ -122,6 +131,15 @@ public sealed class BenchmarkStage : Grid
         SetRowSpan(layer, 3);
         Panel.SetZIndex(layer, 2);
         Children.Add(layer);
+        // the wait drawn beside a test's picture: the same panel, scaled down to the room there is (never up)
+        sidePanel = new Border
+        {
+            Width = SideWidth + 8, Margin = new Thickness(24, 92, 0, 100), HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch, Visibility = Visibility.Collapsed,
+            Child = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Top, Child = runSide },
+        };
+        layer.Children.Add(sidePanel);
+        SizeChanged += (_, _) => PlaceSide();
         // the live number and what the test is doing, where the old progress row was
         liveRate.VerticalAlignment = VerticalAlignment.Bottom;
         liveUnit.VerticalAlignment = VerticalAlignment.Bottom;
@@ -218,6 +236,7 @@ public sealed class BenchmarkStage : Grid
             center.MaxWidth = wide ? double.PositiveInfinity : 900;
             center.HorizontalAlignment = wide ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
             center.VerticalAlignment = wide ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+            PlaceSide();
         }
         if (engine.CpuTest is { } c)
         {
@@ -255,8 +274,11 @@ public sealed class BenchmarkStage : Grid
         }
         else
         {
-            center.Content = Running();
+            // cooling, or between two tests: the wait in the middle
+            runFull.Update(Snapshot());
+            if (!ReferenceEquals(center.Content, runFull)) center.Content = runFull;
         }
+        if (sidePanel.Visibility == Visibility.Visible) runSide.Update(Snapshot());
         webStage.Show(engine.WebPage, keep: engine.UxTest is UxTest.Web or UxTest.Scroll or UxTest.Gallery);
         bar.InvalidateVisual();
     }
@@ -310,10 +332,12 @@ public sealed class BenchmarkStage : Grid
         var fr = Fractions();
         stripProgress.Update(Enumerable.Range(0, 5).Select(i => (D.Section(SectionKeys[i]), fr[i])).ToList());
         bool preparing = engine.Current != BenchmarkEngine.Phase.Running;
+        var snap = Snapshot();
         stripDot.Fill = (preparing ? D.Ice : D.Section(SectionKeys[Math.Max(0, idx >= 0 ? idx : lastSection)])).Brush();
-        stripSection.Text = preparing ? "Getting ready" : idx >= 0 ? D.SectionName(SectionKeys[idx]) : "Next test";
-        stripTest.Text = idx >= 0 ? "· " + RunWords.Nice(TestTitle()) : "";
-        stripStep.Text = preparing ? "" : $"{Math.Max(0, idx >= 0 ? idx : lastSection) + 1} of 5";
+        // "Speed test · Graphics · Lake Valley" and, at the right of it, "62% · About 2 min left" (getting ready: just that)
+        stripSection.Text = "Speed test";
+        stripTest.Text = preparing ? "· Getting ready" : idx >= 0 ? $"· {RunSteps.All[idx].Name} · {RunWords.Nice(TestTitle())}" : "· Next test";
+        stripStep.Text = preparing ? snap.Sub : $"{snap.Percent}% · {snap.Sub}";
         var tel = Telemetry.Shared.Current;
         stripHeat.Text = tel.ZoneTempC is { } z ? $"{z:0} °C" : D.ThermalWord(tel.Thermal);
         heatDot.Fill = (tel.ZoneTempC is { } zc ? Ramp.At(Math.Clamp((zc - 40) / 60, 0, 1)) : D.ThermalColor(tel.Thermal)).Brush();
@@ -328,41 +352,50 @@ public sealed class BenchmarkStage : Grid
         : engine.UxTest is { } u ? u.Title() : engine.AiTest is { } a ? a.Title() : "";
 
     /// <summary>
-    /// Between tests and while getting ready (Running.dc.html): what's happening, the five-part progress, the time and how warm the PC is,
-    /// and each section's state. A section that fails stops the run on Windows, so there is no "every finished section is saved" line here.
+    /// What the wait shows now, from numbers the run already has: the percent of its planned seconds done and the time left, each step's state in
+    /// the order Windows runs them, the temperature (or Windows' thermal state when no zone is measuring), the battery of a laptop, and the tip.
+    /// A section that fails stops the run on Windows, so there is no "every finished section is saved" line here.
     /// </summary>
-    private FrameworkElement Running()
+    private RunSnapshot Snapshot()
     {
         bool preparing = engine.Current != BenchmarkEngine.Phase.Running;
         var fr = Fractions();
-        int next = Array.FindIndex(fr, x => x < 1);
-        bool scoring = !preparing && next < 0;
-        string eyebrow = preparing ? "Getting ready" : scoring ? "Scoring" : $"Next · {D.SectionName(SectionKeys[next])}";
-        string hero = preparing ? (engine.PreparingBusy ? "Waiting for background work to finish" : $"Letting the {ShareLinks.Device} cool to a fair start")
-            : scoring ? "Adding up the score" : "Loading the next test";
-        string sub = preparing ? $"{engine.PreparingElapsed} s · this keeps the run fair" : "This pause isn't timed.";
-        var progress = new SegmentProgress { Height = 8 };
-        progress.Update(Enumerable.Range(0, 5).Select(i => (D.Section(SectionKeys[i]), fr[i])).ToList());
-        int total = BenchmarkInfoCard.PlanSeconds() - 60, done = (int)Enumerable.Range(0, 5).Sum(i => fr[i] * SectionSeconds(i));
-        int left = Math.Max(0, total - done), el = (int)clock.Elapsed.TotalSeconds;
-        var tel = Telemetry.Shared.Current;
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-        tiles.Children.Add(D.Tile("Time", $"{el / 60}:{el % 60:00}", $"about {Math.Max(1, (int)Math.Round(left / 60.0))} min left").Pad(0, 0, 6, 0));
-        tiles.Children.Add(D.Tile(ShareLinks.Device, tel.ZoneTempC is { } z ? $"{z:0} °C" : D.ThermalWord(tel.Thermal),
-            tel.ZoneTempC != null ? "hottest thermal zone" : "Windows' thermal state", D.ThermalColor(tel.Thermal)).Pad(6, 0, 0, 0));
-        var rows = new List<UIElement>();
+        bool[] planned = SectionKeys.Select(k => engine.Only == null || engine.Only.Contains(k)).ToArray();
+        int total = 0, done = 0;
         for (int i = 0; i < 5; i++)
         {
-            string status = fr[i] >= 1 ? "Done" : fr[i] > 0 ? "Testing" : i == (preparing ? 0 : next) ? "Next" : "Waiting";
-            if (i == next && fr[i] > 0) status = "Testing";
-            rows.Add(D.Row(10, D.Dot(D.Section(SectionKeys[i])), D.Title(D.SectionName(SectionKeys[i]), 15).Grow(),
-                D.Mono((fr[i] >= 1 ? "✓ " : "") + status, 13, fr[i] >= 1 ? D.Teal : D.Ink2, Forge.W.Medium)));
+            if (!planned[i]) continue;
+            int sec = SectionSeconds(i);
+            total += sec;
+            done += (int)(fr[i] * sec);
         }
-        var col = Ui.VStack(18,
-            D.Row(12, new Spinner(preparing ? D.Ice : Accent, 22), D.Eyebrow(eyebrow)),
-            D.H1(hero, 28), D.Caption(sub, 14), progress, tiles, D.Card(D.Rows(rows, 12), 18));
-        col.Width = 560;
-        return col;
+        int percent = preparing ? 0 : RunProgress.Percent(done, total);
+        string sub = preparing ? (engine.PreparingBusy ? "Waiting for background work" : "Getting ready") : RunProgress.TimeLeft(total - done);
+        var steps = RunSteps.Build(fr, SectionIndex, preparing, planned);
+        var tel = Telemetry.Shared.Current;
+        string temp = tel.ZoneTempC is { } z ? $"{z:0} °C" : D.ThermalWord(tel.Thermal);
+        string? word = tel.ZoneTempC != null ? RunHeat.Word(tel.Thermal) : null;
+        string? battery = tel.HasBattery && tel.BatteryPct is { } b ? $"{b}%" : null;
+        string? batteryWord = battery == null ? null : tel.OnAc ? "plugged in" : "on battery";
+        string tip = engine.InBackground
+            ? "Bring ThermoHammer to the front. A covered window runs slower, so this run is now unverified."
+            : preparing && engine.PreparingBusy ? "Another app is using the processor. The test starts when it is quiet."
+            : $"Keep this window in front and leave the {ShareLinks.Device} alone. It is normal for it to get a little warm.";
+        return new RunSnapshot(percent, sub, steps, temp, word, D.ThermalColor(tel.Thermal), battery, batteryWord, tip);
+    }
+
+    /// <summary>
+    /// Beside a test's own picture: the wait's panel at the left and the picture moved right to make room — only for the tests that draw
+    /// themselves in the app, and only when the window is wide enough for both. The browser tests (web, scrolling, gallery) keep the whole
+    /// stage and its margins exactly: their render size must not change.
+    /// </summary>
+    private void PlaceSide()
+    {
+        bool web = engine.UxTest is UxTest.Web or UxTest.Scroll or UxTest.Gallery;
+        bool side = !web && SectionIndex >= 0 && ActualWidth >= SideNeeds;
+        sidePanel.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        center.Margin = side ? new Thickness(28 + SideWidth + 32, 12, 28, 12) : new Thickness(28, 12, 28, 12);
+        if (side) runSide.Update(Snapshot());
     }
 
     private int SectionSeconds(int i) => i switch

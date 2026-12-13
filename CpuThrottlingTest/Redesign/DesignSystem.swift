@@ -1,20 +1,28 @@
 import SwiftUI
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE REDESIGN'S PARTS — tokens and small views every new screen is built from
-// (redesign spec "Tokens"; artboards Main / Result / Rankings …). Plain words,
-// sentence case, Space Grotesk for words, JetBrains Mono for numbers.
+// THE REDESIGN'S PARTS — tokens and small views every screen is built from (the
+// simple design: Main / Running / Result / Heat / Rankings / MyPhone). Plain words,
+// sentence case; Space Grotesk for headings and big numbers, the platform's UI font
+// for body text, JetBrains Mono only for raw measurements. One accent: mint is
+// "go / good / you"; ember orange appears only for heat and slowdown.
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum DS {
-    static let teal = Forge.phaseMeasured                 // primary action, good verdict, active tab
-    static let amber = Color(hex: 0xFFB545)              // below typical / attention
-    static let ember = Color(hex: 0xFF6A3D)              // heat
-    static let emberText = Color(hex: 0xFF8A63)          // heat, as text (contrast)
+    static let teal = Forge.phaseMeasured                 // mint: primary action, good verdict, active tab, "you"
+    static let amber = Color(hex: 0xFFB545)              // a notice: below typical, something to fix
+    static let ember = Color(hex: 0xFF8A5C)              // heat: lines and icons
+    static let emberText = Color(hex: 0xFFB08A)          // heat, as text on dark
+    static let emberTint = Color(hex: 0xFF7A45, alpha: 0.14)   // heat, a filled badge
+    static let mintTint = Color(hex: 0x3DE8C2, alpha: 0.12)    // a mint chip or pill
+    static let mintSelected = Color(hex: 0x3DE8C2, alpha: 0.16) // the chosen segment
+    static let onMint = Color(hex: 0x06090B)             // text on a mint fill
+    static let tabBar = Color(hex: 0x0E141A)             // the tab bar
+    static let track = Color.white.opacity(0.09)          // the empty part of a bar or ring
     static let ice = Forge.phaseCooldown                  // the phone check's icon
-    static let hair = Color.white.opacity(0.08)           // card borders
-    static let hair2 = Color.white.opacity(0.15)          // secondary buttons, chips
-    static let divider = Color.white.opacity(0.06)        // rows inside cards
+    static let hair = Color.white.opacity(0.07)           // card borders
+    static let hair2 = Color.white.opacity(0.18)          // secondary buttons, chips
+    static let divider = Color.white.opacity(0.07)        // rows inside cards
     static let pad: CGFloat = 20
 
     static func sectionColor(_ key: String) -> Color {
@@ -32,18 +40,27 @@ enum DS {
         case "cpu": return "Processor"
         case "mem": return "Memory"
         case "gpu": return "Graphics"
-        case "ux": return "Everyday apps"
-        case "ai": return "AI"
+        case "ux": return "Smoothness"
+        case "ai": return "AI features"
         default: return key.uppercased()
         }
     }
 
     static let sectionKeys = ["cpu", "mem", "gpu", "ux", "ai"]
 
-    /// The word the app uses for this device: phone, iPad or Mac.
+    /// The word the app uses for this device: iPhone, iPad or Mac.
     static var deviceNoun: String {
         if LeaderboardService.isMac { return "Mac" }
-        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    }
+
+    /// Other devices of the same model, in words ("of iPhone 16 Pro devices"); the name is the model's own.
+    static func peers(_ model: String) -> String { "\(model) devices" }
+
+    /// "Faster than 64% of …": the percent in mint, the rest as it was. Plain text when there is no percent in it.
+    static func mintPercent(_ line: String) -> Text {
+        guard let r = line.range(of: #"\d{1,3}%"#, options: .regularExpression) else { return Text(line) }
+        return Text(line[..<r.lowerBound]) + Text(line[r]).foregroundColor(teal) + Text(line[r.upperBound...])
     }
 
     static func tone(_ t: ResultVerdict.Tone) -> Color {
@@ -60,13 +77,13 @@ enum DS {
 
 // MARK: - Text
 
-/** Mono 11, uppercase, letter-spaced — the small label over a block. */
+/** The small quiet label over a block: sentence case, 13, medium (the design dropped the all-caps mono eyebrows). */
 struct Eyebrow: View {
     let text: String
     var color: Color = Forge.ink2
     init(_ text: String, color: Color = Forge.ink2) { self.text = text; self.color = color }
     var body: some View {
-        Text(text.uppercased()).font(ThermoFont.mono(11, weight: .medium)).tracking(1.5).foregroundColor(color)
+        Text(text).bodyFont(13, weight: .medium).foregroundColor(color)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -78,7 +95,7 @@ struct ScreenTitle: View {
     var color: Color = Forge.ink0
     init(_ text: String, size: CGFloat = 30, color: Color = Forge.ink0) { self.text = text; self.size = size; self.color = color }
     var body: some View {
-        Text(text).font(ThermoFont.display(size, weight: .bold)).tracking(-size * 0.03).foregroundColor(color)
+        Text(text).font(ThermoFont.display(size, weight: .bold)).tracking(-size * 0.02).foregroundColor(color)
             .lineSpacing(-size * 0.06)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
@@ -86,13 +103,13 @@ struct ScreenTitle: View {
 }
 
 extension View {
-    /// Body text: Space Grotesk 15, ink1.
+    /// Body text: the UI font 15, ink1.
     func dsBody(_ size: CGFloat = 15, color: Color = Forge.ink1) -> some View {
-        font(ThermoFont.display(size)).foregroundColor(color).fixedSize(horizontal: false, vertical: true)
+        bodyFont(size).foregroundColor(color).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// A card: surface, hairline border, radius 18.
-    func dsCard(padding: CGFloat = 18, radius: CGFloat = 18, fill: Color = Forge.surface, border: Color = DS.hair) -> some View {
+    /// A card: surface, hairline border, radius 20.
+    func dsCard(padding: CGFloat = 16, radius: CGFloat = 20, fill: Color = Forge.surface, border: Color = DS.hair) -> some View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: radius).fill(fill))
@@ -102,20 +119,20 @@ extension View {
 
 // MARK: - Pills and chips
 
-/** The verdict pill: a dot and the words, in the verdict's colour. */
+/** The status pill: a dot and the words in the verdict's colour, on a quiet tint (14 semibold). */
 struct VerdictPill: View {
     let text: String
     let tone: ResultVerdict.Tone
     var body: some View {
         let c = DS.tone(tone)
-        HStack(spacing: 7) {
-            Circle().fill(c).frame(width: 7, height: 7)
-            // one line on a 390-pt phone (the words never name the model); a narrower screen shrinks it a little
-            Text(text).font(ThermoFont.display(13, weight: .bold)).foregroundColor(c).lineLimit(1).minimumScaleFactor(0.8)
+        HStack(spacing: 8) {
+            Circle().fill(c).frame(width: 8, height: 8)
+            Text(text).bodyFont(14, weight: .semibold).foregroundColor(c).lineLimit(2).minimumScaleFactor(0.85)
+                .multilineTextAlignment(.center)
         }
-        .padding(.vertical, 6).padding(.horizontal, 12)
-        .background(Capsule().fill(c.opacity(tone == .neutral ? 0.06 : 0.12)))
-        .overlay(Capsule().stroke(c.opacity(tone == .neutral ? 0.3 : 0.4), lineWidth: 1))
+        .padding(.vertical, 6).padding(.horizontal, 14)
+        .background(Capsule().fill(tone == .neutral ? Color.white.opacity(0.07) : c.opacity(0.12)))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -133,9 +150,9 @@ struct ConditionChip: View {
             case .good: return DS.teal
             }
         }()
-        Text(text).font(ThermoFont.mono(11, weight: .medium)).foregroundColor(c).lineLimit(1)
-            .padding(.vertical, 5).padding(.horizontal, 10)
-            .overlay(Capsule().stroke(kind == .plain ? DS.hair2 : c.opacity(0.5), lineWidth: 1))
+        Text(text).bodyFont(12, weight: .semibold).foregroundColor(c).lineLimit(1)
+            .padding(.vertical, 4).padding(.horizontal, 10)
+            .background(Capsule().fill(kind == .plain ? Color.white.opacity(0.07) : c.opacity(0.12)))
     }
 }
 
@@ -171,9 +188,9 @@ struct WrapLayout: Layout {
 
 // MARK: - Buttons
 
-/** Teal fill, dark text, radius 18. */
+/** Mint fill, dark text, 56 high, radius 18. */
 struct PrimaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 60
+    var height: CGFloat = 56
     var color: Color = DS.teal
     func makeBody(configuration: Configuration) -> some View {
         Primary(configuration: configuration, height: height, color: color)
@@ -185,26 +202,27 @@ struct PrimaryButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         var body: some View {
             configuration.label
-                .font(ThermoFont.display(18, weight: .bold))
-                .foregroundColor(Forge.bg)
+                .bodyFont(17, weight: .bold)
+                .foregroundColor(enabled ? DS.onMint : Forge.ink2)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .background(RoundedRectangle(cornerRadius: 18).fill(enabled ? color : Forge.interact))
                 .opacity(configuration.isPressed ? 0.85 : 1)
                 .scaleEffect(configuration.isPressed ? 0.985 : 1)
+                .contentShape(Rectangle())
         }
     }
 }
 
-/** A hairline outline, light text. */
+/** A 1 px outline, light text, 52 high, radius 18. */
 struct SecondaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 56
+    var height: CGFloat = 52
     var color: Color = Forge.ink0
-    var radius: CGFloat = 16
+    var radius: CGFloat = 18
     var fontSize: CGFloat = 16
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(ThermoFont.display(fontSize, weight: .bold))
+            .bodyFont(fontSize, weight: .semibold)
             .foregroundColor(color)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: height)
@@ -244,7 +262,7 @@ struct IconCircle: View {
     }
 }
 
-/** A screen's top bar: back/close on the left, a title, an optional action on the right. 44 tall. */
+/** A screen's top bar: back/close on the left (a plain chevron), the title, an optional action on the right. 44 tall. */
 struct ScreenHeader<Trailing: View>: View {
     let title: String
     var leadingSymbol: String = "chevron.left"
@@ -253,10 +271,16 @@ struct ScreenHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 8) {
-            IconButton(systemName: leadingSymbol, label: leadingLabel, action: onLeading)
-            Spacer(minLength: 4)
-            Text(title).font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(1)
+        HStack(spacing: 4) {
+            Button(action: onLeading) {
+                Image(systemName: leadingSymbol).font(.system(size: 19, weight: .semibold)).foregroundColor(Forge.ink0)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(leadingLabel)
+            .padding(.leading, -10)
+            Text(title).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
             trailing().frame(minWidth: 44, minHeight: 44)
@@ -273,7 +297,7 @@ extension ScreenHeader where Trailing == EmptyView {
 
 // MARK: - Segmented control
 
-/** Surface track, the chosen one on `interact`. */
+/** A two- or three-way switch: a card track, the chosen one on a mint tint with mint text (44 high). */
 struct SegmentedPicker<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var selection: T
@@ -287,11 +311,11 @@ struct SegmentedPicker<T: Hashable>: View {
                     ThermoHaptics.tap()
                     withAnimation(.easeOut(duration: 0.18)) { selection = value }
                 } label: {
-                    Text(label).font(ThermoFont.display(compact ? 13 : 14, weight: .bold))
-                        .foregroundColor(on ? Forge.ink0 : Forge.ink1)
+                    Text(label).bodyFont(compact ? 14 : 15, weight: .semibold)
+                        .foregroundColor(on ? DS.teal : Forge.ink1)
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: compact ? 36 : 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? Forge.interact : .clear))
+                        .frame(maxWidth: .infinity, minHeight: compact ? 40 : 44)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(on ? DS.mintSelected : .clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -299,23 +323,23 @@ struct SegmentedPicker<T: Hashable>: View {
             }
         }
         .padding(4)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.hair, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
     }
 }
 
-/** A filter chip: ink0 fill when chosen. */
+/** A filter chip: a mint tint when chosen. */
 struct FilterChip: View {
     let text: String
     let on: Bool
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(text).font(ThermoFont.display(13, weight: .bold))
-                .foregroundColor(on ? Forge.bg : Forge.ink1)
-                .padding(.horizontal, 14).frame(minHeight: 34)
-                .background(Capsule().fill(on ? Forge.ink0 : Color.clear))
-                .overlay(Capsule().stroke(on ? Color.clear : DS.hair2, lineWidth: 1))
+            Text(text).bodyFont(14, weight: .semibold)
+                .foregroundColor(on ? DS.teal : Forge.ink1)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Capsule().fill(on ? DS.mintSelected : Color.clear))
+                .overlay(Capsule().stroke(on ? DS.teal.opacity(0.4) : DS.hair2, lineWidth: 1))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -323,61 +347,40 @@ struct FilterChip: View {
     }
 }
 
-// MARK: - Typical-range bar
+// MARK: - Slower | Typical | Faster
 
 /**
- The model's middle half as a teal band, its median as a dashed tick, this run as a "You" marker; the scale runs from
- min(total, p25)×0.9 to max(total, best)×1.02. With fewer than five other runs only the median and You are drawn.
+ Where this run stands among its model, drawn as the result's bar: a mint fill up to "You", the typical score as a tick at
+ the middle, three quiet words under it. `position` is 0…1 (SpeedPosition).
  */
-struct TypicalRangeBar: View {
-    let total: Int
-    let median, p25, p75, best: Int
-    let others: Int
-    var showBand: Bool { others >= ResultVerdict.minForSpread }
-    var youColor: Color = Forge.ink0
+struct SpeedPositionBar: View {
+    let position: Double
+    var spoken = ""
 
     var body: some View {
-        let scale = TypicalRangeScale(total: total, p25: showBand ? p25 : min(p25, median), best: max(best, median))
-        VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geo in
-                let w = geo.size.width
-                let x = { (v: Int) in CGFloat(scale.position(v)) * w }
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 4).fill(Forge.raised)
-                        .frame(width: w, height: 8).offset(y: 22)
-                    if showBand {
-                        RoundedRectangle(cornerRadius: 4).fill(DS.teal.opacity(0.35))
-                            .frame(width: max(3, x(p75) - x(p25)), height: 8).offset(x: x(p25), y: 22)
-                    }
-                    Path { p in p.move(to: CGPoint(x: x(median), y: 16)); p.addLine(to: CGPoint(x: x(median), y: 36)) }
-                        .stroke(Forge.ink1, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                    // You: a line through the track and its label above
-                    let ux = x(total)
-                    Rectangle().fill(youColor).frame(width: 2, height: 24).offset(x: ux - 1, y: 14)
-                    Text("You").font(ThermoFont.mono(11, weight: .bold)).foregroundColor(youColor)
-                        .fixedSize()
-                        .frame(width: 60, alignment: ux < 30 ? .leading : ux > w - 30 ? .trailing : .center)
-                        .offset(x: min(max(ux - 30, 0), w - 60), y: -2)
-                    Text("median").font(ThermoFont.mono(10)).foregroundColor(Forge.ink2)
-                        .fixedSize()
-                        .frame(width: 60, alignment: .center)
-                        .offset(x: min(max(x(median) - 30, 0), w - 60), y: 38)
-                        .opacity(abs(x(median) - ux) < 34 ? 0 : 1)
+        GeometryReader { g in
+            let w = g.size.width
+            let x = w * CGFloat(min(1, max(0, position)))
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(DS.track).frame(width: w, height: 10).offset(y: 26)
+                Capsule().fill(DS.teal).frame(width: max(10, x), height: 10).offset(y: 26)
+                Rectangle().fill(Forge.ink0.opacity(0.45)).frame(width: 2, height: 18).offset(x: w / 2 - 1, y: 22)
+                ZStack {
+                    Circle().fill(DS.teal).frame(width: 26, height: 26)
+                    Circle().fill(Forge.bg).frame(width: 22, height: 22)
+                    Circle().fill(Forge.ink0).frame(width: 14, height: 14)
                 }
+                .offset(x: x - 13, y: 18)
+                Text("You").bodyFont(13, weight: .bold).foregroundColor(Forge.ink0).fixedSize()
+                    .frame(width: 60).offset(x: min(max(x - 30, 0), w - 60), y: -2)
+                Text("Slower").bodyFont(13).foregroundColor(Forge.ink2).offset(y: 46)
+                Text("Typical").bodyFont(13).foregroundColor(Forge.ink1).frame(width: 80).offset(x: w / 2 - 40, y: 46)
+                Text("Faster").bodyFont(13).foregroundColor(Forge.ink2).frame(width: w, alignment: .trailing).offset(y: 46)
             }
-            .frame(height: 52)
-            HStack {
-                Text("\(others) verified \(others == 1 ? "run" : "runs")")
-                Spacer()
-                if showBand { ThermoNumber.mono("typical \(DS.points(p25))–\(DS.points(p75))", size: 11, weight: .regular) }
-                else { ThermoNumber.mono("median \(DS.points(median))", size: 11, weight: .regular) }
-            }
-            .font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
         }
+        .frame(height: 70)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(showBand
-            ? "Your score \(total). Typical range \(p25) to \(p75), median \(median), from \(others) verified runs."
-            : "Your score \(total). Median \(median), from \(others) verified runs.")
+        .accessibilityLabel(spoken.isEmpty ? "Your score on a scale from slower to faster, the typical score at the middle." : spoken)
     }
 }
 
@@ -482,8 +485,8 @@ struct MoreRow: View {
             HStack(spacing: 12) {
                 IconCircle(systemName: symbol, color: color, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
-                    if let sub { Text(sub).font(ThermoFont.display(13)).foregroundColor(Forge.ink1) }
+                    Text(title).bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
+                    if let sub { Text(sub).bodyFont(13).foregroundColor(Forge.ink1) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)

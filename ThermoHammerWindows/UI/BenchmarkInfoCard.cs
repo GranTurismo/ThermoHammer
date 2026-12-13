@@ -57,7 +57,7 @@ public static class BenchmarkInfoCard
     public static void OpenTestList()
     {
         Action close = () => { };
-        var col = Ui.VStack(16, D.Title("What the benchmark runs", 22),
+        var col = Ui.VStack(16, D.Title("What the speed test runs", 22),
             D.Caption($"Five parts, {CpuTests.All.Length + MemTests.All.Length + GpuTests.All.Length + UxTests.All.Length + AiTests.All.Length} tests, " +
                       $"{PlanText().ToLowerInvariant()} in all. Every test is scored against the same reference device as the phones.", 13));
         col.Children.Add(D.Card(TestList(), 18));
@@ -126,7 +126,7 @@ public static class BenchmarkInfoCard
             D.Mono(seconds, 13, D.Ink1));
 }
 
-/// <summary>Home's "Runs waiting to be sent": stress runs saved offline; it hides itself when there are none.</summary>
+/// <summary>Home's "Runs waiting to be sent": heat tests saved offline, in a card of their own; it hides itself when there are none.</summary>
 public sealed class PendingRunsBanner : ContentControl
 {
     private readonly Action onClick;
@@ -144,7 +144,7 @@ public sealed class PendingRunsBanner : ContentControl
     {
         int count = PendingResultStore.Shared.Results.Count;
         Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Content = count > 0 ? HomeView.MoreRow("⇡", D.Amber, $"{count} stress run{(count > 1 ? "s" : "")} waiting to be sent",
-            "Saved while offline — send them from Rankings › Stress test", onClick) : null;
+        Content = count > 0 ? D.Card(HomeView.MoreRow("⇡", D.Amber, $"{count} heat test{(count > 1 ? "s" : "")} waiting to be sent",
+            "Saved while offline — send them from Rankings › Stays fast", onClick), 6) : null;
     }
 }

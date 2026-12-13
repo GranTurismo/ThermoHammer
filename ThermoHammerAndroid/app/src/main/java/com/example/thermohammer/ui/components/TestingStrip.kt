@@ -83,6 +83,30 @@ fun benchPosition(state: StressState): BenchPosition {
     return BenchPosition(idx, test, fill)
 }
 
+/** The nominal seconds of each of the five sections, in run order. */
+private fun sectionSeconds(state: StressState): List<Int> = listOf(
+    CpuTest.entries.sumOf { it.seconds }, MemTest.entries.sumOf { it.seconds },
+    state.benchPlan.ifEmpty { BenchmarkTest.entries }.sumOf { it.seconds },
+    UxTest.entries.sumOf { it.seconds }, AiTest.entries.sumOf { it.seconds })
+
+/**
+ * How far through its timed tests a benchmark is (0…1) and the seconds still to run, from the tests' nominal lengths. An
+ * estimate of the tests only: the cooldown before them has no fixed length, so it isn't counted.
+ */
+fun benchOverall(state: StressState): Pair<Float, Int> {
+    val total = sectionSeconds(state)
+    val fill = benchPosition(state).fill
+    val all = total.sum().coerceAtLeast(1)
+    val done = total.indices.sumOf { (fill[it] * total[it]).toDouble() }.toFloat()
+    return (done / all).coerceIn(0f, 1f) to ceil(all - done).toInt().coerceAtLeast(0)
+}
+
+/** "1 min 30 s left", "45 s left". */
+fun timeLeftWords(seconds: Int): String = when {
+    seconds >= 60 -> "%d min %02d s left".format(seconds / 60, seconds % 60)
+    else -> "$seconds s left"
+}
+
 private fun num(v: Double) = if (v < 100) "%.1f".fmt(v) else "%,.0f".fmt(v)
 
 /** A stress run's progress, 0…1, and how long is left (s): warm-up + the starting-speed window + the chosen length. */
@@ -119,17 +143,19 @@ fun TestingStrip(state: StressState, onStop: () -> Unit, modifier: Modifier = Mo
     val fill: List<Float>
     if (bench) {
         val p = benchPosition(state)
-        name = p.index?.let { com.example.thermohammer.ui.kit.sectionLabel(SECTIONS[it - 1]) } ?: "Benchmark"
-        dot = p.index?.let { sectionColor(SECTIONS[it - 1]) } ?: Forge.ice
-        step = p.index?.let { "$it of 5" }
+        name = p.index?.let { com.example.thermohammer.ui.kit.sectionLabel(SECTIONS[it - 1]) } ?: "Speed test"
+        dot = Forge.teal
+        // the whole test's progress and what is left of it (an estimate from the tests' nominal lengths)
+        val (all, left) = benchOverall(state)
+        step = if (p.index != null) "%d%% · %s".format((all * 100).toInt(), timeLeftWords(left)) else null
         detail = p.test
-        colors = SECTIONS.map { sectionColor(it) }
+        colors = SECTIONS.map { Forge.teal }
         fill = p.fill
     } else {
         val (f, left) = stressProgress(state)
-        name = "Stress test"
-        dot = if (state.stressMode == StressMode.GPU) Forge.phaseCalibration else com.example.thermohammer.ui.theme.cpuColor()
-        step = if (state.phase == RunPhase.MEASURED) "%d:%02d left".format(left / 60, left % 60) else null
+        name = "Heat test"
+        dot = Forge.teal
+        step = if (state.phase == RunPhase.MEASURED) timeLeftWords(left) else null
         detail = stressPhaseWords(state) + state.gpuFps.takeIf { it >= 0 && state.stressMode != StressMode.CPU }
             ?.let { " · %.1f fps".format(it) }.orEmpty()
         colors = listOf(Forge.teal)
@@ -163,17 +189,21 @@ fun TestingStrip(state: StressState, onStop: () -> Unit, modifier: Modifier = Mo
                 Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Forge.hair2, RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button) { confirm = true }.padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("Stop", style = Kit.title(14f)) }
+            ) { Text("Cancel", style = Kit.title(14f)) }
         }
         SectionProgressBar(colors, shown)
     }
 
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        containerColor = Forge.raised,
-        title = { Text(if (bench) "Stop the benchmark?" else "Stop the stress test?", style = Kit.title(18f)) },
-        text = { Text(if (bench) "The run ends here and isn't scored." else "The run ends here and isn't saved.", style = Kit.body(14f)) },
-        confirmButton = { TextButton(onClick = { confirm = false; onStop() }) { Text("Stop", style = Kit.title(15f, Forge.amber)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep going", style = Kit.title(15f, Forge.teal)) } }
-    )
+    if (confirm) CancelTestDialog(bench, { confirm = false }, { confirm = false; onStop() })
 }
+
+/** "Cancel the speed test?": asked before a run is ended by mistake (as the old hold-to-abort did). */
+@Composable
+fun CancelTestDialog(bench: Boolean, onKeepGoing: () -> Unit, onCancel: () -> Unit) = AlertDialog(
+    onDismissRequest = onKeepGoing,
+    containerColor = Forge.raised,
+    title = { Text(if (bench) "Cancel the speed test?" else "Cancel the heat test?", style = Kit.title(18f)) },
+    text = { Text(if (bench) "The test ends here and isn't scored." else "The test ends here and isn't saved.", style = Kit.body(14f)) },
+    confirmButton = { TextButton(onClick = onCancel) { Text("Cancel the test", style = Kit.title(15f, Forge.amber)) } },
+    dismissButton = { TextButton(onClick = onKeepGoing) { Text("Keep going", style = Kit.title(15f, Forge.teal)) } }
+)

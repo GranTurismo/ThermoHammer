@@ -115,7 +115,7 @@ struct StressSetupScreen: View {
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
-                        ScreenHeader(title: "Stress test", onLeading: onClose)
+                        ScreenHeader(title: "Heat test", onLeading: onClose)
                         ScreenTitle("How long can it keep its speed?", size: 28)
                         Text("The processor runs flat out while we chart every second: when the \(DS.deviceNoun) slows down, how far, and why.")
                             .dsBody()
@@ -139,7 +139,7 @@ struct StressSetupScreen: View {
                     }
                     .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
                 }
-                Button("Start stress test", action: onStart)
+                Button("Start the heat test", action: onStart)
                     .buttonStyle(PrimaryButtonStyle(height: 60))
                     .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
             }
@@ -180,9 +180,9 @@ struct StressLiveScreen: View {
         ZStack {
             Forge.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                RunStrip(dot: engine.state.phase == .cooldown ? DS.ice : DS.ember, title: "Stress test", step: timeLine,
+                RunStrip(dot: engine.state.phase == .cooldown ? DS.ice : DS.ember, title: "Heat test", step: timeLine,
                          segments: [(DS.ember, progress)], heat: engine.state.thermalState.rawValue,
-                         stopTitle: "Stop the stress test? It won't get a result.", onStop: { engine.abort() })
+                         stopTitle: "Stop the heat test? It won't get a result.", onStop: { engine.abort() })
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) {
                         Eyebrow(phaseWords(engine.state.phase), color: engine.state.phase == .cooldown ? DS.ice : DS.emberText)
@@ -301,9 +301,53 @@ private func attributionWords(_ a: Attribution) -> String {
 
 // MARK: - Result
 
+/** The heat test's verdict in three plain words, from the share of its starting speed it kept over the run. */
+enum HeatVerdict: Equatable {
+    case holdsUp, slowsALittle, slowsALot
+
+    /// 90 % is the line "it slowed down" has always been drawn at (StressSlowdown.ratio); under 75 % it slows a lot.
+    static let holdsUpAt = 90.0
+    static let slowsALittleAt = 75.0
+
+    static func of(keptPercent: Double) -> HeatVerdict {
+        keptPercent >= holdsUpAt ? .holdsUp : keptPercent >= slowsALittleAt ? .slowsALittle : .slowsALot
+    }
+
+    var pill: String {
+        switch self {
+        case .holdsUp: return "Holds up well"
+        case .slowsALittle: return "Slows a little"
+        case .slowsALot: return "Slows a lot"
+        }
+    }
+
+    /// Mint for good, amber for a little, ember for a lot (ember is the heat colour).
+    var color: Color {
+        switch self {
+        case .holdsUp: return DS.teal
+        case .slowsALittle: return DS.amber
+        case .slowsALot: return DS.ember
+        }
+    }
+
+    /// "of its speed kept after 20 minutes at full power" (all cores), or "… on one core".
+    static func keptLine(minutes: Int, allCores: Bool) -> String {
+        "of its speed kept after \(minutes) minute\(minutes == 1 ? "" : "s") \(allCores ? "at full power" : "on one core")"
+    }
+
+    /// Seconds into the run as a short label: "40 s", "2 min 35 s", and from ten minutes on "18 min" (the nearest minute).
+    static func minutes(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds) s" }
+        if seconds >= 600 { return "\(Int((Double(seconds) / 60).rounded())) min" }
+        return seconds % 60 == 0 ? "\(seconds / 60) min" : "\(seconds / 60) min \(seconds % 60) s"
+    }
+}
+
 /**
- The stress result (Stress.dc.html): how much of its speed it keeps, the run as a chart, Stability · First slowdown ·
- Heat level · End speed, the run's conditions, adding it to the rankings, and export / share / present / compare.
+ The heat test result (Heat.dc.html), one question on the first screen, "does it slow down when it is hot?": a pill, the
+ share of its speed it kept, the run as a chart (mint until it starts slowing, ember after), when it slows and how hot it
+ got, then See rankings and Run again. Scroll for what the run recorded: the speed with the heat level on it, how it was
+ tested, adding it to the rankings, and export / share / present.
  */
 struct StressResultScreen: View {
     let scorecard: Scorecard
@@ -317,15 +361,21 @@ struct StressResultScreen: View {
     let lostWhileCool: Bool
     let onSubmit: () -> Void
     let onCompare: () -> Void
+    var onRunAgain: () -> Void = {}
     let onDismiss: () -> Void
+
+    @ObservedObject private var autoSendStore = AutoSendStore.shared
 
     private var model: String { LeaderboardService.shared.getDeviceModelName() }
     private var x: Int { Int(scorecard.deliveredCapacity.rounded()) }
+    private var verdict: HeatVerdict { .of(keptPercent: scorecard.deliveredCapacity) }
     private var percent: [Double] { StressCurve.percentOf(stamps.map(\.ipsTotal), baseline: scorecard.baselineIps) }
     private var slowdown: StressSlowdown.Answer? {
         StressSlowdown.first(elapsedMs: stamps.map(\.elapsedMs), speed: stamps.map { Double($0.ipsTotal) })
     }
+    private var slowSec: Int? { if case .at(let s)? = slowdown { return s } else { return nil } }
     private var hottest: Int { stamps.map(\.thermalState).max() ?? 0 }
+    private var allCores: Bool { card.threads != "1 THREAD" }
 
     var body: some View {
         ZStack {
@@ -333,21 +383,15 @@ struct StressResultScreen: View {
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
-                        ScreenHeader(title: model, leadingSymbol: "xmark", leadingLabel: "Close", onLeading: onDismiss) {
-                            AnchoredButton(action: { ShareService.share(.stress(card), from: $0) }) {
-                                Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).foregroundColor(Forge.ink0)
-                                    .frame(width: 44, height: 44).background(Circle().fill(Forge.surface))
-                                    .overlay(Circle().stroke(DS.hair, lineWidth: 1))
-                            }
-                            .accessibilityLabel("Share")
-                        }
-                        Eyebrow("\(card.minutes) min · CPU\(card.threads == "1 THREAD" ? ", one thread" : "") · \(model)")
-                        ScreenTitle("Keeps \(x)% of its speed over \(card.minutes) minutes")
-                        chart
+                        ScreenHeader(title: "Heat test result", onLeading: onDismiss)
+                        hero
+                        speedOverTime
                         tiles
-                        conditions
+                        // ── below the first screen ──
                         if lostWhileCool { lostSpeedHint }
                         rankBlock
+                        heatLevelCard
+                        conditions
                         HStack(spacing: 10) {
                             AnchoredButton(action: {
                                 ShareService.shareCSV(CsvExport.stress(stamps, baseline: scorecard.baselineIps),
@@ -360,15 +404,79 @@ struct StressResultScreen: View {
                     }
                     .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
                 }
-                HStack(spacing: 10) {
-                    Button("Compare", action: onCompare).buttonStyle(SecondaryButtonStyle(height: 56))
-                    Button("Done", action: onDismiss).buttonStyle(PrimaryButtonStyle(height: 56))
+                VStack(spacing: 10) {
+                    Button("See rankings", action: onCompare).buttonStyle(PrimaryButtonStyle())
+                    Button("Run again", action: onRunAgain).buttonStyle(SecondaryButtonStyle())
                 }
                 .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
+                .background(Forge.bg)
             }
             .frame(maxWidth: Forge.columnWidth)
         }
     }
+
+    // MARK: the first screen
+
+    private var hero: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                Circle().fill(verdict.color).frame(width: 8, height: 8)
+                Text(verdict.pill).bodyFont(14, weight: .semibold).foregroundColor(verdict.color)
+            }
+            .padding(.vertical, 6).padding(.horizontal, 14)
+            .background(Capsule().fill(verdict.color.opacity(0.12)))
+            .accessibilityElement(children: .combine)
+            Text("\(x)%").font(ThermoFont.display(84, weight: .bold)).tracking(-3.4).foregroundColor(Forge.ink0)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .padding(.top, 4).padding(.bottom, -8)
+            Text(HeatVerdict.keptLine(minutes: card.minutes, allCores: allCores)).bodyFont(17).foregroundColor(Forge.ink1)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The run's speed as % of its start: mint until it starts slowing, ember after, a dashed marker, the end value.
+    private var speedOverTime: some View {
+        let totalS = max(1, Double(stamps.last?.elapsedMs ?? 0) / 1000)
+        let span = max(totalS, Double(card.minutes * 60))       // the test's length: "5 min", not the last sample's 4:59
+        let series = SpeedSeries.of(elapsedMs: stamps.map(\.elapsedMs), percent: percent, color: DS.teal)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Speed over time").bodyFont(17, weight: .bold).foregroundColor(Forge.ink0).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text("Higher is better").bodyFont(13).foregroundColor(Forge.ink2)
+            }
+            HeatSpeedChart(points: series.points, durationS: span, slowSec: slowSec)
+                .frame(height: 176)
+                .accessibilityElement()
+                .accessibilityLabel("Speed over \(StressCurve.mmss(Int(totalS))): keeps \(x)% of the start speed"
+                                    + (slowSec.map { ", starts slowing at \(HeatVerdict.minutes($0))" } ?? ", never slowed below 90%")
+                                    + ", hottest heat level \(HeatLevel.word(hottest)).")
+        }
+        .dsCard(padding: 16)
+    }
+
+    /// Slows from · Hottest · End speed. (No battery tile: a run doesn't record the battery.)
+    private var tiles: some View {
+        var items: [(String, String, Color)] = []
+        switch slowdown {
+        case .at(let s)?: items.append(("Slows from", HeatVerdict.minutes(s), DS.emberText))
+        case .never?: items.append(("Slows from", "Never", DS.teal))
+        case nil: break
+        }
+        items.append(("Hottest", HeatLevel.word(hottest), HeatLevel.color(hottest)))
+        items.append(("End speed", "\(Int(scorecard.sustainedRatio.rounded()))%", Forge.ink0))
+        return HStack(spacing: 10) {
+            ForEach(items, id: \.0) { label, value, color in
+                StatTile(label: label, value: value, color: color, valueSize: 22, fillsHeight: true)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: below
 
     private func smallAction(_ title: String, _ symbol: String) -> some View {
         VStack(spacing: 5) {
@@ -382,61 +490,48 @@ struct StressResultScreen: View {
         .contentShape(Rectangle())
     }
 
-    private var chart: some View {
-        let totalS = max(1, Double(stamps.last?.elapsedMs ?? 0) / 1000)
-        let span = max(totalS, Double(card.minutes * 60))       // the test's length: "5 min", not the last sample's 4:59
-        let heat = stamps.map { (t: Double($0.elapsedMs) / 1000, level: $0.thermalState) }
-        let slowSec: Int? = { if case .at(let s)? = slowdown { return s } else { return nil } }()
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                LegendItem(color: DS.teal, label: "Speed")
-                if hottest > 0 { LegendItem(color: DS.ember, label: "Heat level", dashed: true) }
-                Spacer()
+    /// The speed with the device's heat level over it (iOS reports four levels, not degrees).
+    @ViewBuilder private var heatLevelCard: some View {
+        if hottest > 0 {
+            let totalS = max(1, Double(stamps.last?.elapsedMs ?? 0) / 1000)
+            let span = max(totalS, Double(card.minutes * 60))
+            let heat = stamps.map { (t: Double($0.elapsedMs) / 1000, level: $0.thermalState) }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Speed and heat").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0).accessibilityAddTraits(.isHeader)
+                HStack(spacing: 14) {
+                    LegendItem(color: DS.teal, label: "Speed")
+                    LegendItem(color: DS.ember, label: "Heat level", dashed: true)
+                    Spacer()
+                }
+                SpeedChart(series: [SpeedSeries.of(elapsedMs: stamps.map(\.elapsedMs), percent: percent, color: DS.teal)],
+                           durationS: span, heat: heat, markerSec: slowSec)
+                    .frame(height: 176)
+                    .accessibilityElement()
+                    .accessibilityLabel("Speed and heat level over \(StressCurve.mmss(Int(totalS))). Hottest heat level \(HeatLevel.word(hottest)).")
+                Text("\(LeaderboardService.isMac ? "macOS" : "iOS") reports four heat levels, not degrees.").dsBody(12, color: Forge.ink2)
             }
-            SpeedChart(series: [SpeedSeries.of(elapsedMs: stamps.map(\.elapsedMs), percent: percent, color: DS.teal)],
-                       durationS: span, heat: hottest > 0 ? heat : [], markerSec: slowSec)
-                .frame(height: 176)
-                .accessibilityElement()
-                .accessibilityLabel("Speed over \(StressCurve.mmss(Int(totalS))): averages \(x)% of the start speed"
-                                    + (slowSec.map { ", first slowdown at \(StressCurve.mmss($0))" } ?? "")
-                                    + ", hottest heat level \(HeatLevel.word(hottest)).")
-        }
-        .dsCard(padding: 16)
-    }
-
-    private var tiles: some View {
-        var items: [(String, String, String, Color)] = [
-            ("Stability", "\(x)%", "average ÷ start speed", Forge.ink0),
-        ]
-        switch slowdown {
-        case .at(let s)?: items.append(("First slowdown", StressCurve.mmss(s), "below 90% for 10 s", DS.amber))
-        case .never?: items.append(("First slowdown", "None", "never below 90% for 10 s", DS.teal))
-        case nil: break
-        }
-        items.append(("Heat level", HeatLevel.word(hottest), "the hottest it got", HeatLevel.color(hottest)))
-        items.append(("End speed", "\(Int(scorecard.sustainedRatio.rounded()))%", "last quarter ÷ start speed", Forge.ink0))
-        let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-        return LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(items, id: \.0) { label, value, sub, color in
-                StatTile(label: label, value: value, sub: sub, color: color)
-            }
+            .dsCard(padding: 16)
         }
     }
 
     private var conditions: some View {
-        WrapLayout {
-            ConditionChip(text: scorecard.isVerified ? "Verified" : "Unverified", kind: scorecard.isVerified ? .good : .attention)
-            ConditionChip(text: LeaderboardService.osLabel(LeaderboardService.osPlatform, UIDevice.current.systemVersion))
-            ConditionChip(text: "Confidence \(scorecard.confidence)%")
-            ForEach(validityFlagNames(scorecard.validityFlags), id: \.self) { name in
-                ConditionChip(text: name, kind: name == "Started warm" ? .heat : .attention)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("How it was tested").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0).accessibilityAddTraits(.isHeader)
+            WrapLayout {
+                ConditionChip(text: scorecard.isVerified ? "Verified" : "Unverified", kind: scorecard.isVerified ? .good : .attention)
+                ConditionChip(text: LeaderboardService.osLabel(LeaderboardService.osPlatform, UIDevice.current.systemVersion))
+                ConditionChip(text: "Confidence \(scorecard.confidence)%")
+                ForEach(validityFlagNames(scorecard.validityFlags), id: \.self) { name in
+                    ConditionChip(text: name, kind: name == "Started warm" ? .heat : .attention)
+                }
             }
         }
+        .dsCard()
     }
 
     private var lostSpeedHint: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("It slowed down while cool — likely a power setting.").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+            Text("It slowed down while cool, likely a power setting.").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Find my lost speed") { AppOverlays.shared.lostSpeed = true }
                 .buttonStyle(SecondaryButtonStyle(height: 44, color: DS.amber, radius: 12, fontSize: 14))
@@ -444,26 +539,154 @@ struct StressResultScreen: View {
         .dsCard(padding: 16, fill: DS.amber.opacity(0.06), border: DS.amber.opacity(0.35))
     }
 
+    /**
+     What happened to the run, as on the speed test's result: on the rankings, being added, will be added when online, or not
+     added (with "Add to the rankings" for just this one when sharing is off, or the reason).
+     */
     @ViewBuilder private var rankBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let submitMsg {
-                HStack(spacing: 8) {
-                    IconCircle(systemName: "checkmark", color: DS.teal)
-                    Text(submitMsg).font(ThermoFont.display(15, weight: .bold)).foregroundColor(DS.teal)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                if let submitMsg {
+                    status("checkmark.circle", DS.teal, submitMsg)
+                } else if !scorecard.isVerified {
+                    status("minus.circle", Forge.ink2, "Not in the rankings")
+                } else if submitting {
+                    ProgressView().tint(DS.teal).frame(width: 22, height: 22)
+                    Text("Adding to the rankings…").bodyFont(14, weight: .medium).foregroundColor(Forge.ink0)
+                    Spacer(minLength: 4)
+                } else if autoWillSend && !online {
+                    status("clock", Forge.ink1, "Will be added when you are online")
+                } else if autoWillSend {
+                    status("clock", Forge.ink1, "Adding to the rankings…")
+                } else if canSubmit {
+                    status("minus.circle", Forge.ink2, "Not in the rankings")
+                    Button("Add it", action: onSubmit)
+                        .bodyFont(14, weight: .semibold).foregroundColor(online ? DS.teal : Forge.ink2)
+                        .padding(.horizontal, 10).frame(minHeight: 44)
+                        .buttonStyle(.plain)
+                        .disabled(!online || submitting)
                 }
-            } else if !scorecard.isVerified {
-                Text("Only verified runs go to the rankings. This one is kept on your \(DS.deviceNoun).").dsBody(13)
-            } else if !online {
-                Text("You're offline. The run is saved: add it to the rankings from Rankings › Stress test when you're back online.").dsBody(13)
-            } else if canSubmit {
-                Button(submitting ? "Adding…" : "Add to the rankings", action: onSubmit)
-                    .buttonStyle(SecondaryButtonStyle(height: 48, color: DS.teal, radius: 14, fontSize: 15))
-                    .disabled(submitting)
-                Text("Adds this run to the public rankings: the model and its numbers, nothing about you.").dsBody(12, color: Forge.ink2)
+            }
+            .padding(.leading, 16).padding(.trailing, 8).frame(minHeight: 52)
+            if submitMsg == nil {
+                if !scorecard.isVerified {
+                    note("Only verified runs go to the rankings. This one is kept on your \(DS.deviceNoun).")
+                } else if !online && !autoWillSend {
+                    note("Turn Wi-Fi or mobile data back on to add it. The run is saved.")
+                }
             }
             if let submitError, submitMsg == nil {
-                Text(submitError).font(ThermoFont.display(13)).foregroundColor(DS.emberText)
+                Text(submitError).bodyFont(13).foregroundColor(DS.emberText).padding(.horizontal, 16).padding(.bottom, 12)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+    }
+
+    /// Sharing is on, this is a build that really sends, and the send hasn't failed.
+    private var autoWillSend: Bool { autoSendStore.state.isOn && AutoSend.releaseBuild && scorecard.isVerified && submitError == nil }
+
+    @ViewBuilder private func status(_ symbol: String, _ color: Color, _ text: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).foregroundColor(color).frame(width: 22).accessibilityHidden(true)
+        Text(text).bodyFont(14, weight: .medium).foregroundColor(Forge.ink0)
+        Spacer(minLength: 4)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).bodyFont(12).foregroundColor(Forge.ink2).padding(.horizontal, 16).padding(.bottom, 12)
+    }
+}
+
+/**
+ The heat result's chart: the run's speed as % of its start, mint until it starts slowing and ember after, a dashed marker
+ "Starts slowing at 8 min", and a dot with the end value. 100 % at the top; the lines below it every 10 %.
+ */
+struct HeatSpeedChart: View {
+    let points: [(t: Double, pct: Double)]
+    let durationS: Double
+    let slowSec: Int?
+
+    private static let leftPad: CGFloat = 40
+
+    /// 100 % is the top (the start speed is the run's own 95th percentile, so a few samples sit a little above it: they
+    /// run along the top line).
+    private var topValue: Double { 100 }
+    private var bottomValue: Double {
+        let m = points.map(\.pct).min() ?? 100
+        return max(0, min(80, ((m - 4) / 10).rounded(.down) * 10))
+    }
+
+    var body: some View {
+        let span = max(1, durationS)
+        VStack(spacing: 6) {
+            Canvas { ctx, size in
+                let top = topValue, bottom = bottomValue
+                let plot = CGRect(x: Self.leftPad, y: 6, width: size.width - Self.leftPad - 8, height: size.height - 12)
+                func y(_ v: Double) -> CGFloat { plot.minY + CGFloat((top - max(bottom, min(top, v))) / (top - bottom)) * plot.height }
+                func x(_ t: Double) -> CGFloat { plot.minX + CGFloat(min(1, max(0, t / span))) * plot.width }
+                ctx.fill(Path(roundedRect: plot, cornerRadius: 6), with: .color(Color.white.opacity(0.03)))
+                // the grid: every 10 % from the top
+                var g = top
+                while g >= bottom - 0.001 {
+                    var p = Path(); p.move(to: CGPoint(x: plot.minX, y: y(g))); p.addLine(to: CGPoint(x: plot.maxX, y: y(g)))
+                    ctx.stroke(p, with: .color(Color.white.opacity(g == top ? 0.10 : 0.07)), lineWidth: 1)
+                    ctx.draw(Text("\(Int(g))%").font(ThermoFont.body(12)).foregroundColor(Forge.ink1),
+                             at: CGPoint(x: Self.leftPad - 6, y: y(g)), anchor: .trailing)
+                    g -= 10
+                }
+                guard points.count > 1 else { return }
+                // the marker, under the line
+                if let s = slowSec {
+                    let px = x(Double(s))
+                    var p = Path(); p.move(to: CGPoint(x: px, y: plot.minY)); p.addLine(to: CGPoint(x: px, y: plot.maxY))
+                    ctx.stroke(p, with: .color(DS.ember.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    // on whichever side of the marker has room for the words; the shorter ones if neither has
+                    func label(_ text: String) -> (Text, CGFloat) {
+                        let t = Text(text).font(ThermoFont.body(14, weight: .semibold)).foregroundColor(DS.emberText)
+                        return (t, ctx.resolve(t).measure(in: CGSize(width: 1000, height: 40)).width)
+                    }
+                    let full = label("Starts slowing at \(HeatVerdict.minutes(s))"), short = label("Slows at \(HeatVerdict.minutes(s))")
+                    let right = plot.maxX - px - 10, left = px - plot.minX - 10
+                    let pick = right >= full.1 || left >= full.1 ? full : short
+                    let onRight = right >= pick.1 || right >= left
+                    ctx.draw(pick.0, at: CGPoint(x: onRight ? min(px + 8, plot.maxX - pick.1) : px - 8, y: plot.maxY - 14),
+                             anchor: onRight ? .leading : .trailing)
+                }
+                // mint to the slowdown, ember from it
+                let cut = slowSec.map(Double.init) ?? .infinity
+                var mint = Path(), ember = Path()
+                var lastMint: CGPoint?
+                for v in points {
+                    let pt = CGPoint(x: x(v.t), y: y(v.pct))
+                    if v.t < cut {
+                        if lastMint == nil { mint.move(to: pt) } else { mint.addLine(to: pt) }
+                        lastMint = pt
+                    } else {
+                        if ember.isEmpty { ember.move(to: lastMint ?? pt) }
+                        ember.addLine(to: pt)
+                    }
+                }
+                ctx.stroke(mint, with: .color(DS.teal), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                ctx.stroke(ember, with: .color(DS.ember), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                // the end: a dot and its value
+                if let last = points.last {
+                    let c = CGPoint(x: x(last.t), y: y(last.pct))
+                    let col = slowSec == nil ? DS.teal : DS.ember
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(col))
+                    ctx.draw(Text("\(Int(last.pct.rounded()))%").font(ThermoFont.body(16, weight: .bold)).foregroundColor(Forge.ink0),
+                             at: CGPoint(x: c.x - 4, y: c.y - 16), anchor: .trailing)
+                }
+            }
+            HStack {
+                Text("Start")
+                Spacer()
+                if span >= 120 { Text(SpeedChart.timeLabel(span / 2)); Spacer() }
+                Text(SpeedChart.timeLabel(span))
+            }
+            .bodyFont(13).foregroundColor(Forge.ink1)
+            .padding(.leading, Self.leftPad).padding(.trailing, 8)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -483,7 +706,7 @@ struct DiagnosticsScreen: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ScreenHeader(title: "Live diagnostics", onLeading: onClose)
                     ScreenTitle("Right now", size: 28)
-                    Text("Heat level \(HeatLevel.word(engine.state.thermalState.rawValue).lowercased()). These panels update live; the stress test draws on them while it runs.")
+                    Text("Heat level \(HeatLevel.word(engine.state.thermalState.rawValue).lowercased()). These panels update live; the heat test draws on them while it runs.")
                         .dsBody()
                     heatCard
                     powerCard

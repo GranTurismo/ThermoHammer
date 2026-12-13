@@ -14,7 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import com.example.thermohammer.ui.screens.mintPercent
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.thermohammer.data.BenchmarkRecord
@@ -100,7 +106,10 @@ fun BenchmarkResultOverlay(
     onRetest: (() -> Unit)? = null,           // Fix and re-test → Before we start
     onOpenPage: (() -> Unit)? = null,         // its page on the site, once on the board
     shownName: String? = null,                // the name for people (MyDeviceName); [deviceName] when null
-    onVerdict: ((Verdict.State) -> Unit)? = null   // what the verdict on screen is, as it changes (the rating prompt asks on it)
+    onVerdict: ((Verdict.State) -> Unit)? = null,  // what the verdict on screen is, as it changes (the rating prompt asks on it)
+    autoSend: Boolean = true,                 // finished runs go to the rankings by themselves (the status row says what will happen)
+    onChangeSharing: (() -> Unit)? = null,    // the status row's "Change": the sharing setting on My phone
+    modelStats: ModelStatsDto? = null         // the model's statistics when the caller has them already (render tests); null: asked from the server
 ) {
     val context = LocalContext.current
     val saved = record ?: history.firstOrNull { it.id == recordId }
@@ -109,8 +118,8 @@ fun BenchmarkResultOverlay(
     } ?: return
 
     // the model's verified runs: asked again once the run is on the board (the stats then include it)
-    val answer by produceState<Result<ModelStatsDto>?>(null, deviceName, isNetworkConnected, onBoard) {
-        if (isNetworkConnected) value = runCatching { ApiClient.api.fetchModelStats(deviceName, 2) }
+    val answer by produceState<Result<ModelStatsDto>?>(modelStats?.let { Result.success(it) }, deviceName, isNetworkConnected, onBoard) {
+        if (modelStats == null && isNetworkConnected) value = runCatching { ApiClient.api.fetchModelStats(deviceName, 2) }
     }
     val stats = answer?.getOrNull()
     val loading = isNetworkConnected && answer == null
@@ -139,64 +148,58 @@ fun BenchmarkResultOverlay(
 
     Column(Modifier.fillMaxSize().background(Forge.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
         Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            PushedHeader(shownName ?: model, onDismiss, KitIcons.close, "Close") {
-                if (onShare != null) IconAction(KitIcons.share, "Share result", onShare) else Spacer(Modifier.size(44.dp))
-            }
+            PushedHeader("Your result", onDismiss, KitIcons.back, "Back")
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Kit.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // ── the verdict ──
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // ── the verdict: a pill, the score, one sentence, and where the run sits among the same model ──
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
                     loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(14.dp), color = Forge.ink2, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("Comparing with other ${model}s…", style = Kit.body(13f))
                     }
-                    verdict.pill != null -> VerdictPill(verdict.pill, verdict.tone)
+                    verdict.pill != null -> VerdictPill(resultPill(verdict), verdict.tone)
                 }
-                Text(if (loading) "%,d points".fmt(run.total) else verdict.headline, style = Kit.h1(31f),
-                    modifier = Modifier.semantics { heading() })
-                verdict.note?.let { Text(if (isNetworkConnected && answer?.isFailure == true)
-                    "Couldn't reach our server to compare with other ${model}s." else it, style = Kit.body(14f)) }
+                // the score never grows with the font scale: it is already the biggest thing on the screen
+                val scoreSize = 80f / LocalDensity.current.fontScale.coerceAtLeast(1f)
+                Text("%,d".fmt(run.total), style = Kit.display(scoreSize, tracking = -0.04f, lineHeight = 1.0f),
+                    maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading(); contentDescription = "%,d points".fmt(run.total) })
+                Text("points", style = Kit.body(16f), modifier = Modifier.offset(y = (-10).dp))
+                // the headline already is the score (no comparison yet, no highlight): don't say it twice
+                if (!loading && verdict.headline != com.example.thermohammer.data.Fmt.points(run.total))
+                    Text(mintPercent(verdict.headline, Forge.ink0, if (below) Forge.amber else Forge.teal), style = Kit.display(24f, tracking = -0.02f, lineHeight = 1.2f),
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 val spread = stats?.total
                 if (spread != null && spread.median > 0 && verdict.others >= 1) {
                     val band = verdict.others >= Verdict.MIN_OTHERS
-                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TypicalRangeBar(run.total, spread.median, spread.p25, spread.p75, spread.best, showBand = band)
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(if (verdict.others == 1) "1 verified run" else "${verdict.others} verified runs",
-                                style = Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
-                            Text(if (band) "typical %,d–%,d".fmt(spread.p25, spread.p75) else "median %,d".fmt(spread.median),
-                                style = Kit.mono(11f, Forge.ink2))
-                        }
-                    }
+                    val scale = Verdict.scale(run.total, if (band) spread.p25 else spread.median, if (band) spread.best else maxOf(spread.median, run.total))
+                    SpeedMeter(Verdict.position(run.total, scale), Verdict.position(spread.median, scale), Modifier.padding(top = 6.dp),
+                        description = "This run %,d points; typical for this model %,d".fmt(run.total, spread.median))
                 }
+            }
+
+            // ── one sentence, the conditions in one quiet line, and what happened to the run ──
+            KitCard(padding = 0.dp, gap = 0.dp) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (isNetworkConnected && answer?.isFailure == true) "Couldn't reach our server to compare with other ${model}s."
+                        else resultSentence(verdict, model), style = Kit.title(20f))
+                    Text(conditionLine(run), style = Kit.body(14f, Forge.ink2))
+                }
+                RowDivider()
+                RankStatus(run, below, isNetworkConnected, isSubmitting, onBoard, submitError, autoSend, onSubmit, onChangeSharing)
+            }
+            if (onTurnOnUpdateNotice != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Get a heads-up after system updates", style = Kit.body(14f), modifier = Modifier.weight(1f))
+                SmallAction("Turn on", onTurnOnUpdateNotice)
             }
 
             // ── below typical: why ──
             if (below) WhySlower(run, health, onRetest, onFindLostSpeed)
-
-            // ── the score and what the run recorded about itself ──
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // the headline already is the score (no comparison yet, no highlight): don't say it twice (as on iOS)
-                if (loading || verdict.headline != com.example.thermohammer.data.Fmt.points(run.total))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("%,d".fmt(run.total), style = Kit.mono(40f, Forge.ink0, androidx.compose.ui.text.font.FontWeight.Bold))
-                        Spacer(Modifier.width(8.dp))
-                        Text("points", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
-                    }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((text, tone) in conditionChips(run)) ConditionChip(text, tone)
-                }
-                RankLine(run, below, isNetworkConnected, isSubmitting, onBoard, rank, submitError, onSubmit)
-                if (onTurnOnUpdateNotice != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Get a heads-up after system updates", style = Kit.body(13f), modifier = Modifier.weight(1f))
-                    SmallAction("Turn on", onTurnOnUpdateNotice)
-                }
-            }
 
             // ── the server's other highlights (the first is the headline) ──
             val more = if (below || verdict.headline != shownHighlights.firstOrNull()?.text) shownHighlights.take(2)
@@ -211,7 +214,7 @@ fun BenchmarkResultOverlay(
                 }
             }
 
-            // ── sections against a typical unit (or against the 9,000 reference when nothing compares) ──
+            // ── below the first screen: the sections against a typical unit (or the 9,000 reference when nothing compares) ──
             Sections(run, stats, verdict, model)
 
             // ── the challenge it answered ──
@@ -235,76 +238,124 @@ fun BenchmarkResultOverlay(
                         if (onCertificate != null) { RowDivider(); ListRow(KitIcons.shield, Forge.ice, "Phone check", "A report for selling this phone", onClick = onCertificate) }
                         if (onFindLostSpeed != null) { RowDivider(); ListRow(KitIcons.bolt, Forge.amber, "Find my lost speed", "30-second check of what slows it down", onClick = onFindLostSpeed) }
                         if (onOpenPage != null) { RowDivider(); ListRow(KitIcons.arrow, Forge.ink1, "Open its page", "The run on thermohammer.gtgroup.dev", onClick = onOpenPage) }
+                        RowDivider()
+                        Text("Scoring version ${run.version}", style = Kit.caption(12f), modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                     }
                 }
             }
             if (showTests && result != null) BenchmarkTestDetails(result)
+            Spacer(Modifier.height(4.dp))
         }
 
-        // ── actions ──
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (below) {
-                SecondaryAction("Keep result", onDismiss, Modifier.weight(1f))
-                PrimaryAction("Fix and re-test", { onRetest?.invoke() ?: onDismiss() }, Modifier.weight(1f), height = 56.dp)
-            } else {
-                // the primary half carries the longer labels, so they fit on one line at 360 dp
-                SecondaryAction("See rankings", { onSeeRankings?.invoke() ?: onDismiss() }, Modifier.weight(1f))
-                when {
-                    onBoard && onShare != null -> PrimaryAction(if (challengeable) "Challenge a friend" else "Share result",
-                        { if (challengeable) AppTelemetry.logChallengeSent("result"); onShare() },
-                        Modifier.weight(1.45f), height = 56.dp)
-                    isSubmitting -> PrimaryAction("Finding your rank…", {}, Modifier.weight(1.45f), enabled = false, height = 56.dp)
-                    !onBoard && run.verified && isNetworkConnected && run.version == BenchmarkScore.VERSION ->
-                        PrimaryAction("See where it ranks", onSubmit, Modifier.weight(1.45f), height = 56.dp)
-                    onShare != null -> PrimaryAction("Share result", onShare, Modifier.weight(1.45f), height = 56.dp)
-                    else -> PrimaryAction("Done", onDismiss, Modifier.weight(1.45f), height = 56.dp)
+        // ── actions: one primary, See rankings; the second is the friend challenge (or the way to fix a slow run) ──
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrimaryAction("See rankings", { onSeeRankings?.invoke() ?: onDismiss() }, Modifier.fillMaxWidth(), height = 56.dp)
+            when {
+                below -> SecondaryAction("Fix and re-test", { onRetest?.invoke() ?: onDismiss() }, Modifier.fillMaxWidth())
+                onShare != null -> SecondaryAction(if (onBoard && challengeable) "Challenge a friend" else "Share result",
+                    { if (onBoard && challengeable) AppTelemetry.logChallengeSent("result"); onShare() }, Modifier.fillMaxWidth(),
+                    icon = KitIcons.share)
+            }
+        }
+    }
+}
+
+/** The pill in plain words: the shared verdict's states, said the way the design says them. */
+private fun resultPill(v: Verdict.Answer): String = when (v.state) {
+    Verdict.State.NORMAL -> "Running normally"
+    Verdict.State.FASTEST -> "Faster than most"
+    Verdict.State.BELOW -> "Slower than usual"
+    else -> v.pill.orEmpty()
+}
+
+/** One sentence under the score: what the verdict means for this phone. Only what the comparison really found. */
+private fun resultSentence(v: Verdict.Answer, model: String): String = when (v.state) {
+    Verdict.State.NORMAL -> "Nothing is wrong. Your phone scores like most $model phones."
+    Verdict.State.FASTEST -> "Your phone is faster than most $model phones."
+    Verdict.State.BELOW -> "This is below what most $model phones score. See why below."
+    Verdict.State.FIRST -> "No other $model has been tested yet, so there is nothing to compare with."
+    Verdict.State.FEW -> if (v.others == 1) "Only 1 other $model has been tested so far: too few for a fair comparison."
+        else "Only ${v.others} other $model phones have been tested so far: too few for a fair comparison."
+    Verdict.State.NONE -> v.note ?: "Compare with other ${model}s when you're online."
+}
+
+/** "Not charging · Battery saver on · Android 16": only what the run recorded, the ones that hurt the score in colour. */
+@Composable
+private fun conditionLine(run: ResultRun): androidx.compose.ui.text.AnnotatedString {
+    val parts = conditionChips(run)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        parts.forEachIndexed { i, (text, tone) ->
+            if (i > 0) append(" · ")
+            val c = when (tone) { ChipTone.ATTENTION -> Forge.amber; ChipTone.HEAT -> Forge.emberText; else -> null }
+            if (c != null) withStyle(androidx.compose.ui.text.SpanStyle(color = c)) { append(text) } else append(text)
+        }
+    }
+}
+
+/**
+ * What became of the run, as one row: in the rankings (with the way to change that), being added, waiting for a
+ * connection, or not added, with a button to add this one run.
+ */
+@Composable
+private fun RankStatus(run: ResultRun, below: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, error: String?,
+                       autoSend: Boolean, onSubmit: () -> Unit, onChange: (() -> Unit)?) {
+    val eligible = run.verified && run.version == BenchmarkScore.VERSION
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                onBoard -> {
+                    KitIcon(KitIcons.checkCircle, Forge.teal, 24.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Added to the rankings", style = Kit.title(16f), modifier = Modifier.weight(1f))
+                    if (onChange != null) TextLink("Change", onChange)
+                }
+                submitting -> {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = Forge.teal, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Adding to the rankings…", style = Kit.title(16f), modifier = Modifier.weight(1f))
+                }
+                !eligible -> {
+                    KitIcon(KitIcons.alert, Forge.amber, 24.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Only on this phone", style = Kit.title(16f), modifier = Modifier.weight(1f))
+                }
+                !online -> {
+                    KitIcon(KitIcons.cloud, Forge.ink1, 24.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (autoSend) "Will be added when you are online" else "Not in the rankings: you are offline",
+                        style = Kit.title(16f), modifier = Modifier.weight(1f))
+                }
+                else -> {
+                    Text("Not in the rankings", style = Kit.title(16f), modifier = Modifier.weight(1f))
+                    SmallAction(if (error != null) "Try again" else "Add it", onSubmit)
                 }
             }
         }
+        // why a run isn't going to the rankings, or what went wrong, under the row
+        val note = when {
+            onBoard -> null
+            !run.verified -> validityNote(run.validityFlags) + " Only tests run under normal conditions go to the rankings; this one stays on your phone."
+            run.version != BenchmarkScore.VERSION -> "An older version of the speed test: it can't go to the rankings."
+            else -> null
+        }
+        if (note != null) Text(note, style = Kit.body(13f), modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
+        if (error != null && !onBoard) Text("Couldn't add it: $error", style = Kit.body(13f, Forge.amber),
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
     }
 }
 
 /** Only what the run recorded: its flags, the OS it ran on, the scoring version. Amber/ember when it hurt the score. */
 private fun conditionChips(run: ResultRun): List<Pair<String, ChipTone>> = buildList {
     val f = run.validityFlags
-    add(if (run.verified) "Verified" to ChipTone.PLAIN else "Not verified" to ChipTone.ATTENTION)
+    if (!run.verified) add("Not verified" to ChipTone.ATTENTION)
     // (no "started cool": the benchmark waits to cool as a courtesy and doesn't record whether it got there)
     if (f and (ValidityFlag.WARM_STARTED or ValidityFlag.COOLDOWN_TIMEOUT) != 0) add("Started warm" to ChipTone.HEAT)
     add(if (f and ValidityFlag.POWER_EVENT != 0) "Charger connected" to ChipTone.ATTENTION else "Not charging" to ChipTone.PLAIN)
-    if (f and ValidityFlag.ENV_CAPPED != 0) add("Battery saver" to ChipTone.ATTENTION)
+    if (f and ValidityFlag.ENV_CAPPED != 0) add("Battery saver on" to ChipTone.ATTENTION)
     if (f and ValidityFlag.INTERFERENCE != 0) add("Busy in the background" to ChipTone.ATTENTION)
     if (f and ValidityFlag.TEST_PROBES != 0) add("Test build" to ChipTone.ATTENTION)
     run.osVersion?.let { add("Android $it" to ChipTone.PLAIN) }
-    add("Scoring v${run.version}" to ChipTone.PLAIN)
-}
-
-/** Where the run stands with the leaderboard, in one line (the primary button does the sending, except below typical). */
-@Composable
-private fun RankLine(run: ResultRun, below: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, rank: Int?,
-                     error: String?, onSubmit: () -> Unit) {
-    when {
-        onBoard -> Text(if (rank != null && rank > 0) "#$rank on the leaderboard" else "On the leaderboard",
-            style = Kit.mono(13f, Forge.teal, androidx.compose.ui.text.font.FontWeight.Bold))
-        !run.verified -> Text(validityNote(run.validityFlags) + " Only verified runs go to the leaderboard; this one is kept on your phone.",
-            style = Kit.body(13f))
-        run.version != BenchmarkScore.VERSION -> Text("An older version of the benchmark: it can't go to the leaderboard.", style = Kit.body(13f))
-        submitting -> Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(14.dp), color = Forge.teal, strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Finding your rank…", style = Kit.body(13f))
-        }
-        !online -> Text("Turn Wi-Fi or mobile data back on to see where it ranks. The run is saved; you can also send it from My phone.",
-            style = Kit.body(13f))
-        below -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Adds the model and its scores to the public leaderboard, nothing about you.", style = Kit.body(13f),
-                modifier = Modifier.weight(1f))
-            TextLink("See where it ranks", onSubmit)
-        }
-        else -> Text("“See where it ranks” adds the model and its scores to the public leaderboard, nothing about you.",
-            style = Kit.body(13f))
-    }
-    if (error != null && !onBoard) Text("Couldn't send it: $error", style = Kit.body(13f, Forge.amber))
 }
 
 @Composable

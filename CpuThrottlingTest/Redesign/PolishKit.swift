@@ -175,17 +175,19 @@ struct StatTile: View {
     var sub: String? = nil
     var color: Color = Forge.ink0
     var valueSize: CGFloat = 24
+    /// Fill the row's height (tiles side by side stay one height); off, the tile is as tall as its words.
+    var fillsHeight = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(ThermoFont.display(12, weight: .bold)).foregroundColor(Forge.ink1)
-            ThermoNumber.mono(value, size: valueSize).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
-            if let sub { Text(sub).font(ThermoFont.mono(11)).foregroundColor(Forge.ink2).fixedSize(horizontal: false, vertical: true) }
+            Text(label).bodyFont(12, weight: .medium).foregroundColor(Forge.ink2)
+            Text(value).font(ThermoFont.display(valueSize, weight: .bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
+            if let sub { Text(sub).bodyFont(12).foregroundColor(Forge.ink2).fixedSize(horizontal: false, vertical: true) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(DS.hair, lineWidth: 1))
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 }

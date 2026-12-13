@@ -9,9 +9,11 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE REDESIGN'S KIT — the shared tokens (the Forge palette, the phones' values)
-// and the pieces every screen is built from: titles, eyebrows, cards, pills,
-// chips, buttons, segmented controls. Sentence case, a verdict before a number.
+// THE KIT — the shared tokens (the Forge palette, the phones' values) and the
+// pieces every screen is built from: titles, cards, pills, chips, buttons,
+// segmented controls. Plain sentence case, one mint accent (go, good, you), ember
+// only for heat and slowdown, everything else quiet on near-black. Headings and
+// big numbers are Space Grotesk; body text is the platform's UI font (Segoe UI).
 // ─────────────────────────────────────────────────────────────────────────────
 
 public static class D
@@ -19,13 +21,18 @@ public static class D
     // ── tokens ──
     public static readonly Color Bg = Forge.Bg, Surface = Forge.Surface, Raised = Forge.Raised, Interact = Forge.Interact;
     public static readonly Color Divider = Color.FromArgb(15, 255, 255, 255);   // white 6 %: rows inside cards
-    public static readonly Color Hair = Color.FromArgb(20, 255, 255, 255);      // white 8 %: card borders
-    public static readonly Color Hair2 = Color.FromArgb(38, 255, 255, 255);     // white 15 %: secondary buttons, chips
+    public static readonly Color Hair = Color.FromArgb(18, 255, 255, 255);      // white 7 %: card borders
+    public static readonly Color Hair2 = Color.FromArgb(46, 255, 255, 255);     // white 18 %: secondary buttons, chips
     public static readonly Color Ink0 = Forge.Ink0, Ink1 = Forge.Ink1;
-    /// <summary>Eyebrows and captions: #7D919A passes 4.5:1 on the background and on cards (the instrument's #5A6B73 doesn't).</summary>
-    public static readonly Color Ink2 = Forge.Hex(0x7D919A);
-    public static readonly Color Teal = Forge.Hex(0x3DE8C2), Amber = Forge.Hex(0xFFB545), Ember = Forge.Hex(0xFF6A3D),
-        EmberText = Forge.Hex(0xFF8A63), Ice = Forge.Hex(0x5BC8FF);
+    /// <summary>The quiet text (captions, labels): #8A9BA5 passes 4.5:1 on the ground and on cards (the instrument's #5A6B73 doesn't).</summary>
+    public static readonly Color Ink2 = Forge.Hex(0x8A9BA5);
+    /// <summary>Mint is "go, good, you". Ember (#FF8A5C, its label #FFB08A on dark) is heat and slowdown only; amber (#FFB545) is a notice.</summary>
+    public static readonly Color Teal = Forge.Hex(0x3DE8C2), Amber = Forge.Hex(0xFFB545), Ember = Forge.Hex(0xFF8A5C),
+        EmberText = Forge.Hex(0xFFB08A), Ice = Forge.Hex(0x5BC8FF);
+    /// <summary>The text on a mint fill (#06090B).</summary>
+    public static readonly Color OnTeal = Forge.Hex(0x06090B);
+    /// <summary>The empty ring of a step that has not started (#3A4650).</summary>
+    public static readonly Color StepOff = Forge.Hex(0x3A4650);
     public static readonly Color Cpu = Forge.Hex(0xE8C547), Mem = Forge.Hex(0xF2A65A), Gpu = Forge.Hex(0x9D7BFF), Ux = Forge.Hex(0x3DE8C2),
         Ai = Forge.Hex(0xC792EA);
 
@@ -56,14 +63,18 @@ public static class D
 
     // ── type ──
 
-    /// <summary>Screen title: Space Grotesk bold, 28–31.</summary>
-    public static TextBlock H1(string s, double size = 30, Color? color = null)
+    /// <summary>Screen title: Space Grotesk bold, 28–32.</summary>
+    public static TextBlock H1(string s, double size = 32, Color? color = null)
     {
         var t = Ui.Text(s, size, color ?? Ink0, Forge.W.Bold, display: true, wrap: true);
-        t.LineHeight = size * 1.08;
+        t.LineHeight = size * 1.15;
         t.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         return t;
     }
+
+    /// <summary>A big number or short value: Space Grotesk bold (scores, percentages, times).</summary>
+    public static TextBlock Num(string s, double size = 22, Color? color = null, TextAlignment align = TextAlignment.Left) =>
+        Ui.Text(s, size, color ?? Ink0, Forge.W.Bold, display: true, align: align);
 
     /// <summary>
     /// A screen title for a name of any length (Home's PC name): one line at [max], shrinking to fit down to [min]; a name still too
@@ -72,21 +83,28 @@ public static class D
     public static FrameworkElement FitTitle(string s, double max = 30, double min = 22, Color? color = null) =>
         new FitText(Ui.Text(s, max, color ?? Ink0, Forge.W.Bold, display: true)) { Max = max, Min = min };
 
-    /// <summary>Mono 11, uppercase, tracked, ink2.</summary>
-    public static FrameworkElement Eyebrow(string s, Color? color = null, double size = 11) =>
-        new EngravedText { Label = s.ToUpperInvariant(), Color = color ?? Ink2, Size = size, Weight = Forge.W.Medium };
+    /// <summary>
+    /// A small quiet label above something: sentence case, body font 12, the quiet ink (the design drops the all-caps mono eyebrows; a
+    /// caller that gives a colour keeps it).
+    /// </summary>
+    public static FrameworkElement Eyebrow(string s, Color? color = null, double size = 12) =>
+        Ui.Text(s, size, color ?? Ink2, Forge.W.Bold, ui: true, wrap: true);
 
     /// <summary>Card title: 15 bold ink0.</summary>
     public static TextBlock Title(string s, double size = 15, Color? color = null) =>
         Ui.Text(s, size, color ?? Ink0, Forge.W.Bold, display: true, wrap: true);
 
-    /// <summary>Body: 15 ink1, wrapping.</summary>
-    public static TextBlock Body(string s, double size = 15, Color? color = null) =>
-        Ui.Text(s, size, color ?? Ink1, Forge.W.Medium, display: true, wrap: true);
+    /// <summary>A row's label or a plain sentence in the body font, ink0 by default, wrapping.</summary>
+    public static TextBlock Label(string s, double size = 15, Color? color = null, Forge.W w = Forge.W.Medium) =>
+        Ui.Text(s, size, color ?? Ink0, w, ui: true, wrap: true);
 
-    /// <summary>Caption: 13 (or 12) ink1, wrapping.</summary>
+    /// <summary>Body: 15 ink1, wrapping, in the body font.</summary>
+    public static TextBlock Body(string s, double size = 15, Color? color = null) =>
+        Ui.Text(s, size, color ?? Ink1, Forge.W.Regular, ui: true, wrap: true);
+
+    /// <summary>Caption: 13 (or 12) ink1, wrapping, in the body font.</summary>
     public static TextBlock Caption(string s, double size = 13, Color? color = null) =>
-        Ui.Text(s, size, color ?? Ink1, Forge.W.Medium, display: true, wrap: true);
+        Ui.Text(s, size, color ?? Ink1, Forge.W.Regular, ui: true, wrap: true);
 
     /// <summary>Numbers, chips and short code-like lines: JetBrains Mono.</summary>
     public static TextBlock Mono(string s, double size = 13, Color? color = null, Forge.W w = Forge.W.Regular, TextAlignment align = TextAlignment.Left) =>
@@ -94,8 +112,8 @@ public static class D
 
     // ── surfaces ──
 
-    /// <summary>A card: surface, radius 18, 1 px hair border, padding 20.</summary>
-    public static Border Card(UIElement child, double pad = 20, Color? stroke = null, Color? bg = null, double radius = 18) =>
+    /// <summary>A card: surface, radius 20, 1 px hair border, padding 16 (small tiles use radius 18).</summary>
+    public static Border Card(UIElement child, double pad = 16, Color? stroke = null, Color? bg = null, double radius = 20) =>
         Ui.Box(child, bg ?? Surface, radius, pad, stroke ?? Hair);
 
     /// <summary>Rows separated by 1 px dividers, inside a card.</summary>
@@ -116,25 +134,39 @@ public static class D
     public static Ellipse Dot(Color c, double size = 8) =>
         new() { Width = size, Height = size, Fill = c.Brush(), VerticalAlignment = VerticalAlignment.Center };
 
-    /// <summary>The verdict pill: tinted fill, a dot and the words in the tone's colour.</summary>
+    /// <summary>The verdict pill: a dot and the words in the tone's colour on its tint (12 %), 14 semibold, radius 16.</summary>
     public static Border Pill(string text, Color color)
     {
-        var row = Ui.HStack(8, Dot(color, 7), Ui.Text(text, 13, color, Forge.W.Bold, display: true));
+        var words = Ui.Text(text, 14, color, Forge.W.Bold, ui: true, wrap: true);
+        var row = Ui.HStack(8, Dot(color, 8), words.Grow());
         row.Stretch = false;
         foreach (FrameworkElement e in row.Children) e.VerticalAlignment = VerticalAlignment.Center;
-        var b = Ui.Box(row, color.WithAlpha(0.12), 999, 0, color.WithAlpha(0.35));
-        b.Padding = new Thickness(12, 6, 14, 6);
+        var b = Ui.Box(row, color.WithAlpha(0.12), 16, 0);
+        b.Padding = new Thickness(14, 6, 14, 6);
         b.HorizontalAlignment = HorizontalAlignment.Left;
         return b;
     }
 
-    /// <summary>A condition chip: mono 11 in a full-round pill, hair2 border; [hurts] amber border and text.</summary>
+    /// <summary>A small status chip: body font 12, a full-round pill; [hurts] tints it and its words amber (or the colour given), [good] mint on its tint.</summary>
     public static Border Chip(string text, Color? hurts = null)
     {
         var c = hurts ?? Ink1;
-        var b = Ui.Box(Ui.Text(text, 11, c, Forge.W.Medium), hurts?.WithAlpha(0.08), 999, 0, hurts?.WithAlpha(0.6) ?? Hair2);
-        b.Padding = new Thickness(10, 4, 10, 4);
+        var b = Ui.Box(Ui.Text(text, 12, c, Forge.W.Medium, ui: true), hurts?.WithAlpha(0.08), 999, 0, hurts?.WithAlpha(0.5) ?? Hair2);
+        b.Padding = new Thickness(10, 3, 10, 4);
         b.Margin = new Thickness(0, 0, 6, 6);
+        return b;
+    }
+
+    /// <summary>
+    /// A badge in a list row (My PC's "In the rankings" / "Only on this PC"): a pill of [color] at 12 % with its words in it, or, with no colour, the quiet
+    /// white-7 % pill.
+    /// </summary>
+    public static Border Badge(string text, Color? color = null)
+    {
+        var b = Ui.Box(Ui.Text(text, 12, color ?? Ink1, color != null ? Forge.W.Bold : Forge.W.Medium, ui: true),
+            color?.WithAlpha(0.12) ?? Color.FromArgb(18, 255, 255, 255), 12, 0);
+        b.Padding = new Thickness(10, 4, 10, 4);
+        b.VerticalAlignment = VerticalAlignment.Center;
         return b;
     }
 
@@ -155,22 +187,34 @@ public static class D
         return b;
     }
 
-    /// <summary>Primary: teal fill, #06090B ink, height 60, radius 18, 18 bold; [sub] a mono line under the label.</summary>
-    public static Button Primary(string label, Action onClick, string? sub = null, bool enabled = true, Color? fill = null, double height = 60)
+    /// <summary>
+    /// Primary: mint fill, #06090B ink, at least 56 high, radius 18, 17 bold in the body font. [sub] puts a small line under the label.
+    /// The label wraps rather than clips, so a larger system font grows the button.
+    /// </summary>
+    public static Button Primary(string label, Action onClick, string? sub = null, bool enabled = true, Color? fill = null, double height = 56)
     {
-        var col = Ui.VStack(2, Ui.Text(label, 18, Bg, Forge.W.Bold, display: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center));
-        if (sub != null) col.Children.Add(Ui.Text(sub, 11, Bg.WithAlpha(0.7), Forge.W.Medium, align: TextAlignment.Center).Align(HorizontalAlignment.Center));
+        var text = Ui.Text(label, 17, OnTeal, Forge.W.Bold, ui: true, wrap: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center);
+        var col = Ui.VStack(2, text);
+        if (sub != null) col.Children.Add(Ui.Text(sub, 12, OnTeal.WithAlpha(0.75), Forge.W.Medium, ui: true, wrap: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center));
         col.VerticalAlignment = VerticalAlignment.Center;
         var b = Ui.Button(col, onClick, fill ?? Teal, 18, 20, 8, enabled);
         b.MinHeight = height;
         return Named(b, label);
     }
 
-    /// <summary>Secondary: 1 px hair2 border, ink0 text.</summary>
-    public static Button Secondary(string label, Action onClick, bool enabled = true, double height = 60, Color? color = null)
+    /// <summary>Secondary: at least 52 high, radius 18, a 1 px outline (white 18 %), 16 semibold ink0; [icon] goes before the label.</summary>
+    public static Button Secondary(string label, Action onClick, bool enabled = true, double height = 52, Color? color = null, FrameworkElement? icon = null)
     {
-        var b = Ui.Button(Ui.Text(label, 16, color ?? Ink0, Forge.W.Bold, display: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center),
-            onClick, Colors.Transparent, 18, 18, 8, enabled, stroke: (color?.WithAlpha(0.5)) ?? Hair2);
+        var text = Ui.Text(label, 16, color ?? Ink0, Forge.W.Bold, ui: true, wrap: true, align: TextAlignment.Center);
+        FrameworkElement content = text.Align(HorizontalAlignment.Center);
+        if (icon != null)
+        {
+            var row = Ui.HStack(8, icon, text.Grow());
+            row.Stretch = false;
+            row.HorizontalAlignment = HorizontalAlignment.Center;
+            content = row;
+        }
+        var b = Ui.Button(content, onClick, Colors.Transparent, 18, 18, 8, enabled, stroke: (color?.WithAlpha(0.5)) ?? Hair2);
         b.MinHeight = height;
         return Named(b, label);
     }
@@ -179,7 +223,7 @@ public static class D
     public static Button Small(string label, Action onClick, Color? color = null, bool filled = false, bool enabled = true)
     {
         var c = color ?? Ink0;
-        var b = Ui.Button(Ui.Text(label, 14, filled ? Bg : c, Forge.W.Bold, display: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center),
+        var b = Ui.Button(Ui.Text(label, 14, filled ? OnTeal : c, Forge.W.Bold, ui: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center),
             onClick, filled ? c : c.WithAlpha(0.06), 12, 16, 6, enabled, stroke: filled ? null : c == Ink0 ? Hair2 : c.WithAlpha(0.45));
         return Named(b, label);
     }
@@ -187,7 +231,7 @@ public static class D
     /// <summary>A text link button (no frame), 44 high.</summary>
     public static Button Link(string label, Action onClick, Color? color = null)
     {
-        var b = Ui.Button(Ui.Text(label, 14, color ?? Teal, Forge.W.Bold, display: true), onClick, Colors.Transparent, 10, 8, 6);
+        var b = Ui.Button(Ui.Text(label, 14, color ?? Teal, Forge.W.Bold, ui: true), onClick, Colors.Transparent, 10, 8, 6);
         return Named(b, label);
     }
 
@@ -201,7 +245,7 @@ public static class D
         return Named(b, name);
     }
 
-    /// <summary>A segmented control: the options in a raised track, the chosen one on interact with ink0 text.</summary>
+    /// <summary>A switch of two or three options (Speed | Stays fast; a length): a card-coloured track, the chosen one mint at 16 % with mint words, each 44 high.</summary>
     public static FrameworkElement Segmented<T>(IReadOnlyList<(T value, string label)> options, T selected, Action<T> pick, double height = 44)
     {
         var row = Ui.HStack(4);
@@ -209,20 +253,20 @@ public static class D
         {
             bool on = EqualityComparer<T>.Default.Equals(value, selected);
             var v = value;
-            var b = Ui.Button(Ui.Text(label, 14, on ? Ink0 : Ink1, Forge.W.Bold, display: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center),
-                () => pick(v), on ? Interact : Colors.Transparent, 12, 12, 6);
-            b.MinHeight = height - 8;
+            var b = Ui.Button(Ui.Text(label, 15, on ? Teal : Ink1, Forge.W.Bold, ui: true, wrap: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center),
+                () => pick(v), on ? Teal.WithAlpha(0.16) : Colors.Transparent, 14, 12, 6);
+            b.MinHeight = height;
             AutomationProperties.SetName(b, label + (on ? ", selected" : ""));
             row.Children.Add(b.Grow());
         }
-        var track = Ui.Box(row, Raised, 16, 4, Hair);
+        var track = Ui.Box(row, Surface, 18, 4, Hair);
         return track;
     }
 
     /// <summary>A filter chip: full round, hair2 border; selected teal 12 % with teal text.</summary>
     public static Button FilterChip(string label, bool on, Action pick)
     {
-        var b = Ui.Button(Ui.Text(label, 13, on ? Teal : Ink1, Forge.W.Bold, display: true), pick, on ? Teal.WithAlpha(0.12) : Colors.Transparent,
+        var b = Ui.Button(Ui.Text(label, 13, on ? Teal : Ink1, Forge.W.Bold, ui: true), pick, on ? Teal.WithAlpha(0.12) : Colors.Transparent,
             999, 14, 6, stroke: on ? Teal.WithAlpha(0.5) : Hair2);
         b.MinHeight = 36;
         b.Margin = new Thickness(0, 0, 8, 8);
@@ -251,34 +295,38 @@ public static class D
         return r;
     }
 
-    /// <summary>A labelled value tile (the stress result's, the running screen's): eyebrow, mono value, caption.</summary>
+    /// <summary>A small labelled value tile (a card of radius 18): the label in the quiet ink, the value in Space Grotesk 22, an optional caption under it.</summary>
     public static Border Tile(string label, string value, string? caption = null, Color? valueColor = null)
     {
-        var col = Ui.VStack(6, Eyebrow(label), Mono(value, 26, valueColor ?? Ink0, Forge.W.Bold));
+        var col = Ui.VStack(2, Ui.Text(label, 12, Ink2, Forge.W.Medium, ui: true, wrap: true), Num(value, 22, valueColor));
         if (caption != null) col.Children.Add(Caption(caption, 12, Ink2));
-        return Card(col, 16);
+        return Card(col, 12, radius: 18).Also(b => b.Padding = new Thickness(16, 12, 16, 12));
     }
 
-    /// <summary>A header bar for screens over the tabs: close on the left, a title in the middle, actions on the right.</summary>
+    /// <summary>
+    /// A header bar for screens over the tabs: a back button (a 44 × 44 chevron, named "Back") at the left, the title in Space Grotesk 20 beside it
+    /// and any actions at the right. Its row is 44 high at least and its title wraps, so a large font never clips it.
+    /// </summary>
     public static FrameworkElement Header(Action onClose, string title, params UIElement[] right)
     {
-        var g = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        var g = new Grid { Margin = new Thickness(-8, 0, 0, 4), MinHeight = 44 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var close = Icon("✕", "Close", onClose, 15);
-        g.Children.Add(close);
-        var t = Ui.Text(title, 15, Ink0, Forge.W.Bold, display: true, align: TextAlignment.Center);
+        var back = Ui.Button(Icons.Of(Icons.ChevronLeft, Ink0, 24, 2), onClose, Colors.Transparent, 12, 0, 0);
+        back.Width = 44; back.Height = 44;
+        back.ToolTip = "Back";
+        Named(back, "Back");
+        g.Children.Add(back);
+        var t = Ui.Text(title, 20, Ink0, Forge.W.Bold, display: true, wrap: true);
         t.VerticalAlignment = VerticalAlignment.Center;
-        t.Margin = new Thickness(12, 0, 12, 0);
+        t.Margin = new Thickness(4, 0, 12, 0);
         Grid.SetColumn(t, 1);
         g.Children.Add(t);
         var r = Row(8, right);
         r.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetColumn(r, 2);
         g.Children.Add(r);
-        // keep the title centred: the left column as wide as the right
-        r.SizeChanged += (_, _) => close.Margin = new Thickness(0, 0, Math.Max(0, r.ActualWidth - close.ActualWidth), 0);
         return g;
     }
 

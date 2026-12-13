@@ -89,7 +89,7 @@ final class MyRunsTests: XCTestCase {
         XCTAssertEqual(h.otherPhone, 1)
         XCTAssertEqual(h.best?.id, mine.id)               // the other phone's 40,000 is not this phone's best
         XCTAssertEqual(MyRuns.footnotes(h), [
-            "1 earlier run used an older version of the benchmark, so it isn't shown: its score doesn't compare.",
+            "1 earlier run used an older version of the speed test, so it isn't shown: its score doesn't compare.",
             "1 run was made on another phone (restored from a backup), so it isn't shown.",
             "Your runs are kept only on this phone: the last 100."])
     }
@@ -97,7 +97,7 @@ final class MyRunsTests: XCTestCase {
     func testPluralFootnotesAndTheMacWording() {
         let h = build([run(1, version: 3), run(2, version: 2), run(3, model: "A"), run(4, model: "B")])
         XCTAssertEqual(MyRuns.footnotes(h, device: "Mac"), [
-            "2 earlier runs used an older version of the benchmark, so they aren't shown: their scores don't compare.",
+            "2 earlier runs used an older version of the speed test, so they aren't shown: their scores don't compare.",
             "2 runs were made on another Mac (restored from a backup), so they aren't shown.",
             "Your runs are kept only on this Mac: the last 100."])
     }

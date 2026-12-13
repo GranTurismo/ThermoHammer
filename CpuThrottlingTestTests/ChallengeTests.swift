@@ -90,7 +90,7 @@ final class ChallengeTests: XCTestCase {
     func testCardTextsAndAnalytics() {
         XCTAssertEqual(Challenge.cardText(opponent: "Mac (M5)", total: "82,380", noun: "phone"),
                        "Mac (M5) scored 82,380. Can your phone beat it?")
-        XCTAssertEqual(Challenge.friendText, "A friend challenged you. Run the benchmark to answer.")
+        XCTAssertEqual(Challenge.friendText, "A friend challenged you. Take the speed test to answer.")
         XCTAssertEqual(Challenge.marginPct(-0.214), -21)
         XCTAssertEqual(Challenge.marginPct(0.125), 13)
         XCTAssertEqual(Challenge.marginPct(0.004), 0)

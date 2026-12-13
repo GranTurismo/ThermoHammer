@@ -89,7 +89,7 @@ fun ServerErrorOverlay(errorMessage: String, onCancel: () -> Unit, onRunOffline:
 /** A finished stress test while offline: a chance to connect before the result, or keep it to send later. */
 @Composable
 fun ConnectionRequestOverlay(onTurnedOn: () -> Unit, onSubmitLater: () -> Unit) = EndScreen(
-    KitIcons.check, Forge.teal, "Your stress test is done",
+    KitIcons.check, Forge.teal, "Your heat test is done",
     "You're offline. Turn on Wi-Fi or mobile data now to send it to the rankings, or keep it on this phone and send it later.",
     actions = {
         PrimaryAction("I turned it on", onTurnedOn)
@@ -100,7 +100,7 @@ fun ConnectionRequestOverlay(onTurnedOn: () -> Unit, onSubmitLater: () -> Unit) 
 /** A test that could not be scored (e.g. the GPU failed to build a scene): the run ends without a score. */
 @Composable
 fun BenchmarkErrorOverlay(message: String, onDismiss: () -> Unit) = EndScreen(
-    KitIcons.alert, Forge.amber, "The benchmark stopped",
+    KitIcons.alert, Forge.amber, "The speed test stopped",
     "A test couldn't run on this phone, so there's no score this time.\n\n$message",
     actions = { PrimaryAction("Close", onDismiss) }
 )

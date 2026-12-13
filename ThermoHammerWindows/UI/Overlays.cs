@@ -70,7 +70,7 @@ public sealed class PreflightOverlay : Grid, IDisposable
         list.Content = D.Card(Ui.VStack(12, D.Row(10, new Spinner(D.Teal, 20), D.Caption("Checking this PC…", 14))));
         ShowStart(false);
         var col = Ui.VStack(18,
-            D.Header(onCancel, benchmark ? "Benchmark" : "Stress test"),
+            D.Header(onCancel, benchmark ? "Speed test" : "Heat test"),
             D.H1("Before we start"),
             D.Body($"A fair result needs a cool {ShareLinks.Device} on its normal settings. Here is what we see."),
             list,
@@ -82,7 +82,7 @@ public sealed class PreflightOverlay : Grid, IDisposable
     }
 
     private void ShowStart(bool canRun) =>
-        start.Content = D.Primary(benchmark ? "Start benchmark" : "Start stress test", onProceed, enabled: canRun, height: 64);
+        start.Content = D.Primary(benchmark ? "Start the speed test" : "Start the heat test", onProceed, enabled: canRun, height: 64);
 
     private async Task Poll()
     {
@@ -194,27 +194,33 @@ public sealed class HoldToAbort : Instrument
 }
 
 /// <summary>
-/// The stress test's result (Stress.dc.html): how much of its speed it kept, the speed over time with the first slowdown, the tiles the
-/// run can truthfully fill, what it recorded, the submit; share, present, export, and Compare on the rankings' stress board. When it lost
-/// speed while it was still cool, the way to Find my lost speed.
+/// The heat test's result (Heat.dc.html): one block — a pill (Holds up well · Slows a little · Slows a lot), how much of its speed it kept
+/// after how long, "Speed over time" (mint until it starts slowing, ember after), the tiles the run can truthfully fill (Slows from, Hottest),
+/// the status row ("Added to the rankings · Change") and See rankings / Run again. Below it, what it recorded, the numbers, share, present,
+/// export, and Compare on the rankings' stress board; when it lost speed while it was still cool, the way to Find my lost speed comes
+/// right under the tiles.
 /// </summary>
 public sealed class VerdictOverlay : Grid
 {
     private readonly ContentControl status = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Func<Task> onSubmit;
-    private readonly bool canSubmit, verified;
+    private readonly Action onChange;
+    private readonly bool verified;
+    private bool submitted, submitting;
+    private string? error;
 
     /// <summary>
     /// [stamps]/[minutes]: the run's samples and its length; [onFindSpeed] non-null: it slowed down while cool (SpeedMath.SlowedWhileCool);
-    /// [onCompare]: the rankings' stress board.
+    /// [onCompare]: the rankings' stress board; [onRunAgain]: the same test once more (its before-we-start screen).
     /// </summary>
     public VerdictOverlay(Scorecard sc, bool canSubmit, Func<Task> onSubmit, Action onDismiss, Action? onShare = null, Action? onPresent = null,
         Action? onExport = null, Action? onFindSpeed = null, IReadOnlyList<StampV2>? stamps = null, int minutes = 5, string? threading = null,
-        Action? onCompare = null)
+        Action? onCompare = null, Action? onRunAgain = null)
     {
         this.onSubmit = onSubmit;
-        this.canSubmit = canSubmit;
         verified = sc.IsVerified;
+        // Change: the switch lives on My PC
+        onChange = () => { onDismiss(); Sheets.CloseAll(); Nav.ToMyPc(); };
         Background = D.Bg.Brush();
         stamps ??= [];
         int kept = (int)Math.Round(sc.DeliveredCapacity);
@@ -222,46 +228,68 @@ public sealed class VerdictOverlay : Grid
             .Select(p => (p.Seconds, p.Percent)).ToList();
         int? slowdown = StressSlowdown.FirstSec(stamps.Select(s => (s.ElapsedMs, (double)s.IpsTotal)).ToList());
         int ranMin = stamps.Count > 0 ? Math.Max(1, (int)Math.Round(stamps[^1].ElapsedMs / 60000.0)) : minutes;
+        double covered = stamps.Count > 0 ? stamps[^1].ElapsedMs / 1000.0 : 0;
+        bool allCores = threading != "1 thread";
 
-        var header = D.Header(onDismiss, "Stress test", onShare != null ? D.Small("Share", onShare) : new FrameworkElement());
-        var col = Ui.VStack(18, header,
-            D.Eyebrow($"{minutes} min · CPU · {threading ?? "multi-thread"} · {PcHealth.Name()}"),
-            D.H1($"Keeps {kept}% of its speed after {ranMin} minute{(ranMin == 1 ? "" : "s")}", 31));
+        var verdict = HeatWords.Verdict(sc.DeliveredCapacity);
+        var tone = verdict switch { HeatVerdict.HoldsUp => D.Teal, HeatVerdict.SlowsALittle => D.Amber, _ => D.Ember };
+        var col = Ui.VStack(18, D.Header(onDismiss, "Heat test result"), D.Pill(HeatWords.Pill(verdict), tone).Align(HorizontalAlignment.Center));
+        col.MaxWidth = 560;
+        var big = new FitText(Ui.Text($"{kept}%", 96, D.Ink0, Forge.W.Bold, display: true, align: TextAlignment.Center)) { Max = 96, Min = 56, HorizontalAlignment = HorizontalAlignment.Center };
+        col.Children.Add(big);
+        col.Children.Add(Ui.Text(HeatWords.KeptLine(ranMin, allCores), 18, D.Ink1, ui: true, wrap: true, align: TextAlignment.Center));
+        // Speed over time
+        var chartHead = D.Row(8, Ui.Text("Speed over time", 18, D.Ink0, Forge.W.Bold, display: true).Grow(), Ui.Text("Higher is better", 13, D.Ink2, ui: true));
+        col.Children.Add(D.Card(Ui.VStack(10, chartHead, new HeatChart(curve, ranMin * 60, slowdown)), 16));
+        // the tiles it can fill truthfully: when it starts slowing and how hot the system said it got (Windows reports a level, not a temperature);
+        // no battery tile — a Windows heat test records none
+        var tiles = new List<FrameworkElement>();
+        if (slowdown is { } sl) tiles.Add(D.Tile("Slows from", HeatWords.Minutes(sl)));
+        else if (covered >= 70) tiles.Add(D.Tile("Slows from", "Never"));
+        if (stamps.Count > 0) tiles.Add(D.Tile("Hottest", HeatWords.Hottest((ThermalLevel)Math.Clamp(stamps.Max(x => x.ThermalState), 0, 3))));
+        if (tiles.Count > 0)
+        {
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = tiles.Count };
+            for (int t = 0; t < tiles.Count; t++) { tiles[t].Margin = new Thickness(t == 0 ? 0 : 6, 0, t == tiles.Count - 1 ? 0 : 6, 0); grid.Children.Add(tiles[t]); }
+            col.Children.Add(grid);
+        }
+        if (onFindSpeed != null)
+            col.Children.Add(D.Card(D.Row(14, Ui.VStack(4, D.Title("It slowed down while it was still cool"),
+                D.Caption("That's usually a power setting, not heat.", 13)).Grow(), D.Small("Find my lost speed", onFindSpeed, D.Amber)), 18, D.Amber.WithAlpha(0.4)));
+        // where it stands on the board, then the two buttons
+        Show();
+        Loaded += (_, _) => { NetworkMonitor.Shared.Changed += Show; Show(); };
+        Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= Show;
+        col.Children.Add(Ui.Box(status, D.Surface, 20, 0, D.Hair));
+        col.Children.Add(Ui.VStack(12,
+            D.Primary("See rankings", () => { onDismiss(); onCompare?.Invoke(); }),
+            onRunAgain != null ? D.Secondary("Run again", onRunAgain) : null).Pad(0, 6, 0, 0));
+        // below: what it recorded, the numbers, and the tools
+        col.Children.Add(D.Title("More about this run", 18).Pad(4, 14, 0, 0));
         var chips = new List<UIElement>();
         foreach (var f in ValidityFlag.Names(sc.ValidityFlags))
             chips.Add(D.Chip(char.ToUpperInvariant(f[0]) + f[1..].ToLowerInvariant(), f == "NO CLOCK DATA" ? null : D.Amber));
         chips.Add(D.Chip(sc.IsVerified ? "Verified" : "Unverified", sc.IsVerified ? null : D.Amber));
+        chips.Add(D.Chip($"{minutes} min"));
+        chips.Add(D.Chip(allCores ? "All cores" : "One core"));
         chips.Add(D.Chip(DeviceInfo.OsLabel(DeviceInfo.OsPlatform, DeviceInfo.OsVersion)));
-        col.Children.Add(D.Chips(chips));
-        if (onFindSpeed != null)
-            col.Children.Add(D.Card(D.Row(14, Ui.VStack(4, D.Title("It slowed down while it was still cool"),
-                D.Caption("That's usually a power setting, not heat.", 13)).Grow(), D.Small("Find my lost speed", onFindSpeed, D.Amber)), 18, D.Amber.WithAlpha(0.4)));
-        col.Children.Add(D.Card(Ui.VStack(12, new SpeedChart(curve, ranMin, slowdown),
-            D.Row(16, D.Row(6, D.Dot(D.Teal), D.Caption("Speed, % of its starting speed", 12, D.Ink1)),
-                slowdown != null ? D.Row(6, D.Mono("┆", 13, D.Amber), D.Caption("First slowdown", 12, D.Ink1)) : null))));
-        // the tiles it can fill truthfully: Windows records no temperature or battery use in a stress run
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = slowdown != null ? 2 : 1 };
-        tiles.Children.Add(D.Tile("Stability", $"{sc.DeliveredCapacity:0.0}%", "average speed ÷ starting speed", Ramp.ForCapacity(sc.DeliveredCapacity)).Pad(0, 0, slowdown != null ? 6 : 0, 0));
-        if (slowdown is { } s) tiles.Children.Add(D.Tile("First slowdown", StressSlowdown.Clock(s), "min:sec in · below 90% for 10 s").Pad(6, 0, 0, 0));
-        col.Children.Add(tiles);
+        col.Children.Add(D.Card(Ui.VStack(10, D.Body($"{PcHealth.Name()} · stability {sc.DeliveredCapacity:0.0}% (average speed ÷ starting speed)", 14, D.Ink1), D.Chips(chips)), 18));
         col.Children.Add(Details(sc));
-        ShowSubmit();
-        col.Children.Add(status);
         var tools = new WrapPanel();
-        if (onPresent != null) tools.Children.Add(D.Small("Present", onPresent).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        void Tool(string label, Action act) => tools.Children.Add(D.Small(label, act).Also(b => b.Margin = new Thickness(0, 0, 8, 8)));
+        if (onShare != null) Tool("Share", onShare);
+        if (onPresent != null) Tool("Present", onPresent);
+        if (onExport != null) Tool("Export CSV", onExport);
+        if (onCompare != null) Tool("⇄ Compare two runs", () => { onDismiss(); onCompare(); });
         if (tools.Children.Count > 0) col.Children.Add(tools);
-        var actions = Ui.HStack(12);
-        if (onExport != null) actions.Children.Add(D.Secondary("Export CSV", onExport).Grow());
-        actions.Children.Add(D.Primary("Compare", () => { onDismiss(); onCompare?.Invoke(); }).Grow());
-        col.Children.Add(actions);
-        Children.Add(D.Page(col, 760));
+        Children.Add(D.Page(col, 560));
     }
 
     /// <summary>The scorecard's other numbers, as before: starting speed, the end of the run, the lowest, the old onset, time throttled, confidence.</summary>
     private static FrameworkElement Details(Scorecard sc)
     {
         FrameworkElement Line(string label, string value) => D.Row(8, D.Caption(label, 13).Grow(), D.Mono(value, 13, D.Ink0, Forge.W.Bold));
-        return D.Card(Ui.VStack(10, D.Eyebrow("The numbers"),
+        return D.Card(Ui.VStack(10, D.Title("The numbers", 15),
             D.Rows(
             [
                 Line("Starting speed (calibrated)", $"{(int)(sc.BaselineIps / 1000)}K it/s"),
@@ -276,17 +304,26 @@ public sealed class VerdictOverlay : Grid
     /// <summary>Submits the run, as if the button was pressed (the connection overlay's Retry).</summary>
     public void Submit() => _ = onSubmit();
 
-    private void ShowSubmit() => status.Content = !verified
-        ? D.Caption($"Only verified runs go to the rankings. This one is kept on this {ShareLinks.Device} for your own comparisons.", 13)
-        : canSubmit
-        ? D.Row(12, D.Small("Add to rankings", () => _ = onSubmit(), D.Teal),
-            D.Caption($"Adds this run to the public rankings: the {ShareLinks.Device}'s model and its curve, nothing about you.", 12, D.Ink2).Grow())
-        : D.Caption($"No internet connection. The run is saved on this {ShareLinks.Device} — add it from Rankings › Stress test when you're online.", 13, D.Amber);
+    /// <summary>The status row from where the run stands: on the board, going there, failed, or why it is not going.</summary>
+    private void Show()
+    {
+        bool online = NetworkMonitor.Shared.IsConnected;
+        // a heat test finished offline is saved on this PC and added from the rankings' list: nothing sends it by itself later
+        var s = ResultStatus.Of(submitted, submitting, error != null, complete: true, verified, online, autoSends: AutoSendUi.SendsByItself && online);
+        var row = RankStatusRow.View(s, s.Text, onChange, () => _ = onSubmit(), canSend: !submitting);
+        var col = Ui.VStack(0, row);
+        if (!submitted && error != null) col.Children.Add(D.Caption("⚠ " + error, 13, D.EmberText).Pad(18, 0, 18, 12));
+        else if (!submitted && !online && verified)
+            col.Children.Add(D.Caption($"Saved on this {ShareLinks.Device}. Add it from Rankings › Stays fast when you're online.", 12, D.Ink2).Pad(18, 0, 18, 12));
+        status.Content = col;
+    }
 
-    public void SetSubmitting() => status.Content = D.Row(10, new Spinner(D.Teal, 20), D.Caption("Adding to the rankings…", 13));
-    public void SetSubmitted(string msg) => status.Content = D.Row(10, Ui.Text("✓", 16, D.Teal, Forge.W.Bold), D.Title(msg, 16, D.Teal));
-    public void SetError(string err) => status.Content = Ui.VStack(8, D.Caption("⚠ " + err, 13, D.EmberText),
-        D.Small("Try again", () => _ = onSubmit(), D.Teal).Align(HorizontalAlignment.Left));
+    public void SetSubmitting() { submitting = true; error = null; Show(); }
+
+    /// <summary>The run is on the board ([msg] is the old wording, "In the rankings"; the status row says "Added to the rankings").</summary>
+    public void SetSubmitted(string msg) { submitting = false; submitted = true; error = null; Show(); }
+
+    public void SetError(string err) { submitting = false; error = err; Show(); }
 }
 
 /// <summary>A stress test stopped by hand before it measured anything.</summary>
@@ -296,7 +333,7 @@ public sealed class AbortOverlay : Grid
     {
         Background = Color.FromArgb(200, 0, 0, 0).Brush();
         var card = Overlays.Card(Ui.VStack(14,
-            D.Title("Stress test stopped", 20),
+            D.Title("Heat test stopped", 20),
             D.Mono($"{(int)elapsed / 60}:{(int)elapsed % 60:00} recorded", 22, D.Ink0, Forge.W.Bold),
             D.Body("Partial data is kept but marked as a short run."),
             D.Primary("OK", onDismiss, height: 48)), 380);

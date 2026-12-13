@@ -300,7 +300,7 @@ private fun CauseCard(c: SpeedCheck.Cause, onOpenSettings: (() -> Unit)?) {
 
 @Composable
 private fun Notices(busy: Boolean, error: String?) {
-    if (busy) Text("A benchmark or stress test is running. The check can start when it has finished.",
+    if (busy) Text("A speed test or heat test is running. The check can start when it has finished.",
         style = Kit.body(13f, Forge.amber))
     if (error != null) Text("The check didn't finish: $error", style = Kit.body(13f, Forge.amber))
 }

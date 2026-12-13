@@ -27,8 +27,8 @@ public sealed class UpdateImpactCard : Grid
     {
         string now = p.NowOsVersion != p.Last.OsVersion || string.IsNullOrEmpty(p.NowOsBuild) ? p.NowOsVersion : $"{p.NowOsVersion} ({p.NowOsBuild})";
         var col = Ui.VStack(12,
-            D.Row(8, D.Dot(D.Ice), D.Eyebrow("Update detected · stress test", D.Ice)),
-            D.Title($"Windows {now} is new since your last stress test", 17),
+            D.Row(8, D.Dot(D.Ice), D.Eyebrow("Update detected · heat test", D.Ice)),
+            D.Title($"Windows {now} is new since your last heat test", 17),
             D.Caption($"Your last one kept {p.Last.Capacity:0.0}% of its speed ({Settings(p.Last)}, {Date(p.Last.Timestamp)}). " +
                 $"Run the same test to see whether the update changed how your {ShareLinks.Device} holds up under load.", 13),
             D.Row(10, D.Small("Run the same test", () => retest(p.Last), D.Teal, filled: true), D.Link("Not now", dismiss, D.Ink1)));
@@ -42,7 +42,7 @@ public sealed class UpdateImpactCard : Grid
         {
             UpdateImpact.Verdict.Slower => "Lower after the update", UpdateImpact.Verdict.Faster => "Higher after the update", _ => "No clear change",
         };
-        var head = Ui.HStack(8, D.Eyebrow("Stress test · after the update").Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(),
+        var head = Ui.HStack(8, D.Eyebrow("Heat test · after the update").Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(),
             D.Icon("✕", "Dismiss", dismiss, 13));
         var sides = Ui.HStack(12, Side("Before", c.Before, false).Grow(), Ui.Text("→", 18, D.Ink2).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
             Side("After", c.After, true).Grow());

@@ -60,7 +60,7 @@ fun PreflightScreen(
             if (report != null && !report.canRun && !checking) {
                 Text("Fix the rows marked “Needed” to start.", style = Kit.body(13f, Forge.amber))
             }
-            PrimaryAction(if (benchmark) "Start benchmark" else "Start stress test", onProceed, enabled = enabled)
+            PrimaryAction(if (benchmark) "Start the speed test" else "Start the heat test", onProceed, enabled = enabled)
         }
     ) {
         H1("Before we start")

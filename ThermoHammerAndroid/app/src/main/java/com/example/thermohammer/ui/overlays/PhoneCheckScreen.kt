@@ -92,8 +92,8 @@ fun PhoneCheckScreen(
                     Text(when (state) {
                             Verdict.State.NONE -> if (isNetworkConnected) "Couldn't reach our server to compare" else "Connect to compare with other units"
                             Verdict.State.FIRST -> if (serverId != null) "First of its model on the board" else "No others of this model yet"
-                            else -> if (others == 1) "Compared with 1 verified run of this model"
-                                else "Compared with %,d verified runs of this model".fmt(others)
+                            else -> if (others == 1) "Compared with 1 other test of this model"
+                                else "Compared with %,d other tests of this model".fmt(others)
                         }, style = Kit.body(13f))
                 }
             }
@@ -118,7 +118,7 @@ fun PhoneCheckScreen(
             }
             facts?.sustained?.let { (kept, minutes) ->
                 RowDivider()
-                CheckLine("Sustained speed", "keeps %.0f%% after %d min".format(kept, minutes), "stress test")
+                CheckLine("Sustained speed", "keeps %.0f%% after %d min".format(kept, minutes), "heat test")
             }
         }
 
@@ -168,14 +168,14 @@ private fun CheckLine(name: String, value: String, note: String?, dot: androidx.
 /** The phone check before there is a run to certify: it needs a full, verified benchmark of this phone. */
 @Composable
 fun PhoneCheckEmpty(device: String, hasRuns: Boolean, onRunBenchmark: () -> Unit, onDismiss: () -> Unit) {
-    KitScreen(title = "Phone check", onClose = onDismiss, bottom = { PrimaryAction("Run benchmark", onRunBenchmark) }) {
+    KitScreen(title = "Phone check", onClose = onDismiss, bottom = { PrimaryAction("Start the speed test", onRunBenchmark) }) {
         H1("Before you buy or sell", size = 26f)
-        Text("The phone check is a report of one full, verified benchmark of this $device, compared with other units of the " +
+        Text("The phone check is a report of one full speed test of this $device, compared with other units of the " +
             "same model. A buyer scans its QR code to see the server's copy.", style = Kit.body())
         KitCard {
-            Text(if (hasRuns) "None of the runs on this phone is complete and verified yet" else "No benchmark on this phone yet",
+            Text(if (hasRuns) "None of the runs on this phone is complete and verified yet" else "No speed test on this phone yet",
                 style = Kit.title(15f))
-            Text("Run the benchmark with the phone unplugged, battery saver off and nothing else open. It takes a few minutes.",
+            Text("Run the speed test with the phone unplugged, battery saver off and nothing else open. It takes a few minutes.",
                 style = Kit.body(14f))
         }
     }

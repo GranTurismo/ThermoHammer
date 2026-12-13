@@ -11,18 +11,32 @@ struct HardwareCard: View {
     var body: some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Hardware").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                Text("Hardware").font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                    HStack(alignment: .top) {
-                        Text(r.label).font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
-                        Spacer(minLength: 12)
-                        Text(r.value).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(Forge.ink0).multilineTextAlignment(.trailing)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+                HardwareRows(rows: rows)
             }
-            .dsCard(padding: 16, radius: 18)
+            .dsCard(padding: 16)
+        }
+    }
+}
+
+/** The rows alone: a hairline above each, the label quiet on the left, the value on the right (40 high, as drawn). */
+struct HardwareRows: View {
+    let rows: [BenchmarkDetail.Row]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                Rectangle().fill(DS.divider).frame(height: 1)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(r.label).bodyFont(14).foregroundColor(Forge.ink2)
+                    Spacer(minLength: 12)
+                    Text(r.value).bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0).multilineTextAlignment(.trailing)
+                }
+                .padding(.vertical, 9)
+                .frame(minHeight: 40)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 }

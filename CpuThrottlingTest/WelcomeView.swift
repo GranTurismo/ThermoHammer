@@ -41,7 +41,7 @@ struct WelcomeView: View {
                     body: "Every run is compared with other units of your model and with your own past runs. If it's slower, you find out why: heat, background apps, full storage or an update.",
                     accent: DS.amber, art: 4),
         WelcomePage(kicker: "5 · The heat test", title: "See when it starts to throttle",
-                    body: "The stress test hammers the chip for 5 to 30 minutes and charts every second: when it slows down, how far, and what caused it.",
+                    body: "The heat test hammers the chip for 5 to 30 minutes and charts every second: when it slows down, how far, and what caused it.",
                     accent: DS.emberText, art: 5),
     ]
 

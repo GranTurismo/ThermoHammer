@@ -4,7 +4,8 @@
     Unit tests for the Windows app's pure logic — the benchmark's scoring and signed payload, share links and texts, CSV export, the
     stress curve, the speed check, the benchmark's update impact, the record's section scores, MY RUNS' history, the result's verdict, highlights and
     challenges (links, texts, the server's answers), auto-send's rule and the store-rating ask, the device specs (core layout, the SMBIOS memory
-    table, the clock peak, the specs' wording and JSON). The app itself is WPF and only builds
+    table, the clock peak, the specs' wording and JSON), the simpler design's words and numbers (Home's status line, the running steps, the
+    result's bar and status row, the heat verdict and chart, the rankings' short list, My PC's sparkline). The app itself is WPF and only builds
     for Windows, so the tests compile just the engine files with no Windows calls in them (linked below) on plain .NET: `dotnet test` on a Mac works too.
   -->
   <PropertyGroup>
@@ -35,6 +36,7 @@
     <Compile Include="..\Engine\ResultVerdict.cs" Link="Engine\ResultVerdict.cs" />
     <Compile Include="..\Engine\ReviewPolicy.cs" Link="Engine\ReviewPolicy.cs" />
     <Compile Include="..\Engine\RunCsv.cs" Link="Engine\RunCsv.cs" />
+    <Compile Include="..\Engine\SimpleDesign.cs" Link="Engine\SimpleDesign.cs" />
     <Compile Include="..\Engine\ShareLinks.cs" Link="Engine\ShareLinks.cs" />
     <Compile Include="..\Engine\Smbios.cs" Link="Engine\Smbios.cs" />
     <Compile Include="..\Engine\SpeedCheckLogic.cs" Link="Engine\SpeedCheckLogic.cs" />

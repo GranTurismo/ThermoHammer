@@ -8,11 +8,14 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MY PC (Timeline.dc.html) — this PC over time: its benchmark totals, one point
-// per run (hollow amber where power saving was on), a marker where Windows
-// changed, what the update changed (diverging bars), every run kept on this PC
-// (MY RUNS: open its result, add it to the rankings, open its page), and the PC
-// check. The history the app keeps — nothing here is uploaded.
+// MY PC (MyPhone.dc.html) — this PC and how it has scored. First: its card (name,
+// Windows and chip, and the saved hardware rows: Cores, Max clock, Base clock,
+// RAM with its type and speed), "Your scores" (a score line, the best, the last
+// three runs — a tap opens its result) and the share switch. Below that, for
+// whoever wants more: the detailed chart (hollow amber where power saving was on,
+// a marker where Windows changed), what the update changed, the PC check, every
+// run kept on this PC (open its result, add it to the rankings, open its page).
+// The history the app keeps — nothing here is uploaded unless the switch is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>Where the screens go when one asks for another tab or an earlier run (set by the main window).</summary>
@@ -52,23 +55,25 @@ public sealed class MyRunsView : ContentControl, IDisposable
     {
         double offset = (Content as ScrollViewer)?.VerticalOffset ?? 0;
         var h = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model);
-        var col = Ui.VStack(18);
-        var first = h.Chronological.FirstOrDefault()?.Record;
-        col.Children.Add(Ui.VStack(8, D.H1($"My {ShareLinks.Device}"),
-            D.Mono(h.Rows.Count == 0 ? PcHealth.Name(ModelStatsCache.Current)
-                : $"{PcHealth.Name(ModelStatsCache.Current)} · {h.Rows.Count} run{(h.Rows.Count == 1 ? "" : "s")} since {first!.Timestamp.ToString("MMMM", CultureInfo.InvariantCulture)}", 13)));
+        var col = Ui.VStack(16);
+        col.Children.Add(D.H1($"My {ShareLinks.Device}"));
         // this PC's cores, clocks and memory; the clock is the highest any run kept here has seen
         int? fastest = h.Rows.Select(r => r.Record.Specs?.CpuMaxMhz).Where(m => m is > 0).Max();
-        if (HardwareCard.Of(SpecsText.Rows(DeviceInfo.ReadSpecs(fastest))) is { } hardware) col.Children.Add(hardware);
+        col.Children.Add(DeviceCard(SpecsText.Rows(DeviceInfo.ReadSpecs(fastest))));
         if (h.Rows.Count == 0)
         {
-            col.Children.Add(D.Card(Ui.VStack(12, D.Title("No benchmark runs yet", 18),
-                D.Body($"Run the benchmark and every result is kept here, so you can see how your {ShareLinks.Device} does over time — and what a Windows update changed."),
-                D.Small("Run benchmark", Nav.RunBenchmark, D.Teal, filled: true).Align(HorizontalAlignment.Left))));
+            col.Children.Add(D.Card(Ui.VStack(12, D.Title("No speed tests yet", 18),
+                D.Body($"Run the speed test and every result is kept here, so you can see how your {ShareLinks.Device} does over time — and what a Windows update changed."),
+                D.Small("Start the speed test", Nav.RunBenchmark, D.Teal, filled: true).Align(HorizontalAlignment.Left))));
+            col.Children.Add(AutoSendUi.SettingRow());   // sharing results with the rankings: on or off, any time
             foreach (var line in MyRuns.Footnotes(h).SkipLast(1)) col.Children.Add(D.Caption(line, 12, D.Ink2));
         }
         else
         {
+            col.Children.Add(Scores(h));
+            col.Children.Add(AutoSendUi.SettingRow());
+            // what the first screen leaves out
+            col.Children.Add(D.Title("More about your runs", 18).Pad(4, 14, 0, 0));
             col.Children.Add(Chart(h));
             if (BenchmarkUpdateImpact.For(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model, DeviceInfo.OsVersion, DeviceInfo.OsBuild) is BenchmarkUpdateImpact.Comparison c)
                 col.Children.Add(BenchmarkUpdateCard.Impact(c));
@@ -79,10 +84,57 @@ public sealed class MyRunsView : ContentControl, IDisposable
             foreach (var row in h.Rows) col.Children.Add(RunRow(row));
             foreach (var line in MyRuns.Footnotes(h)) col.Children.Add(D.Caption(line, 12, D.Ink2));
         }
-        col.Children.Add(AutoSendUi.SettingRow().Pad(0, 6, 0, 0));   // adding results to the rankings by itself: on or off, any time
-        var page = D.Page(col, 760);
+        var page = D.Page(col, 640);
         Content = page;
         if (offset > 0) page.Loaded += (_, _) => page.ScrollToVerticalOffset(offset);
+    }
+
+    // ── the PC's card and its scores (the first screen) ──
+
+    /// <summary>The PC's name as the board has it, its Windows and chip, then the hardware rows (none when Windows tells nothing).</summary>
+    private static FrameworkElement DeviceCard(IReadOnlyCollection<SpecRow> specs)
+    {
+        var shown = DeviceTitle.Of(ModelStatsCache.Current?.DeviceModel ?? ModelStatsCache.Remembered, DeviceInfo.Manufacturer, DeviceInfo.Model);
+        string line = string.Join(" · ", new[] { shown.Code, Os(DeviceInfo.OsVersion), DeviceInfo.ShortCpu(DeviceInfo.CpuName) }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var col = Ui.VStack(4, D.FitTitle(shown.Title, 26, 20));
+        if (line.Length > 0) col.Children.Add(D.Body(line, 15, D.Ink1));
+        if (HardwareCard.Rows(specs) is { } rows)
+        {
+            col.Children.Add(Ui.Line(D.Divider).Pad(0, 12, 0, 0));
+            col.Children.Add(rows);
+        }
+        return D.Card(col, 20);
+    }
+
+    /// <summary>"Your scores": the line, the best, and the last three runs — each opens its result.</summary>
+    private FrameworkElement Scores(MyRuns.History h)
+    {
+        var head = D.Row(8, D.Title("Your scores", 18).Grow(),
+            h.Best is { } b ? Ui.Text($"Best {b.Score.N0()}", 16, D.Teal, Forge.W.Bold, display: true) : null);
+        var col = Ui.VStack(10, head, new ScoreSpark(h.Chronological.Select(r => (r.Record.Score, r.Record.Timestamp)).ToList()));
+        var rows = Ui.VStack(0);
+        foreach (var (row, i) in h.Rows.Take(3).Select((r, i) => (r, i))) rows.Children.Add(ScoreRow(row, i == 0));
+        col.Children.Add(rows);
+        return D.Card(col, 20);
+    }
+
+    /// <summary>One of the last runs: its date, its score and where it stands; the whole row opens the result.</summary>
+    private static FrameworkElement ScoreRow(MyRuns.Row row, bool first)
+    {
+        var r = row.Record;
+        string date = r.Timestamp.ToString("MMM d", CultureInfo.InvariantCulture);
+        var (badge, word) = row.Status switch
+        {
+            MyRuns.RunStatus.Submitted => (D.Badge("In the rankings", D.Teal), "in the rankings"),
+            MyRuns.RunStatus.NotSubmitted => (D.Badge($"Only on this {ShareLinks.Device}"), $"only on this {ShareLinks.Device}"),
+            _ => (D.Badge("Unverified", D.Amber), "unverified"),
+        };
+        var content = D.Row(12, Ui.Text(date, 15, D.Ink1, ui: true).Size(64), D.Num(r.Score.N0(), 22), Ui.Spacer(), badge);
+        var b = Ui.Button(content, () => Nav.OpenRun(r), Colors.Transparent, 8, 0, 8);
+        b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        b.MinHeight = 52;
+        System.Windows.Automation.AutomationProperties.SetName(b, $"{date}, {r.Score.N0()} points, {word}. Opens the result.");
+        return new Border { Child = b, BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
     }
 
     // ── the score over time ──
@@ -96,7 +148,7 @@ public sealed class MyRunsView : ContentControl, IDisposable
             points.Any(p => p.PowerSaving) ? D.Row(6, new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Stroke = D.Amber.Brush(), StrokeThickness = 2 }, D.Caption("Power saving on", 12, D.Ink1)) : null,
             Enumerable.Range(1, Math.Max(0, points.Count - 1)).Any(i => points[i].Os != null && points[i - 1].Os != null && points[i].Os != points[i - 1].Os)
                 ? D.Row(6, D.Mono("┆", 13, D.Amber), D.Caption("Windows changed", 12, D.Ink1)) : null);
-        return D.Card(Ui.VStack(12, D.Eyebrow("Score over time"), new TotalsChart(points), legend));
+        return D.Card(Ui.VStack(12, D.Eyebrow("Score over time, with power saving and Windows changes"), new TotalsChart(points), legend));
     }
 
     // ── best · latest · runs ──

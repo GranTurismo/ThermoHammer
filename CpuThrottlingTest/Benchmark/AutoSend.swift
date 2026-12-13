@@ -46,8 +46,13 @@ enum AutoSend {
 
     // MARK: words (no platform, store or company names: App Store guideline 2.3.10)
 
-    static let settingLabel = "Add my results to the rankings automatically"
+    static let settingLabel = "Share results with the rankings"
     static let settingHelp = "Your device's model, specs and scores. No name or account."
+
+    /// The line under the switch, for this device's own noun ("iPhone", "iPad", "Mac"); off, where the results stay.
+    static func settingHelp(on: Bool, noun: String) -> String {
+        on ? "Your \(noun)'s model, specs and scores. No name or account." : "Results stay on this \(noun)."
+    }
 }
 
 /**

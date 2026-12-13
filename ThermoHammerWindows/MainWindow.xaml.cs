@@ -12,8 +12,8 @@ using ThermoHammer.UI;
 namespace ThermoHammer;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE MAIN WINDOW — the redesign's three destinations in a left rail (Home,
-// Rankings, My PC), each a centred column (two on a wide window); over them the
+// THE MAIN WINDOW — the three destinations in a left rail (Test, Rankings,
+// My PC), each a centred column (two on a wide window); over them the
 // stress test's live view, Before we start and the stress result, the benchmark
 // stage and its result, and the sheets (PC check, an earlier run, share).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -26,7 +26,7 @@ public partial class MainWindow : Window
     private bool runBenchmark = true;          // the run Before we start is for: benchmark or stress test
     private TestDuration duration = TestDuration.Minutes5;
     private StressThreadingType threading = StressThreadingType.Multi;
-    private int tab;                           // 0 Home · 1 Rankings · 2 My PC
+    private int tab;                           // 0 Test (Home) · 1 Rankings · 2 My PC
 
     // the stress test's live instruments (shown while it runs)
     private readonly ThermalReactor reactor = new();
@@ -206,7 +206,7 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         int on = 1;
         DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));
-        int caption = 0x00170B0B;   // COLORREF 0x00BBGGRR — Forge.Surface #0B1117
+        int caption = 0x00201812;   // COLORREF 0x00BBGGRR — Forge.Surface #121820
         DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));
     }
 
@@ -232,7 +232,7 @@ public partial class MainWindow : Window
         return grid;
     }
 
-    /// <summary>The left rail: the app's mark and name, Home / Rankings / My PC, the connection, Help.</summary>
+    /// <summary>The left rail: the app's mark and name, Test / Rankings / My PC, the connection, Help.</summary>
     private UIElement Rail()
     {
         var icon = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon256.png")), Width = 32, Height = 32 };
@@ -258,13 +258,15 @@ public partial class MainWindow : Window
     private void BuildRail()
     {
         var nav = Ui.VStack(4);
-        (string glyph, string label)[] items = [("⌂", "Home"), ("♛", "Rankings"), ("▣", $"My {ShareLinks.Device}")];
+        // the design's tab bar as a rail: the gauge, the bars and a monitor, mint when current and the quiet ink otherwise
+        (string icon, string label)[] items = [(Icons.Gauge, "Test"), (Icons.Bars, "Rankings"), (Icons.Monitor, $"My {ShareLinks.Device}")];
         for (int i = 0; i < items.Length; i++)
         {
             int index = i;
             bool on = tab == i;
-            var row = D.Row(12, Ui.Text(items[i].glyph, 17, on ? D.Teal : D.Ink2).Size(22), Ui.Text(items[i].label, 16, on ? D.Ink0 : D.Ink1, Forge.W.Bold, display: true));
-            var b = Ui.Button(row, () => ShowTab(index), on ? D.Interact : Colors.Transparent, 12, 12, 10);
+            var color = on ? D.Teal : D.Ink2;
+            var row = D.Row(12, Icons.Of(items[i].icon, color, 22, 1.8), Ui.Text(items[i].label, 16, on ? D.Teal : D.Ink1, Forge.W.Bold, ui: true, wrap: true));
+            var b = Ui.Button(row, () => ShowTab(index), on ? D.Teal.WithAlpha(0.12) : Colors.Transparent, 14, 12, 10);
             b.HorizontalContentAlignment = HorizontalAlignment.Left;
             b.MinHeight = 48;
             AutomationProperties.SetName(b, items[i].label + (on ? ", current" : ""));
@@ -358,6 +360,7 @@ public partial class MainWindow : Window
             RefreshChips();
         }
         RefreshUpdateCard();
+        if (tab == 0 && !live) home?.RefreshStatus();
     }
 
     private bool chipsMeasured, chipsCooldown;
@@ -593,7 +596,9 @@ public partial class MainWindow : Window
             onFindSpeed: slowedCool ? SpeedCheckView.Open : null,
             stamps: stamps, minutes: minutes,
             threading: (run?.TestThreadingType ?? 1) == 0 ? "1 thread" : "all cores",
-            onCompare: () => Nav.ToRankings(true));
+            onCompare: () => Nav.ToRankings(true),
+            // Run again: the same length and load, through the same before-we-start screen
+            onRunAgain: () => { CloseOverlay(); retainedScorecard = null; runBenchmark = false; OpenPreflight(); Refresh(); });
         ShowOverlay(v);
         if (autoSubmit && sc.IsVerified) v.Submit();      // Retry on the connection overlay: the user asked for it
         else AutoSendUi.OnResult(eligible: sc.IsVerified && NetworkMonitor.Shared.IsConnected && run != null, alreadySent: stressServerId != null, send: v.Submit);   // on unless My PC's switch was turned off

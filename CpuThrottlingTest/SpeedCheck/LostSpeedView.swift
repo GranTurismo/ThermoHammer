@@ -94,7 +94,7 @@ struct LostSpeedView: View {
                 }
             }
             .frame(height: 8)
-            Text("\(max(0, SpeedCheck.seconds - Int(runner.elapsed))) s left · every core busy with the benchmark's processor work")
+            Text("\(max(0, SpeedCheck.seconds - Int(runner.elapsed))) s left · every core busy with the speed test's processor work")
                 .font(ThermoFont.mono(12)).foregroundColor(Forge.ink2)
             Sparkline(values: runner.perSecond, slots: SpeedCheck.seconds)
                 .stroke(DS.teal, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))

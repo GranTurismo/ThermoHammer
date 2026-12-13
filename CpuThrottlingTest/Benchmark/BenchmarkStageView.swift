@@ -43,24 +43,33 @@ struct BenchmarkStageView: View {
 
     private var elapsed: Double { max(BenchRunProgress.elapsed(engine), engine.phase == .running ? lastElapsed : 0) }
 
+    @State private var asking = false
+
+    /// The whole run as 0…1, by the seconds each section takes (the same plan the strip always drew).
+    private var fraction: Double {
+        let total = BenchRunProgress.sectionSeconds.reduce(0, +)
+        return total > 0 ? min(1, max(0, elapsed / total)) : 0
+    }
+    private var remainingSeconds: Int { max(0, Int((Double(RunPlan.benchmarkSeconds) - elapsed).rounded(.up))) }
+    private var preparing: Bool { engine.phase == .preparing }
+    private var activeSection: Int { sectionIndex ?? BenchRunProgress.section(at: elapsed) }
+
+    /**
+     The speed test's running screen (Running.dc.html): "Speed test" and Cancel on top, a progress ring with the percent, the
+     five sections as steps, the heat level and the battery, and one calm line. Between two tests (and while getting ready)
+     the ring and steps fill the screen. While a test shows its own picture (the graphics and smoothness tests draw to a
+     live surface that has to stay visible and on top), that picture, in the place and the size it always had, stays in the
+     middle, with a small ring above it and the steps and the readings in a row under it.
+     */
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Forge.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                TimelineView(.periodic(from: .now, by: 2)) { _ in
-                    let done = elapsed
-                    let at = BenchRunProgress.section(at: done)
-                    RunStrip(dot: sectionIndex.map { DS.sectionColor(DS.sectionKeys[$0]) } ?? DS.ice,
-                             title: engine.phase == .preparing ? "Getting ready" : DS.sectionName(DS.sectionKeys[sectionIndex ?? at]),
-                             step: engine.phase == .preparing ? nil : "\((sectionIndex ?? at) + 1) of 5",
-                             segments: DS.sectionKeys.indices.map { (DS.sectionColor(DS.sectionKeys[$0]), BenchRunProgress.fill(section: $0, elapsed: done)) },
-                             heat: ProcessInfo.processInfo.thermalState.rawValue,
-                             stopTitle: "Stop the benchmark? This run won't get a score.",
-                             onStop: { engine.stop() })
-                }
+                RunTopBar(title: "Speed test", onCancel: { asking = true })
+                    .frame(maxWidth: Forge.columnWidth).padding(.horizontal, 20)
                 if stageShowing {
                     header
-                        .padding(.horizontal, 20).padding(.top, 10)
+                        .frame(maxWidth: Forge.columnWidth).padding(.horizontal, 20).padding(.top, 6)
                 }
                 Spacer(minLength: 12)
                 Group {
@@ -106,25 +115,42 @@ struct BenchmarkStageView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                     } else {
                         // getting ready, between two tests: the run at a glance (Running.dc.html)
-                        RunningOverview(engine: engine, elapsed: elapsed, current: sectionIndex)
+                        RunningOverview(engine: engine, fraction: fraction, remaining: remainingSeconds, states: stepStates)
                     }
                 }
                 .padding(.horizontal, 20)
                 Spacer(minLength: 12)
                 if engine.inBackground {
                     Text("Keep ThermoHammer in front: a covered window runs slower, so this run is now unverified.")
-                        .font(ThermoFont.display(13, weight: .bold)).foregroundColor(DS.amber)
+                        .bodyFont(13, weight: .bold).foregroundColor(DS.amber)
                         .multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 8)
                 }
                 if stageShowing {
-                    let remaining = max(0, Int((Double(RunPlan.benchmarkSeconds) - elapsed).rounded(.up)))
-                    Text("About \(StressCurve.mmss(remaining)) left · keep the app open")
-                        .font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
-                        .padding(.bottom, 12)
+                    VStack(spacing: 10) {
+                        RunSteps(states: stepStates, compact: true)
+                        RunVitals()
+                        RunTip().padding(.top, 2)
+                    }
+                    .frame(maxWidth: Forge.columnWidth).padding(.horizontal, 20).padding(.bottom, 12)
                 }
             }
         }
+        .confirmationDialog("Cancel the speed test? This run won't get a score.", isPresented: $asking, titleVisibility: .visible) {
+            Button("Cancel the test", role: .destructive) { engine.stop() }
+            Button("Keep testing", role: .cancel) {}
+        }
         .onChange(of: Int(BenchRunProgress.elapsed(engine))) { e in if e > 0 { lastElapsed = max(lastElapsed, Double(e)) } }
+    }
+
+    /// Done / testing now / next / waiting, one per section, in the order they run.
+    private var stepStates: [RunStepState] {
+        DS.sectionKeys.indices.map { i in
+            if preparing { return i == 0 ? .next : .waiting }
+            let fill = BenchRunProgress.fill(section: i, elapsed: elapsed)
+            if i == activeSection { return fill >= 1 && sectionIndex == nil ? .done : .now }
+            if i < activeSection { return .done }
+            return i == activeSection + 1 ? .next : .waiting
+        }
     }
 
     /// A test's own picture is on screen (not the overview).
@@ -133,31 +159,39 @@ struct BenchmarkStageView: View {
             || engine.aiTest != nil || engine.uxTest == .qr || ((engine.gpuTest != nil || engine.uxTest == .photo) && GpuBench.shared != nil)
     }
 
+    /// Above a test's picture: the small ring with the percent, what is being measured, the time left, the live rate.
     private var header: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .center, spacing: 14) {
+            RunRing(fraction: fraction, size: 76, line: 8) {
+                Text("\(Int((fraction * 100).rounded()))%").font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
+                    .minimumScaleFactor(0.7).lineLimit(1)
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Progress \(Int((fraction * 100).rounded())) percent, \(BenchRunProgress.timeLeft(remainingSeconds))")
             VStack(alignment: .leading, spacing: 3) {
                 if let t = engine.cpuTest {
-                    Text("Test \(t.number) of \(CpuTest.allCases.count) · \(BenchRunProgress.nice(t.title))").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("Test \(t.number) of \(CpuTest.allCases.count) · \(BenchRunProgress.nice(t.title))").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
                     Text(engine.cpuProgress?.kernel ?? "").font(ThermoFont.mono(11)).foregroundColor(Forge.ink1)
                 } else if let t = engine.memTest {
-                    Text("Test \(t.number) of \(MemTest.allCases.count) · \(BenchRunProgress.nice(t.title))").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("Test \(t.number) of \(MemTest.allCases.count) · \(BenchRunProgress.nice(t.title))").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
                     Text(engine.memProgress?.measure ?? t.labels[0]).font(ThermoFont.mono(11)).foregroundColor(Forge.ink1)
                 } else if let t = engine.gpuTest {
-                    Text("Test \(t.number) of \(GpuTest.allCases.count) · \(BenchRunProgress.nice(t.title))").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("Test \(t.number) of \(GpuTest.allCases.count) · \(BenchRunProgress.nice(t.title))").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
                     Text("\(GpuBench.shared?.name ?? "GPU") · 1920×1080 offscreen").font(ThermoFont.mono(11)).foregroundColor(Forge.ink1)
                 } else if let t = engine.uxTest {
-                    Text("Test \(t.number) of \(UxTest.allCases.count) · \(BenchRunProgress.nice(t.title))").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("Test \(t.number) of \(UxTest.allCases.count) · \(BenchRunProgress.nice(t.title))").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
                     Text(engine.uxDetail).font(ThermoFont.mono(11)).foregroundColor(Forge.ink1).lineLimit(1)
                 } else if let t = engine.aiTest {
-                    Text("Test \(t.number) of \(AiTest.allCases.count) · \(BenchRunProgress.nice(t.title))").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("Test \(t.number) of \(AiTest.allCases.count) · \(BenchRunProgress.nice(t.title))").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
                     Text(engine.aiDetail).font(ThermoFont.mono(11)).foregroundColor(Forge.ink1).lineLimit(1).minimumScaleFactor(0.7)
                 }
+                Text(BenchRunProgress.timeLeft(remainingSeconds)).bodyFont(13).foregroundColor(Forge.ink1)
             }
-            Spacer()
+            Spacer(minLength: 4)
             if let (value, unit) = liveRate {
-                HStack(alignment: .lastTextBaseline, spacing: 5) {
+                VStack(alignment: .trailing, spacing: 0) {
                     Text(value < 100 ? String(format: "%.1f", value) : value.formatted(.number.precision(.fractionLength(0))))
-                        .font(ThermoFont.mono(24, weight: .bold)).foregroundColor(Forge.ink0)
+                        .font(ThermoFont.mono(22, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(1).minimumScaleFactor(0.6)
                         .contentTransition(.numericText())
                     Text(unit.lowercased()).font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink2)
                 }
@@ -219,6 +253,12 @@ enum BenchRunProgress {
         return max(0, min(1, (elapsed - start) / sectionSeconds[i]))
     }
 
+    /// "1 min 30 s left", "2 min left", "40 s left".
+    static func timeLeft(_ seconds: Int) -> String {
+        guard seconds >= 60 else { return "\(seconds) s left" }
+        return seconds % 60 == 0 ? "\(seconds / 60) min left" : "\(seconds / 60) min \(seconds % 60) s left"
+    }
+
     /// "LAKE VALLEY" → "Lake Valley", keeping the acronyms.
     static func nice(_ title: String) -> String {
         let keep: Set<String> = ["JSON", "XML", "RAM", "QR", "RT", "AI", "CPU", "GPU", "&"]
@@ -226,76 +266,200 @@ enum BenchRunProgress {
     }
 }
 
-/** Getting ready or between two tests: the section in front, the progress, time and heat, the five sections. */
+/**
+ Getting ready or between two tests (Running.dc.html): the ring with the percent and the time left, the five sections as
+ steps, the heat level and the battery, and one calm line. It shrinks the ring, then scrolls, rather than clip on a small
+ screen or a large text size.
+ */
 private struct RunningOverview: View {
     @ObservedObject var engine: BenchmarkEngine
-    let elapsed: Double
-    let current: Int?
+    let fraction: Double
+    let remaining: Int
+    let states: [RunStepState]
 
     var body: some View {
-        let at = current ?? BenchRunProgress.section(at: elapsed)
-        let key = DS.sectionKeys[at]
+        ViewThatFits(in: .vertical) {
+            content(ring: 220)
+            content(ring: 150)
+            ScrollView(showsIndicators: false) { content(ring: 140) }
+        }
+        .frame(maxWidth: Forge.columnWidth)
+    }
+
+    private func content(ring: CGFloat) -> some View {
         let preparing = engine.phase == .preparing
-        let remaining = max(0, Int((Double(RunPlan.benchmarkSeconds) - elapsed).rounded(.up)))
-        VStack(alignment: .leading, spacing: 16) {
-            Eyebrow(preparing ? "Getting ready" : "Now testing")
-            Text(preparing ? (engine.preparingBusy ? "Waiting for background work to finish" : "Letting the \(DS.deviceNoun) cool to a fair start")
-                 : DS.sectionName(key))
-                .font(ThermoFont.display(preparing ? 24 : 32, weight: .bold)).foregroundColor(preparing ? Forge.ink0 : DS.sectionColor(key))
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 4) {
-                ForEach(DS.sectionKeys.indices, id: \.self) { i in
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(DS.sectionColor(DS.sectionKeys[i]).opacity(0.2))
-                            Capsule().fill(DS.sectionColor(DS.sectionKeys[i]))
-                                .frame(width: g.size.width * CGFloat(preparing ? 0 : BenchRunProgress.fill(section: i, elapsed: elapsed)))
-                        }
+        let percent = Int((fraction * 100).rounded())
+        return VStack(spacing: 16) {
+            RunRing(fraction: preparing ? 0 : fraction, size: ring, line: ring >= 200 ? 12 : 10) {
+                if preparing {
+                    VStack(spacing: 2) {
+                        Text("Getting ready").font(ThermoFont.display(ring >= 200 ? 24 : 20, weight: .bold)).foregroundColor(Forge.ink0)
+                            .multilineTextAlignment(.center).minimumScaleFactor(0.7)
+                        Text("\(engine.preparingElapsed) s").bodyFont(16).foregroundColor(Forge.ink1)
                     }
-                    .frame(height: 8)
+                    .padding(.horizontal, 20)
+                } else {
+                    VStack(spacing: 2) {
+                        Text("\(percent)%").font(ThermoFont.display(ring >= 200 ? 56 : 44, weight: .bold)).tracking(-1.5).foregroundColor(Forge.ink0)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        Text(BenchRunProgress.timeLeft(remaining)).bodyFont(16).foregroundColor(Forge.ink1).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .padding(.horizontal, 24)
                 }
             }
-            HStack(spacing: 12) {
-                tile("Time", preparing ? "\(engine.preparingElapsed) s" : "\(StressCurve.mmss(remaining)) left",
-                     preparing ? "getting ready" : "about \(RunPlan.benchmarkMinutes) min in all", Forge.ink0)
-                let heat = ProcessInfo.processInfo.thermalState.rawValue
-                tile("Heat level", HeatLevel.word(heat), "no temperature reading on this \(DS.deviceNoun)", HeatLevel.color(heat))
+            .accessibilityElement()
+            .accessibilityLabel(preparing ? "Getting ready" : "Progress \(percent) percent, \(BenchRunProgress.timeLeft(remaining))")
+            if preparing {
+                Text(engine.preparingBusy ? "Waiting for background work to finish" : "Letting the \(DS.deviceNoun) cool to a fair start")
+                    .bodyFont(15).foregroundColor(Forge.ink1).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
+            RunSteps(states: states, compact: false)
+            RunVitals()
+            RunTip()
+        }
+    }
+}
+
+// MARK: - The running screen's parts
+
+enum RunStepState { case done, now, next, waiting }
+
+/** "Speed test" and Cancel: Cancel asks first (BenchmarkStageView), and a run stopped this way gets no score. */
+struct RunTopBar: View {
+    let title: String
+    let onCancel: () -> Void
+    var body: some View {
+        HStack {
+            Text(title).font(ThermoFont.display(22, weight: .bold)).foregroundColor(Forge.ink0).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(action: onCancel) {
+                Text("Cancel").bodyFont(16, weight: .medium).foregroundColor(Forge.ink1)
+                    .padding(.horizontal, 6).frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel the speed test")
+        }
+        .frame(minHeight: 44)
+    }
+}
+
+/** A ring that fills clockwise from the top, with whatever words belong inside it. */
+struct RunRing<Center: View>: View {
+    let fraction: Double
+    let size: CGFloat
+    let line: CGFloat
+    @ViewBuilder var center: () -> Center
+    var body: some View {
+        ZStack {
+            Circle().stroke(DS.track, lineWidth: line)
+            Circle().trim(from: 0, to: max(0.002, min(1, fraction)))
+                .stroke(DS.teal, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            center()
+        }
+        .padding(line / 2)
+        .frame(width: size, height: size)
+    }
+}
+
+/** The five sections as steps: done (mint check), testing now (mint ring), next and waiting (empty ring). */
+struct RunSteps: View {
+    let states: [RunStepState]
+    let compact: Bool
+
+    private func name(_ i: Int) -> String { DS.sectionName(DS.sectionKeys[i]) }
+    private func word(_ s: RunStepState) -> String {
+        switch s { case .done: return "Done"; case .now: return "Testing now"; case .next: return "Next"; case .waiting: return "Waiting" }
+    }
+
+    private func icon(_ s: RunStepState, _ size: CGFloat) -> some View {
+        ZStack {
+            switch s {
+            case .done:
+                Circle().fill(DS.teal)
+                Image(systemName: "checkmark").font(.system(size: size * 0.5, weight: .bold)).foregroundColor(DS.onMint)
+            case .now:
+                Circle().fill(DS.mintTint)
+                Circle().stroke(DS.teal.opacity(0.55), lineWidth: 2)
+                Circle().fill(DS.teal).frame(width: size * 0.36, height: size * 0.36)
+            case .next, .waiting:
+                Circle().stroke(DS.hair2, lineWidth: 2)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        if compact {
+            HStack(alignment: .top, spacing: 2) {
+                ForEach(states.indices, id: \.self) { i in
+                    VStack(spacing: 5) {
+                        icon(states[i], 20)
+                        Text(name(i)).bodyFont(11, weight: states[i] == .now ? .bold : .medium)
+                            .foregroundColor(states[i] == .now ? DS.teal : states[i] == .done ? Forge.ink0 : Forge.ink2)
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(name(i)), \(word(states[i]).lowercased())")
+                }
+            }
+        } else {
             VStack(spacing: 0) {
-                ForEach(DS.sectionKeys.indices, id: \.self) { i in
-                    if i > 0 { Rectangle().fill(DS.divider).frame(height: 1) }
-                    let fill = BenchRunProgress.fill(section: i, elapsed: elapsed)
-                    let status = preparing ? "waiting" : fill >= 1 && i != current ? "done" : i == at ? "testing" : "waiting"
-                    HStack(spacing: 10) {
-                        Circle().fill(DS.sectionColor(DS.sectionKeys[i])).frame(width: 8, height: 8)
-                        Text(DS.sectionName(DS.sectionKeys[i])).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
-                        Spacer()
-                        if status == "done" { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundColor(DS.teal) }
-                        Text(status).font(ThermoFont.mono(12, weight: .medium))
-                            .foregroundColor(status == "testing" ? DS.sectionColor(DS.sectionKeys[i]) : status == "done" ? DS.teal : Forge.ink2)
+                ForEach(states.indices, id: \.self) { i in
+                    HStack(spacing: 14) {
+                        icon(states[i], 22)
+                        Text(name(i)).font(ThermoFont.display(17, weight: states[i] == .now || states[i] == .done ? .bold : .medium))
+                            .foregroundColor(states[i] == .now || states[i] == .done ? Forge.ink0 : Forge.ink1)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                        Text(word(states[i])).bodyFont(14, weight: states[i] == .now ? .semibold : .regular)
+                            .foregroundColor(states[i] == .now ? DS.teal : Forge.ink2)
                     }
                     .frame(minHeight: 44)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.horizontal, 16)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
         }
-        .frame(maxWidth: Forge.columnWidth)
     }
+}
 
-    private func tile(_ label: String, _ value: String, _ sub: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(ThermoFont.display(12, weight: .bold)).foregroundColor(Forge.ink1)
-            Text(value).font(ThermoFont.mono(22, weight: .bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
-            Text(sub).font(ThermoFont.mono(10)).foregroundColor(Forge.ink2).fixedSize(horizontal: false, vertical: true)
+/**
+ What the device reports while it works: its heat level (iOS gives four levels, not degrees) and its battery. No battery
+ tile on a Mac, or where the battery level is unknown (the simulator).
+ */
+struct RunVitals: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            let heat = ProcessInfo.processInfo.thermalState.rawValue
+            let level = UIDevice.current.batteryLevel
+            let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+            HStack(spacing: 10) {
+                StatTile(label: "Temperature", value: HeatLevel.word(heat), color: HeatLevel.color(heat), valueSize: 22, fillsHeight: true)
+                if !LeaderboardService.isMac && level >= 0 {
+                    StatTile(label: "Battery", value: "\(Int((level * 100).rounded()))%", sub: charging ? "charging" : nil,
+                             color: charging ? DS.amber : Forge.ink0, valueSize: 22, fillsHeight: true)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(DS.hair, lineWidth: 1))
-        .accessibilityElement(children: .combine)
+        .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true }
+    }
+}
+
+/** The one calm line at the bottom. */
+struct RunTip: View {
+    var body: some View {
+        Text(LeaderboardService.isMac ? "Keep this window in front. It is normal for your Mac to get a little warm."
+             : "Keep the app open and the screen on. It is normal for your \(DS.deviceNoun) to get a little warm.")
+            .bodyFont(14).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 }
 

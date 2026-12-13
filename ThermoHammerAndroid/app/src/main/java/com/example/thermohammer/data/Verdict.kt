@@ -65,7 +65,7 @@ object Verdict {
         val median = stats?.median?.takeIf { it > 0 }
         fun medianLine(): String = when {
             median == null -> Fmt.points(total, locale)
-            total > median -> "Faster than the median $model"
+            total > median -> "Faster than a typical $model"
             else -> "Close to a typical $model"
         }
         return when (state) {

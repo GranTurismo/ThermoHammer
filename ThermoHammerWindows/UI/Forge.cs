@@ -18,13 +18,14 @@ public static class Forge
     public static Color Hex(uint rgb, double alpha = 1) =>
         Color.FromArgb((byte)Math.Round(alpha * 255), (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
-    public static readonly Color Bg = Hex(0x06090B);        // deepest layer — inside of a cold forge
-    public static readonly Color Surface = Hex(0x0B1117);   // card surface
-    public static readonly Color Raised = Hex(0x111A21);    // raised panels / overlay cards
-    public static readonly Color Interact = Hex(0x1A2630);  // interactive elements
-    public static readonly Color Hairline = Color.FromArgb(20, 255, 255, 255);
-    public static readonly Color Ink0 = Hex(0xEAF4F4);      // primary data text
-    public static readonly Color Ink1 = Hex(0x9FB4BC);      // secondary text
+    // the simpler design's ground and card (#0A0E12, #121820) and its text colours (#F2F6F8, #A3B2BB; the quiet #8A9BA5 is D.Ink2)
+    public static readonly Color Bg = Hex(0x0A0E12);        // the ground
+    public static readonly Color Surface = Hex(0x121820);   // card surface
+    public static readonly Color Raised = Hex(0x1A232D);    // raised panels / overlay cards
+    public static readonly Color Interact = Hex(0x1F2A35);  // interactive elements
+    public static readonly Color Hairline = Color.FromArgb(18, 255, 255, 255);
+    public static readonly Color Ink0 = Hex(0xF2F6F8);      // primary data text
+    public static readonly Color Ink1 = Hex(0xA3B2BB);      // secondary text
     public static readonly Color Ink2 = Hex(0x5A6B73);      // engraved labels / annotations
 
     public static readonly Color PhaseCooldown = Hex(0x5BC8FF);    // ice blue — shedding heat
@@ -74,6 +75,15 @@ public static class Forge
     private static readonly FontFamily DisplayBoldFamily = new(FontBase, "./Fonts/#Space Grotesk Light");
 
     public enum W { Regular, Medium, Bold, Black }
+
+    // body text: the platform's own UI font (the design's Inter is not bundled): Segoe UI Variable on Windows 11, Segoe UI before it
+    private static readonly FontFamily BodyFamily = new("Segoe UI Variable Text, Segoe UI");
+
+    public static (FontFamily, FontWeight) Body(W w = W.Regular) => w switch
+    {
+        W.Medium => (BodyFamily, FontWeights.Medium), W.Bold => (BodyFamily, FontWeights.SemiBold), W.Black => (BodyFamily, FontWeights.Bold),
+        _ => (BodyFamily, FontWeights.Normal),
+    };
 
     public static (FontFamily, FontWeight) Mono(W w = W.Regular) => w switch
     {
@@ -246,10 +256,11 @@ public sealed class Flex : Panel
 /// <summary>Small builders, so screens read like the phones' SwiftUI.</summary>
 public static class Ui
 {
+    /// <summary>[display]: Space Grotesk (headings, big numbers); [ui]: the body font (Segoe UI); neither: JetBrains Mono (older screens' numbers).</summary>
     public static TextBlock Text(string s, double size, Color color, Forge.W w = Forge.W.Regular, bool display = false,
-        bool wrap = false, TextAlignment align = TextAlignment.Left)
+        bool wrap = false, TextAlignment align = TextAlignment.Left, bool ui = false)
     {
-        var (family, weight) = display ? Forge.Display(w >= Forge.W.Bold) : Forge.Mono(w);
+        var (family, weight) = ui ? Forge.Body(w) : display ? Forge.Display(w >= Forge.W.Bold) : Forge.Mono(w);
         var t = new TextBlock
         {
             Text = s, FontFamily = family, FontWeight = weight, FontSize = size, Foreground = color.Brush(),

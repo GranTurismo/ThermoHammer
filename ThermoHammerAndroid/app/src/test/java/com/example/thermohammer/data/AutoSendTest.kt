@@ -112,7 +112,8 @@ class AutoSendTest {
     // ── the words (the same on every platform) ──
 
     @Test fun theSettingWords() {
-        assertEquals("Add my results to the rankings automatically", AutoSend.SETTING_LABEL)
+        assertEquals("Share results with the rankings", AutoSend.SETTING_LABEL)
         assertEquals("Your phone's model, specs and scores. No name or account.", AutoSend.SETTING_HELP)
+        assertEquals("Results stay on this phone.", AutoSend.SETTING_HELP_OFF)
     }
 }

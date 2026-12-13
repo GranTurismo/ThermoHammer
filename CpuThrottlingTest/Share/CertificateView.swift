@@ -225,13 +225,13 @@ struct PhoneCheckIntro: View {
                         ScreenHeader(title: DS.deviceNoun == "phone" ? "Phone check" : "\(DS.deviceNoun) check", onLeading: onClose)
                         IconCircle(systemName: "checkmark.shield.fill", color: DS.ice, size: 48)
                         ScreenTitle("Before you buy or sell", size: 28)
-                        Text("A verified benchmark run becomes a report a buyer can trust: how this \(DS.deviceNoun) compares with others of its model, on a public page shown as a QR code by the \(DS.deviceNoun) itself.")
+                        Text("A verified speed test becomes a report a buyer can trust: how this \(DS.deviceNoun) compares with others of its model, on a public page shown as a QR code by the \(DS.deviceNoun) itself.")
                             .dsBody()
-                        Text("There's no verified run yet. Run the benchmark, cool and unplugged, then come back here.").dsBody(14, color: Forge.ink2)
+                        Text("There's no verified run yet. Take the speed test, cool and unplugged, then come back here.").dsBody(14, color: Forge.ink2)
                     }
                     .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
                 }
-                Button("Run benchmark", action: onRun).buttonStyle(PrimaryButtonStyle(height: 60))
+                Button("Run the speed test", action: onRun).buttonStyle(PrimaryButtonStyle(height: 60))
                     .padding(.horizontal, DS.pad).padding(.bottom, 12)
             }
             .frame(maxWidth: Forge.columnWidth)

@@ -7,19 +7,19 @@ using System.Windows.Media;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BENCHMARK OVERLAYS — the testing strip's Stop (hold it, so a stray click can't
+// BENCHMARK OVERLAYS — the testing strip's Cancel (hold it, so a stray click can't
 // end a run: Android's StageHoldAbort) and "Test stopped" (Android's
 // ManualCancelledOverlay).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Stop, 44 px high: the ring and the word in a pill the whole of which can be held. The ring (<see cref="HoldToAbort"/>) does the holding —
+/// Cancel, 44 px high: the ring and the word in a pill the whole of which can be held. The ring (<see cref="HoldToAbort"/>) does the holding —
 /// a press anywhere on the pill is passed on to it — and the label reads "Keep holding…" while it fills.
 /// </summary>
 public sealed class HoldToAbortButton : Border
 {
     private readonly HoldToAbort ring;
-    private readonly TextBlock label = Ui.Text("Hold to stop", 14, D.Ink0, Forge.W.Bold, display: true);
+    private readonly TextBlock label = Ui.Text("Hold to cancel", 14, D.Ink0, Forge.W.Bold, ui: true);
 
     public HoldToAbortButton(Action onAbort)
     {
@@ -33,7 +33,7 @@ public sealed class HoldToAbortButton : Border
         BorderBrush = D.Ember.WithAlpha(0.45).Brush();
         BorderThickness = new Thickness(1);
         Cursor = Cursors.Hand;
-        AutomationProperties.SetName(this, "Stop: press and hold");
+        AutomationProperties.SetName(this, "Cancel the test: press and hold");
         // the ring takes the capture when it is pressed; a press on the rest of the pill starts the same hold
         PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -42,7 +42,7 @@ public sealed class HoldToAbortButton : Border
             ring.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, e.Timestamp, MouseButton.Left) { RoutedEvent = MouseLeftButtonDownEvent, Source = ring });
         };
         ring.GotMouseCapture += (_, _) => label.Text = "Keep holding…";
-        ring.LostMouseCapture += (_, _) => label.Text = "Hold to stop";
+        ring.LostMouseCapture += (_, _) => label.Text = "Hold to cancel";
     }
 }
 

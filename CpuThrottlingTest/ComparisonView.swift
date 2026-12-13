@@ -138,7 +138,7 @@ struct ComparisonView: View {
     // MARK: - Empty state
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ScreenHeader(title: "Compare stress runs", leadingSymbol: "xmark", leadingLabel: "Close") { dismiss() }
+            ScreenHeader(title: "Compare heat tests", leadingSymbol: "xmark", leadingLabel: "Close") { dismiss() }
             ScreenTitle("Nothing to compare yet", size: 26)
             Text("Stress runs compare with runs of the same kind: all cores with all cores, one thread with one thread.").dsBody()
             Spacer()
@@ -163,7 +163,7 @@ struct ComparisonView: View {
         return VStack(spacing: 0) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    ScreenHeader(title: "Compare stress runs", leadingSymbol: "xmark", leadingLabel: "Close") { dismiss() }
+                    ScreenHeader(title: "Compare heat tests", leadingSymbol: "xmark", leadingLabel: "Close") { dismiss() }
                     HStack(alignment: .top, spacing: 10) {
                         picker("Run A", CompareColor.a, runs: runs, selection: $indexA, facts: a, loading: loadingA)
                         picker("Run B", CompareColor.b, runs: runs, selection: $indexB, facts: b, loading: loadingB)

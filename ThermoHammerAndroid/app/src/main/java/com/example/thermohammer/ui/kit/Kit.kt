@@ -31,7 +31,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,30 +47,39 @@ import com.example.thermohammer.data.Verdict
 import com.example.thermohammer.ui.theme.DisplayFont
 import com.example.thermohammer.ui.theme.Forge
 import com.example.thermohammer.ui.theme.InstrumentMono
+import com.example.thermohammer.ui.theme.UiFont
 import java.util.Locale
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE REDESIGN'S KIT — sentence case, a verdict before the number. Tokens are
-// Forge's; sizes follow the artboards (390×844): screen padding 20, cards 18,
-// buttons 16–18, touch targets ≥ 44. Colour never stands alone: every coloured
-// state carries a word too.
+// THE KIT — the "simpler, clearer" design: sentence case, one job per screen, one mint accent. Tokens are Forge's; sizes
+// follow the artboards (390×844): screen padding 20, cards radius 20 (tiles 18), buttons radius 18, touch targets ≥ 44.
+// Space Grotesk (bundled) for headings and big numbers; the system UI font for everything else. Colour never stands
+// alone: every coloured state carries a word too.
 // ─────────────────────────────────────────────────────────────────────────────
 
 object Kit {
     val screenPadding = 20.dp
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(20.dp)
+    val tileShape = RoundedCornerShape(18.dp)
 
-    fun h1(size: Float = 30f, color: Color = Forge.ink0) = TextStyle(
-        color = color, fontSize = size.sp, lineHeight = (size * 1.08f).sp, fontFamily = DisplayFont,
-        fontWeight = FontWeight.Bold, letterSpacing = (-0.03).em)
+    /** Space Grotesk: headings and big numbers, tight tracking. */
+    fun display(size: Float, color: Color = Forge.ink0, tracking: Float = -0.02f, lineHeight: Float = 1.1f,
+                weight: FontWeight = FontWeight.Bold) = TextStyle(
+        color = color, fontSize = size.sp, lineHeight = (size * lineHeight).sp, fontFamily = DisplayFont,
+        fontWeight = weight, letterSpacing = tracking.em)
+    fun h1(size: Float = 30f, color: Color = Forge.ink0) = display(size, color, -0.02f, 1.12f)
+    /** A row's or a card's heading: the system font, semibold. */
     fun title(size: Float = 15f, color: Color = Forge.ink0) = TextStyle(
-        color = color, fontSize = size.sp, lineHeight = (size * 1.25f).sp, fontFamily = DisplayFont, fontWeight = FontWeight.Bold)
+        color = color, fontSize = size.sp, lineHeight = (size * 1.3f).sp, fontFamily = UiFont, fontWeight = FontWeight.SemiBold)
     fun body(size: Float = 15f, color: Color = Forge.ink1) = TextStyle(
-        color = color, fontSize = size.sp, lineHeight = (size * 1.4f).sp, fontFamily = DisplayFont, fontWeight = FontWeight.Medium)
+        color = color, fontSize = size.sp, lineHeight = (size * 1.4f).sp, fontFamily = UiFont, fontWeight = FontWeight.Normal)
+    /** A quiet label above or beside a value: 12 sp, medium, the quiet ink. */
+    fun caption(size: Float = 12f, color: Color = Forge.ink2) = TextStyle(
+        color = color, fontSize = size.sp, lineHeight = (size * 1.3f).sp, fontFamily = UiFont, fontWeight = FontWeight.Medium)
+    /** Numbers in the detail cards (kept for the dense lists below the first screen). */
     fun mono(size: Float = 12f, color: Color = Forge.ink1, weight: FontWeight = FontWeight.Normal) = TextStyle(
         color = color, fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontFamily = InstrumentMono, fontWeight = weight)
-    fun eyebrow(color: Color = Forge.ink2) = TextStyle(
-        color = color, fontSize = 11.sp, fontFamily = InstrumentMono, letterSpacing = 0.14.em)
+    fun eyebrow(color: Color = Forge.ink2) = caption(12f, color)
 
     /** The pill/verdict colours, by tone. */
     fun toneColor(tone: Verdict.Tone?): Color = when (tone) {
@@ -107,7 +120,14 @@ object KitIcons {
     val shield = icon("shield", "M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z", "M9 12l2.2 2.2L15.5 10")
     val thermometer = icon("thermometer", "M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z", "M12 9v6")
     val battery = icon("battery", rect(2.5f, 7f, 17f, 10f, 2f), "M22 11v2", "M6 12h4")
-    val phone = icon("phone", rect(6.5f, 2.5f, 11f, 19f, 2.5f), "M11 18.5h2")
+    val phone = icon("phone", rect(7f, 3f, 10f, 18f, 2.5f), "M11 18h2")
+    val gauge = icon("gauge", "M4.5 16a8 8 0 1 1 15 0", "M12 14l3.5-4.5", "M4 19.5h16")
+    val filter = icon("filter", "M4 7h10", "M18 7h2", "M4 17h2", "M10 17h10", circle(16f, 7f, 2f), circle(8f, 17f, 2f))
+    val checkCircle = icon("checkCircle", circle(12f, 12f, 9f), "M8 12.5l3 3 5-6", stroke = 2.2f)
+    /** The Start button's triangle, filled. */
+    val play: ImageVector = ImageVector.Builder("play", 24.dp, 24.dp, 24f, 24f).addPath(
+        pathData = PathParser().parsePathString("M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z").toNodes(),
+        fill = SolidColor(Color.White)).build()
     val home = icon("home", "M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z")
     val rankings = icon("rankings", "M5 20V11", "M12 20V4", "M19 20v-6")
     val clock = icon("clock", circle(12f, 12f, 8.5f), "M12 7.5V12l3 2")
@@ -128,9 +148,10 @@ fun KitIcon(icon: ImageVector, tint: Color, size: Dp = 22.dp, modifier: Modifier
 
 // ── Text ──
 
+/** A quiet label (the design drops the small all-caps mono eyebrows): sentence case, 12 sp, the quiet ink. */
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Forge.ink2) =
-    Text(text.uppercase(Locale.getDefault()), style = Kit.eyebrow(color), modifier = modifier)
+    Text(text, style = Kit.caption(12f, color), modifier = modifier)
 
 @Composable
 fun H1(text: String, modifier: Modifier = Modifier, size: Float = 30f, color: Color = Forge.ink0) =
@@ -175,32 +196,33 @@ fun KitCard(
 
 // ── Buttons ──
 
-/** Teal fill, ink #06090B, 18 bold; an optional mono sub-line ("About 8 min"). */
+/** Mint fill, dark text, 17 bold, 56 tall (64 with a sub-line), radius 18. Grows with the font size instead of clipping. */
 @Composable
 fun PrimaryAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null,
-                  enabled: Boolean = true, height: Dp = if (sub != null) 68.dp else 60.dp, color: Color = Forge.teal) {
+                  enabled: Boolean = true, height: Dp = if (sub != null) 64.dp else 56.dp, color: Color = Forge.teal) {
     val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.fillMaxWidth().height(height).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = height).clip(shape)
             .background(if (enabled) color else Forge.ink0.copy(alpha = 0.10f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Text(text, style = Kit.title(18f, if (enabled) Forge.bg else Forge.ink1), textAlign = TextAlign.Center)
-        if (sub != null) Text(sub, style = Kit.mono(12f, if (enabled) Forge.bg.copy(alpha = 0.72f) else Forge.ink2))
+        Text(text, style = Kit.title(17f, if (enabled) Forge.onTeal else Forge.ink1).copy(fontWeight = FontWeight.Bold), textAlign = TextAlign.Center)
+        if (sub != null) Text(sub, style = Kit.body(12f, if (enabled) Forge.onTeal.copy(alpha = 0.72f) else Forge.ink2), textAlign = TextAlign.Center)
     }
 }
 
-/** 1 px hair2 border, ink0 text. */
+/** A 1 px outline, ink text, 16 semibold, 52 tall, radius 18. */
 @Composable
-fun SecondaryAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 56.dp,
-                    enabled: Boolean = true, color: Color = Forge.ink0, border: Color = Forge.hair2) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
+fun SecondaryAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, height: Dp = 52.dp,
+                    enabled: Boolean = true, color: Color = Forge.ink0, border: Color = Forge.hair2, icon: ImageVector? = null) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
         modifier.fillMaxWidth().heightIn(min = height).clip(shape).border(1.dp, border, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) { KitIcon(icon, if (enabled) color else Forge.ink2, 20.dp); Spacer(Modifier.width(8.dp)) }
         Text(text, style = Kit.title(16f, if (enabled) color else Forge.ink2), textAlign = TextAlign.Center)
     }
 }
@@ -241,20 +263,21 @@ fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit, modi
 
 // ── Pills, chips, segmented controls ──
 
-/** The verdict pill: a dot and the words, tinted 10 %. */
+/** The verdict pill: a dot and the words on a 12 % tint, 14 semibold. Wraps (centred) rather than clip at a large font size. */
 @Composable
-fun VerdictPill(text: String, tone: Verdict.Tone?, modifier: Modifier = Modifier) {
-    val c = Kit.toneColor(tone)
+fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(
-        modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.clip(RoundedCornerShape(18.dp)).background(color.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(c))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(8.dp))
-        // one line on a 390-dp phone: the pill never names the model (polish A1), so it's short
-        Text(text, style = Kit.title(13f, c), maxLines = 1, softWrap = false)
+        Text(text, style = Kit.title(14f, color), maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
     }
 }
+
+@Composable
+fun VerdictPill(text: String, tone: Verdict.Tone?, modifier: Modifier = Modifier) = StatusPill(text, Kit.toneColor(tone), modifier)
 
 /** A dot and a verdict word on one line (Home's last check: "Normal for this model"). */
 @Composable
@@ -293,23 +316,23 @@ fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Segmented control: surface track, the selected segment on `interact` with ink0 text. */
+/** Segmented control: a card-coloured track, the selected segment on a mint tint with mint text. */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(18.dp)
     Row(
         modifier.fillMaxWidth().clip(shape).background(Forge.surface).border(1.dp, Forge.hairline, shape).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            val bg by animateColorAsState(if (on) Forge.interact else Color.Transparent, tween(200), label = "seg")
+            val bg by animateColorAsState(if (on) Forge.teal.copy(alpha = 0.16f) else Color.Transparent, tween(200), label = "seg")
             Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(bg)
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(14.dp)).background(bg)
                     .clickable(role = Role.Tab) { onSelect(i) }.padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, style = Kit.title(14f, if (on) Forge.ink0 else Forge.ink1), textAlign = TextAlign.Center, maxLines = 2)
+                Text(label, style = Kit.title(15f, if (on) Forge.teal else Forge.ink1), textAlign = TextAlign.Center, maxLines = 2)
             }
         }
     }
@@ -342,9 +365,9 @@ fun RowDivider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Forge.div
 /** One fact of a card, the name on the left and the value on the right: "Cores" · "8 cores (1 + 3 + 4)". */
 @Composable
 fun FactRow(label: String, value: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(0.4f), style = Kit.body(13f, Forge.ink2))
-        Text(value, modifier = Modifier.weight(0.6f), style = Kit.mono(13f, Forge.ink0).copy(textAlign = TextAlign.End))
+    Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(0.4f), style = Kit.body(14f, Forge.ink2))
+        Text(value, modifier = Modifier.weight(0.6f), style = Kit.title(15f, Forge.ink0).copy(textAlign = TextAlign.End))
     }
 }
 
@@ -365,8 +388,8 @@ fun TypicalRangeBar(total: Int, median: Int, p25: Int?, p75: Int?, best: Int?, s
     }
     val you = Verdict.position(total, scale)
     val description = if (showBand && p25 != null && p75 != null)
-        "Typical range %,d to %,d, median %,d; this run %,d".fmt(p25, p75, median, total)
-        else "Median %,d; this run %,d".fmt(median, total)
+        "Typical range %,d to %,d, typical score %,d; this run %,d".fmt(p25, p75, median, total)
+        else "Typical score %,d; this run %,d".fmt(median, total)
     Box(modifier.fillMaxWidth().height(height + if (labelYou) 26.dp else 8.dp).semantics { contentDescription = description }) {
         Canvas(Modifier.fillMaxSize()) {
             val top = if (labelYou) 26.dp.toPx() else 8.dp.toPx()
@@ -440,37 +463,46 @@ fun SectionBarRow(name: String, color: Color, score: Int, diffPct: Int?, plain: 
 
 // ── Tab bar ──
 
-/** Home · Rankings · My phone. 11 sp labels, the active one teal and bold. */
+/**
+ * Test · Rankings · My phone: the bar is #0E141A with a hairline on top, 24 dp icons and 12 sp labels, the active tab mint
+ * and bold. Its background runs on under the system navigation bar (the app pads for it above), so the bar is 84 dp on a
+ * phone with gesture navigation, as drawn.
+ */
 @Composable
 fun KitTabBar(selected: Int, onSelect: (Int) -> Unit, myLabel: String = "My phone") {
-    val tabs = listOf(Triple("Home", KitIcons.home, 0), Triple("Rankings", KitIcons.rankings, 1), Triple(myLabel, KitIcons.clock, 2))
-    Column(Modifier.fillMaxWidth().background(Forge.surface)) {
+    val tabs = listOf(Triple("Test", KitIcons.gauge, 0), Triple("Rankings", KitIcons.rankings, 1), Triple(myLabel, KitIcons.phone, 2))
+    val inset = com.example.thermohammer.ui.theme.LocalNavBarInset.current
+    val insetPx = with(androidx.compose.ui.platform.LocalDensity.current) { inset.toPx() }
+    Column(Modifier.fillMaxWidth().drawBehind {
+        drawRect(Forge.tabBar, Offset.Zero, Size(size.width, size.height + insetPx))
+    }.selectableGroup().semantics { contentDescription = "Main" }) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Forge.hairline))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 7.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((label, icon, i) in tabs) {
                 val on = i == selected
-                val c by animateColorAsState(if (on) Forge.teal else Forge.ink1, tween(200), label = "tab$i")
+                val c by animateColorAsState(if (on) Forge.teal else Forge.ink2, tween(200), label = "tab$i")
                 Column(
                     Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Tab) { onSelect(i) },
+                        .selectable(selected = on, role = Role.Tab) { onSelect(i) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                 ) {
-                    KitIcon(icon, c, 22.dp)
+                    KitIcon(icon, c, 24.dp)
                     Spacer(Modifier.height(4.dp))
-                    Text(label, style = Kit.title(11f, c).copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium))
+                    Text(label, style = Kit.title(12f, c).copy(fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold), maxLines = 1)
                 }
             }
         }
     }
 }
 
-/** Screen header for pushed screens: back/close · title · an optional action. */
+/** Screen header for pushed screens: a back/close button, the title (Space Grotesk 20, left-aligned) and an optional action. */
 @Composable
 fun PushedHeader(title: String, onClose: () -> Unit, closeIcon: ImageVector = KitIcons.close, closeLabel: String = "Close",
                  action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(closeIcon, closeLabel, onClose)
-        Text(title, style = Kit.title(15f), textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f))
+        Text(title, style = Kit.display(20f, tracking = 0f, lineHeight = 1.2f), maxLines = 2, modifier = Modifier.weight(1f).padding(start = 4.dp)
+            .semantics { heading() })
         if (action != null) action() else Spacer(Modifier.size(44.dp))
     }
 }
@@ -506,7 +538,7 @@ fun KitScreen(
         // a hairline over the bar while there's more above it to scroll to, so nothing seems to end at the bar
         if (bottom != null && scroll.canScrollForward) Box(Modifier.fillMaxWidth().height(1.dp).background(Forge.hairline))
         if (bottom != null) Column(
-            Modifier.fillMaxWidth().background(Forge.bg).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+            Modifier.fillMaxWidth().background(Forge.bg).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), content = bottom
         )
     }
@@ -528,20 +560,74 @@ fun SectionProgressBar(colors: List<Color>, fill: List<Float>, modifier: Modifie
     }
 }
 
-/** A stat tile (Time, Phone temperature, Stability…): eyebrow, value, an optional caption. */
+/** A stat tile (Temperature, Battery, Hottest…): a quiet label, the value in Space Grotesk, an optional caption. */
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier, caption: String? = null, valueColor: Color = Forge.ink0,
-             marker: Color? = null) {
+             marker: Color? = null, suffix: String? = null, suffixColor: Color = Forge.ink1) {
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Forge.surface).border(1.dp, Forge.hairline, RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        modifier.clip(Kit.tileShape).background(Forge.surface).border(1.dp, Forge.hairline, Kit.tileShape).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Eyebrow(label)
+        Text(label, style = Kit.caption(12f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (marker != null) { SectionDot(marker, 10.dp); Spacer(Modifier.width(8.dp)) }
-            Text(value, style = Kit.mono(22f, valueColor, FontWeight.Bold), maxLines = 1)
+            Text(value, style = Kit.display(22f, valueColor, tracking = 0f))
+            if (suffix != null) { Spacer(Modifier.width(8.dp)); Text(suffix, style = Kit.title(15f, suffixColor)) }
         }
         if (caption != null) Text(caption, style = Kit.body(12f))
+    }
+}
+
+/** A progress ring (the Running screen's, 240 dp): [progress] 0…1 in mint on a faint track, the centre is [content]. */
+@Composable
+fun ProgressRing(progress: Float, modifier: Modifier = Modifier, size: Dp = 240.dp, description: String? = null,
+                 content: @Composable ColumnScope.() -> Unit) {
+    Box(modifier.size(size).then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = this.size.minDimension * 12f / 240f
+            val inset = this.size.minDimension * 16f / 240f
+            val arc = Size(this.size.width - 2 * inset, this.size.height - 2 * inset)
+            drawArc(Forge.track, 0f, 360f, false, Offset(inset, inset), arc, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            val sweep = 360f * progress.coerceIn(0f, 1f)
+            if (sweep > 0f) drawArc(Forge.teal, -90f, sweep, false, Offset(inset, inset), arc,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Column(Modifier.padding(horizontal = size * 0.17f), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+    }
+}
+
+/**
+ * The result's one bar: where this score sits between Slower and Faster, with "You" marked and a tick where the typical
+ * score of the model is. [you] and [typical] are 0…1 positions (Verdict.position over Verdict.scale). Never drawn without
+ * a comparison.
+ */
+@Composable
+fun SpeedMeter(you: Float, typical: Float, modifier: Modifier = Modifier, description: String? = null) {
+    Box(modifier.fillMaxWidth().height(66.dp).then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val w = maxWidth
+            Canvas(Modifier.fillMaxSize()) {
+                val h = 10.dp.toPx(); val top = 26.dp.toPx()
+                val r = CornerRadius(h / 2)
+                drawRoundRect(Forge.track, Offset(0f, top), Size(size.width, h), r)
+                drawRoundRect(Forge.teal, Offset(0f, top), Size(size.width * you.coerceIn(0f, 1f), h), r)
+                val tx = size.width * typical.coerceIn(0f, 1f)
+                drawLine(Forge.ink0.copy(alpha = 0.45f), Offset(tx, 22.dp.toPx()), Offset(tx, 40.dp.toPx()), 2.dp.toPx())
+                val cx = size.width * you.coerceIn(0f, 1f); val cy = top + h / 2
+                drawCircle(Forge.teal, 13.dp.toPx(), Offset(cx, cy))
+                drawCircle(Forge.bg, 11.dp.toPx(), Offset(cx, cy))
+                drawCircle(Forge.ink0, 7.dp.toPx(), Offset(cx, cy))
+            }
+            val youW = 40.dp
+            Text("You", style = Kit.title(13f, Forge.ink0).copy(fontWeight = FontWeight.Bold), textAlign = TextAlign.Center,
+                modifier = Modifier.offset(x = (w * you - youW / 2).coerceIn(0.dp, w - youW)).width(youW))
+            Text("Slower", style = Kit.body(13f, Forge.ink2), modifier = Modifier.align(Alignment.BottomStart))
+            val typW = 64.dp
+            Text("Typical", style = Kit.body(13f, Forge.ink1), textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomStart).offset(x = (w * typical - typW / 2).coerceIn(52.dp, w - typW - 48.dp)).width(typW))
+            Text("Faster", style = Kit.body(13f, Forge.ink2), modifier = Modifier.align(Alignment.BottomEnd))
+        }
     }
 }

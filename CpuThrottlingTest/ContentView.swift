@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THERMOHAMMER — the app's frame: three tabs (Home · Rankings · My phone), and
+// THERMOHAMMER — the app's frame: three tabs (Test · Rankings · My iPhone), and
 // everything that opens over them: the benchmark's stage and result, the stress
 // test's setup, live view and result, "Before we start", the phone check, the
 // speed check and the presentation. Redesign spec "Navigation".
@@ -150,6 +150,13 @@ struct ContentView: View {
                         rankingsBoard = 1
                         withAnimation(.easeInOut(duration: 0.25)) { selectedTab = .rankings }
                     },
+                    onRunAgain: {
+                        // the same test again (its length and threads are still what the run used), then "Before we start"
+                        closeStressResult()
+                        runBenchmark = false
+                        ThermoHaptics.tap()
+                        showPreflight = true
+                    },
                     onDismiss: closeStressResult
                 )
                 .task(id: networkMonitor.isConnected) { await stressAutoSend() }
@@ -258,7 +265,8 @@ struct ContentView: View {
                 onLostSpeed: { ThermoHaptics.tap(); overlays.lostSpeed = true },
                 onDiagnostics: { ThermoHaptics.tap(); withAnimation(.easeOut(duration: 0.25)) { showDiagnostics = true } },
                 onHelp: { showWelcome = true },
-                onDetails: { withAnimation(.easeInOut(duration: 0.25)) { selectedTab = .myPhone } }
+                onDetails: { withAnimation(.easeInOut(duration: 0.25)) { selectedTab = .myPhone } },
+                updateLine: updatePromptLine
             )
             .transition(.opacity)
         case .rankings:
@@ -274,10 +282,17 @@ struct ContentView: View {
         }
     }
 
-    /// Home's banners, in the spec's order: the update, then the challenges — only when they apply. Each is a compact
-    /// row (Main.dc.html) so Run benchmark stays on the first screen; the full story is a tap away.
+    /// "iOS 26.4 is new. Test again to compare.": the amber line in Home's last-result card while the OS is newer than the
+    /// last test (the update's change, once there is a run on it, is the banner below).
+    private var updatePromptLine: String? {
+        guard !engine.isRunning, case .prompt(let p)? = benchUpdateInsight else { return nil }
+        return "\(LeaderboardService.isMac ? "macOS" : "iOS") \(p.nowOsVersion) is new. Test again to compare."
+    }
+
+    /// Home's banners, in the spec's order: what an update changed, then the challenges — only when they apply. Each is a
+    /// compact row (Main.dc.html) so Start stays on the first screen; the full story is a tap away.
     @ViewBuilder private var homeCards: some View {
-        if !engine.isRunning, let insight = benchUpdateInsight {
+        if !engine.isRunning, let insight = benchUpdateInsight, updatePromptLine == nil {
             BenchmarkUpdateCard(
                 insight: insight,
                 onRun: startBenchmarkFlow,
@@ -600,20 +615,20 @@ struct ContentView: View {
 
 // MARK: - Tab bar
 
-/** Home · Rankings · My phone: surface, a hairline on top, the chosen one in teal. 84 tall on a phone. */
+/** Test · Rankings · My iPhone: #0E141A, a hairline on top, the chosen one in mint (bold), the others quiet. */
 struct AppTabBar: View {
     @Binding var selected: AppTab
 
     private func item(_ t: AppTab) -> (String, String) {
         switch t {
-        case .home: return ("Home", "house")
-        case .rankings: return ("Rankings", "list.number")
+        case .home: return ("Test", "speedometer")
+        case .rankings: return ("Rankings", "chart.bar")
         case .myPhone: return ("My \(DS.deviceNoun)", LeaderboardService.isMac ? "laptopcomputer" : UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
         }
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(AppTab.allCases, id: \.self) { t in
                 let (label, symbol) = item(t)
                 let on = selected == t
@@ -622,12 +637,12 @@ struct AppTabBar: View {
                     withAnimation(.easeInOut(duration: 0.22)) { selected = t }
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: on ? symbol + ".fill" : symbol)
-                            .font(.system(size: 19, weight: .semibold))
+                        Image(systemName: symbol)
+                            .font(.system(size: 21, weight: .regular))
                             .frame(height: 24)
-                        Text(label).font(ThermoFont.display(11, weight: on ? .bold : .medium))
+                        Text(label).bodyFont(12, weight: on ? .bold : .semibold).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundColor(on ? DS.teal : Forge.ink1)
+                    .foregroundColor(on ? DS.teal : Forge.ink2)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .contentShape(Rectangle())
                 }
@@ -636,10 +651,11 @@ struct AppTabBar: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .padding(.horizontal, 12)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
-        .padding(.top, 6)
-        .background(Forge.surface.ignoresSafeArea(edges: .bottom))
+        .padding(.top, 8)
+        .background(DS.tabBar.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(DS.hair).frame(height: 1) }
     }
 }
@@ -654,7 +670,7 @@ private struct BenchmarkStoppedScreen: View {
             Color.black.opacity(0.7).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 14) {
                 IconCircle(systemName: "exclamationmark", color: DS.amber, size: 40)
-                ScreenTitle("The benchmark stopped", size: 24)
+                ScreenTitle("The speed test stopped", size: 24)
                 Text(error).dsBody(14)
                 Text("No score was saved: a section couldn't finish on this \(DS.deviceNoun).").dsBody(13, color: Forge.ink2)
                 HStack(spacing: 10) {

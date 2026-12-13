@@ -101,7 +101,7 @@ enum SpeedCheck {
             out.append(Finding(cause: .nothingFound, title: "No lost speed found",
                                text: "Your \(noun) kept \(m.keptPercent)% of its burst speed. Nothing is holding it back."))
         }
-        let note = health.map { "Your last benchmark was \($0.percentBelow)% below the median \($0.model)." }
+        let note = health.map { "Your last speed test scored \($0.percentBelow)% below a typical \($0.model)." }
         return Diagnosis(findings: out, note: note)
     }
 

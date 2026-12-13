@@ -78,50 +78,59 @@ enum LeaderboardPlatform: Int, CaseIterable {
 }
 
 /**
- Rankings (Rankings.dc.html): the full benchmark board or the stress board, the platform tabs the app always had (as
- filter chips, the same labels), "Same chip as mine", and one line saying what the list is.
+ Rankings (Rankings.dc.html): a title and one line, the two-way switch Speed | Stays fast (the benchmark board and the heat
+ test board), where this device stands, and the list with a score bar per row. The filters the app always had (platform,
+ "Same chip as mine", search, compare, reload) sit behind one quiet "Filter" button.
  */
 struct RankingsScreen: View {
-    @Binding var board: Int               // 0 benchmark · 1 stress
+    @Binding var board: Int               // 0 speed (the benchmark) · 1 stays fast (the heat test)
     @State private var platform = LeaderboardPlatform.all
     @State private var sameChip = false
+    @State private var search = ""
+    @State private var filtersOpen = false
     @State private var showHow = false
     @State private var covered = false     // a run's details or a comparison fill the tab
 
-    private var note: String {
-        board == 0 ? "Each model's best verified run, all five sections. Tap one for its details."
-            : "Every submitted stress run, ranked by how much of its speed it keeps."
+    private var subtitle: String {
+        board == 0 ? "Each device's best score from real tests." : "How much speed each heat test kept."
     }
+    private var filtering: Bool { platform != .all || sameChip || !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
             if !covered {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    ScreenTitle("Rankings", size: 28)
-                    Spacer()
-                    Button("How we rank") { showHow = true }
-                        .font(ThermoFont.display(14, weight: .bold)).foregroundColor(DS.teal)
-                        .frame(minHeight: 44)
-                }
-                SegmentedPicker(options: [(0, "Full benchmark"), (1, "Stress test")], selection: $board)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(LeaderboardPlatform.allCases, id: \.self) { p in
-                            FilterChip(text: p.tab, on: platform == p) { withAnimation(.easeOut(duration: 0.15)) { platform = p } }
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline) {
+                            ScreenTitle("Rankings", size: 32)
+                            Spacer()
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { filtersOpen.toggle() }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 14, weight: .semibold))
+                                    Text("Filter").bodyFont(15, weight: .semibold)
+                                    if filtering { Circle().fill(DS.teal).frame(width: 7, height: 7) }
+                                }
+                                .foregroundColor(filtersOpen || filtering ? DS.teal : Forge.ink1)
+                                .padding(.horizontal, 6).frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(filtersOpen ? "Hides the filters, the search and compare" : "Shows the filters, the search and compare")
                         }
-                        if board == 0, BenchmarkUpload.chipName() != nil {
-                            FilterChip(text: "Same chip as mine", on: sameChip) { withAnimation(.easeOut(duration: 0.15)) { sameChip.toggle() } }
-                        }
+                        Text(subtitle).bodyFont(14).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 1)
+                    SegmentedPicker(options: [(0, "Speed"), (1, "Stays fast")], selection: $board)
                 }
-                Text(note).font(ThermoFont.display(12)).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 8)
             }
-            .padding(.horizontal, DS.pad).padding(.top, 12).padding(.bottom, 6)
+            if board == 0 {
+                BenchmarkBoardView(platform: $platform, sameChip: $sameChip, search: $search, filtersOpen: filtersOpen,
+                                   onHow: { showHow = true }, onCovering: { covered = $0 })
+            } else {
+                LeaderboardView(platform: $platform, search: $search, filtersOpen: filtersOpen, onHow: { showHow = true })
             }
-            if board == 0 { BenchmarkBoardView(platform: platform, sameChip: sameChip, onCovering: { covered = $0 }) }
-            else { LeaderboardView(platform: platform) }
         }
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
@@ -131,21 +140,161 @@ struct RankingsScreen: View {
         } message: {
             Text(board == 0
                  ? "Every run is scored on our server from its raw results. Only verified runs count: cool, unplugged, nothing else running. The list shows each model's best verified run; its section scores are one tap away."
-                 : "The stress test runs the processor flat out for 5 to 30 minutes. A run's number is how much of its starting speed it keeps on average. Only verified runs are listed.")
+                 : "The heat test runs the processor flat out for 5 to 30 minutes. A run's number is how much of its starting speed it keeps on average. Only verified runs are listed.")
         }
     }
 }
 
-/** Best benchmark score per phone model, highest first. */
+/** The filters behind "Filter": search, the platform, and whatever the board adds (same chip, compare, reload …). */
+struct RankingsFilterPanel<Extra: View>: View {
+    @Binding var search: String
+    @Binding var platform: LeaderboardPlatform
+    @ViewBuilder var extra: () -> Extra
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundColor(Forge.ink2)
+                TextField("", text: $search, prompt: Text("Search model, maker or OS").foregroundColor(Forge.ink2))
+                    .bodyFont(15).foregroundColor(Forge.ink0)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+            }
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Forge.bg))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.hair, lineWidth: 1))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(LeaderboardPlatform.allCases, id: \.self) { p in
+                        FilterChip(text: p.name, on: platform == p) { withAnimation(.easeOut(duration: 0.15)) { platform = p } }
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+            extra()
+        }
+        .dsCard(padding: 14)
+    }
+}
+
+/** One board row: the rank, the name over a score bar, the value in a column of fixed width so the bars line up. */
+struct BoardRow: View {
+    let rank: Int
+    let name: String
+    let value: String
+    /// 0…1: how long the bar is.
+    let fraction: Double
+    var mine = false
+    var pick: Int? = nil
+
+    var body: some View {
+        let pickColor: Color? = pick == 0 ? CompareColor.a : pick == 1 ? CompareColor.b : nil
+        HStack(spacing: 4) {
+            Text("\(rank)").font(ThermoFont.display(16, weight: .bold)).foregroundColor(mine ? DS.teal : Forge.ink2)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 38, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(name).bodyFont(16, weight: mine ? .bold : .medium).foregroundColor(Forge.ink0).lineLimit(1)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(DS.track)
+                        Capsule().fill(mine ? DS.teal : Forge.ink1.opacity(0.5))
+                            .frame(width: max(4, g.size.width * CGFloat(min(1, max(0, fraction)))))
+                    }
+                }
+                .frame(height: 4)
+            }
+            .padding(.trailing, 14)
+            Text(value).font(ThermoFont.display(17, weight: .bold)).foregroundColor(mine ? DS.teal : Forge.ink0)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 76, alignment: .trailing)
+            if let pick { PickMark(slot: pick) }
+        }
+        .padding(.leading, 14).padding(.trailing, 16)
+        .frame(minHeight: 56)
+        .background(mine ? DS.teal.opacity(0.10) : Color.clear)
+        .overlay { if let pickColor { Rectangle().stroke(pickColor, lineWidth: 2) } }
+        .contentShape(Rectangle())
+    }
+}
+
+/** "···": the list skips ahead to this device. */
+struct BoardGap: View {
+    var body: some View {
+        Text("\u{00B7}\u{00B7}\u{00B7}").font(.system(size: 16, weight: .bold)).tracking(5).foregroundColor(Forge.ink2)
+            .frame(maxWidth: .infinity, minHeight: 22)
+            .background(DS.tabBar)
+            .accessibilityHidden(true)
+    }
+}
+
+/** The rows in one rounded card, a hairline between them. */
+struct BoardCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        LazyVStack(spacing: 0) { content() }
+            .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+    }
+}
+
+/** "Your iPhone 17 Pro · #14 of 86 devices · Top 16%": where this device stands, or one honest line when it isn't listed. */
+struct YourRankCard: View {
+    let name: String
+    let rank: Int?
+    let total: Int
+    let unit: String
+    var missing = "Finish a speed test to add it."
+
+    /// "Top 16%": the share of the board at or above this rank, 1…100, and only on a board big enough for it to mean something.
+    static func topPercent(rank: Int, total: Int) -> Int? {
+        guard total >= 10, rank >= 1, rank <= total else { return nil }
+        return max(1, Int((Double(rank) / Double(total) * 100).rounded()))
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your \(name)").bodyFont(13, weight: .medium).foregroundColor(Forge.ink2).lineLimit(2)
+                if let rank {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("#\(rank)").font(ThermoFont.display(34, weight: .bold)).foregroundColor(DS.teal).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("of \(total) \(unit)").bodyFont(15).foregroundColor(Forge.ink1)
+                    }
+                } else {
+                    Text("Not in the rankings yet").font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text(missing).bodyFont(14).foregroundColor(Forge.ink1)
+                }
+            }
+            Spacer(minLength: 4)
+            if let rank, let top = Self.topPercent(rank: rank, total: total) {
+                Text("Top \(top)%")
+                    .bodyFont(14, weight: .bold).foregroundColor(DS.teal)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Capsule().fill(DS.mintTint))
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(rank != nil ? DS.teal.opacity(0.28) : DS.hair, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/** Best benchmark score per device model, highest first. */
 struct BenchmarkBoardView: View {
-    let platform: LeaderboardPlatform
-    var sameChip = false
+    @Binding var platform: LeaderboardPlatform
+    @Binding var sameChip: Bool
+    @Binding var search: String
+    var filtersOpen = false
+    var onHow: () -> Void = {}
     /// A run's details or a comparison is open (Rankings hides its header under them).
     var onCovering: (Bool) -> Void = { _ in }
     @State private var entries: [BenchmarkDto] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var searchText = ""
+    @State private var showAll = false
     @StateObject private var networkMonitor = NetworkMonitor.shared
     @ObservedObject private var history = BenchmarkHistoryStore.shared
     @State private var submittingId: UUID?
@@ -171,7 +320,7 @@ struct BenchmarkBoardView: View {
         MyRuns.build(history.records, deviceModel: LeaderboardService.shared.getDeviceModelName()).rows.filter(\.canSubmit).map(\.record)
     }
 
-    /// The chosen platform's phones, highest first: ranks and the score bars are relative to these.
+    /// The chosen platform's devices, highest first: ranks and the score bars are relative to these.
     private var onPlatform: [BenchmarkDto] { entries.filter { platform.includes($0.os) } }
 
     /// "Same chip as mine": the rows whose chip is this device's (client-side, from the board's own data).
@@ -180,58 +329,66 @@ struct BenchmarkBoardView: View {
         return e.socModel?.caseInsensitiveCompare(mine) == .orderedSame
     }
 
+    private var query: String { search.trimmingCharacters(in: .whitespaces).lowercased() }
+
     private var shown: [(Int, BenchmarkDto)] {
-        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = query
         return onPlatform.enumerated().map { ($0.offset + 1, $0.element) }.filter { _, e in
             chipMatches(e) && (q.isEmpty || e.deviceModel.lowercased().contains(q) || e.deviceManufacturer.lowercased().contains(q)
                 || (e.gpuName?.lowercased().contains(q) ?? false))
         }
     }
 
+    private var myModel: String { LeaderboardService.shared.getDeviceModelName() }
+    private func isMine(_ e: BenchmarkDto) -> Bool { e.deviceModel.caseInsensitiveCompare(myModel) == .orderedSame }
+
+    /// The list as first shown when this device is far down: the top five, "···", this device and its neighbours. Every
+    /// other case (a search, a filter, comparing, "Show the full list") shows all the rows.
+    private enum Slice { case all, around(Int) }   // `around`: the index in `shown` of this device
+    private var slice: Slice {
+        guard !showAll, !picking, query.isEmpty, !sameChip, let i = shown.firstIndex(where: { isMine($0.1) }), i >= 6 else { return .all }
+        return .around(i)
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
-            LazyVStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundColor(Forge.ink2)
-                        TextField("", text: $searchText, prompt: Text("Search").foregroundColor(Forge.ink2))
-                            .font(ThermoFont.display(15)).foregroundColor(Forge.ink0)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never)
+            LazyVStack(spacing: 14) {
+                if filtersOpen {
+                    RankingsFilterPanel(search: $search, platform: $platform) {
+                        if BenchmarkUpload.chipName() != nil {
+                            FilterChip(text: "Same chip as mine", on: sameChip) { withAnimation(.easeOut(duration: 0.15)) { sameChip.toggle() } }
+                        }
+                        HStack(spacing: 8) {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.2)) { if picking { stopComparing() } else { picking = true; picked = [] } }
+                            } label: {
+                                Label(picking ? "Cancel comparing" : "Compare two devices", systemImage: "scalemass")
+                            }
+                            .buttonStyle(SecondaryButtonStyle(height: 44, color: picking ? DS.teal : Forge.ink0, radius: 14, fontSize: 14))
+                            Button { Task { await load() } } label: { Label("Reload", systemImage: "arrow.clockwise") }
+                                .buttonStyle(SecondaryButtonStyle(height: 44, radius: 14, fontSize: 14))
+                                .disabled(isLoading)
+                        }
                     }
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Forge.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.hair, lineWidth: 1))
-                    Button {
-                        withAnimation(.easeOut(duration: 0.2)) { if picking { stopComparing() } else { picking = true; picked = [] } }
-                    } label: {
-                        Text(picking ? "Cancel" : "Compare").font(ThermoFont.display(14, weight: .bold))
-                            .foregroundColor(picking ? Forge.bg : DS.teal)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(picking ? DS.teal : Color.clear))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.teal.opacity(0.5), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    IconButton(systemName: "arrow.clockwise", label: "Reload") { Task { await load() } }
-                        .disabled(isLoading)
+                    .transition(.opacity)
                 }
                 if picking {
                     HStack {
                         Text(picked.first.map { "Now tap the one to compare with \($0.entry.name)" } ?? "Tap two devices to compare them")
-                            .font(ThermoFont.display(14, weight: .bold)).foregroundColor(Forge.ink0)
+                            .bodyFont(14, weight: .semibold).foregroundColor(Forge.ink0)
                         Spacer()
-                        Text("\(picked.count)/2").font(ThermoFont.mono(11, weight: .black)).foregroundColor(Forge.phaseMeasured)
+                        Text("\(picked.count)/2").bodyFont(13, weight: .bold).foregroundColor(DS.teal)
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(Forge.phaseMeasured.opacity(0.08)).cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Forge.phaseMeasured.opacity(0.3), lineWidth: 1))
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(DS.mintTint))
                 }
                 if !unsubmitted.isEmpty { unsubmittedSection }
                 if isLoading {
-                    ProgressView().tint(Forge.phasePreFlight).padding(40)
+                    ProgressView().tint(DS.teal).padding(40)
                 } else if let errorMessage {
                     VStack(spacing: 8) {
                         Text(errorMessage == "Offline" ? "You're offline. The rankings load when you're back online." : errorMessage)
-                            .font(ThermoFont.display(14)).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
+                            .bodyFont(14).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
                         Button("Try again") { Task { await load() } }
                             .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 14))
                             .frame(width: 160)
@@ -239,17 +396,10 @@ struct BenchmarkBoardView: View {
                     .padding(30)
                 } else if shown.isEmpty {
                     Text(!onPlatform.isEmpty ? (sameChip ? "No other devices with this chip yet." : "No devices match.")
-                         : platform == .all ? "No benchmark runs yet — be the first." : "No \(platform.name) runs yet.")
-                        .font(ThermoFont.display(14)).foregroundColor(Forge.ink1).padding(30)
+                         : platform == .all ? "No speed tests yet. Be the first." : "No \(platform.name) devices yet.")
+                        .bodyFont(14).foregroundColor(Forge.ink1).padding(30)
                 } else {
-                    let top = max(onPlatform.first?.totalScore ?? 1, 1)
-                    let mine = LeaderboardService.shared.getDeviceModelName()
-                    ForEach(shown, id: \.1.id) { rank, e in
-                        row(rank, e, fraction: Double(e.totalScore) / Double(top), mine: e.deviceModel.caseInsensitiveCompare(mine) == .orderedSame,
-                            pick: picking ? (picked.firstIndex { $0.entry.id == e.id } ?? -1) : nil)
-                            .contentShape(Rectangle())
-                            .onTapGesture { if picking { pick(e, rank: rank) } else { withAnimation(.spring()) { selected = e } } }
-                    }
+                    content
                 }
             }
             .padding(.horizontal, DS.pad).padding(.vertical, 8)
@@ -279,18 +429,67 @@ struct BenchmarkBoardView: View {
         }
     }
 
+    @ViewBuilder private var content: some View {
+        let top = max(onPlatform.first?.totalScore ?? 1, 1)
+        let mineIdx = onPlatform.firstIndex(where: isMine)
+        // a platform other than this device's has no row for it: no card to say it is missing
+        if mineIdx != nil || platform == .all || platform.rawValue == LeaderboardService.osPlatform {
+            YourRankCard(name: DeviceTitle.shown(myModel).title, rank: mineIdx.map { $0 + 1 }, total: onPlatform.count, unit: "devices")
+        }
+        BoardCard {
+            let rows = rowsToShow
+            ForEach(Array(rows.enumerated()), id: \.element.1.id) { n, item in
+                if item.gap { BoardGap() }
+                if n > 0 && !item.gap { Rectangle().fill(DS.divider).frame(height: 1) }
+                let (rank, e) = (item.0, item.1)
+                BoardRow(rank: rank, name: e.name, value: DS.points(e.totalScore), fraction: Double(e.totalScore) / Double(top), mine: isMine(e),
+                         pick: picking ? (picked.firstIndex { $0.entry.id == e.id } ?? -1) : nil)
+                    .onTapGesture { if picking { pick(e, rank: rank) } else { withAnimation(.spring()) { selected = e } } }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint(picking ? "Picks it for comparing" : "Shows its details")
+            }
+        }
+        if case .around = slice {
+            Button("Show the full list (\(shown.count))") { withAnimation(.easeInOut(duration: 0.2)) { showAll = true } }
+                .buttonStyle(SecondaryButtonStyle(height: 48, radius: 16, fontSize: 15))
+        } else if showAll, shown.firstIndex(where: { isMine($0.1) }).map({ $0 >= 6 }) ?? false {
+            Button("Show only the top and mine") { withAnimation(.easeInOut(duration: 0.2)) { showAll = false } }
+                .buttonStyle(SecondaryButtonStyle(height: 48, radius: 16, fontSize: 15))
+        }
+        HStack(spacing: 4) {
+            Text("Only verified runs count.").bodyFont(12).foregroundColor(Forge.ink2)
+            Button("How we rank", action: onHow).bodyFont(12, weight: .semibold).foregroundColor(DS.teal).buttonStyle(.plain)
+                .frame(minHeight: 44)
+            Spacer()
+        }
+    }
+
+    /// The rows to draw: every one, or the top five, a gap and this device with its neighbours.
+    private var rowsToShow: [(Int, BenchmarkDto, gap: Bool)] {
+        switch slice {
+        case .all: return shown.map { ($0.0, $0.1, false) }
+        case .around(let i):
+            let head = shown.prefix(5).map { ($0.0, $0.1, false) }
+            let from = max(5, i - 1), to = min(shown.count - 1, i + 1)
+            let near = (from...to).map { (shown[$0].0, shown[$0].1, $0 == from && from > 5) }
+            return Array(head) + near
+        }
+    }
+
     private var unsubmittedSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Eyebrow("Your runs not on the rankings yet (\(unsubmitted.count))", color: DS.amber)
+            Text("Your runs not in the rankings yet (\(unsubmitted.count))").bodyFont(14, weight: .semibold).foregroundColor(DS.amber)
+                .accessibilityAddTraits(.isHeader)
             ForEach(unsubmitted) { r in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        ThermoNumber.mono(r.score, size: 15, weight: .black).foregroundColor(Forge.ink0)
-                        Text(r.timestamp.formatted(date: .abbreviated, time: .shortened)).font(ThermoFont.mono(8)).foregroundColor(Forge.ink2)
+                        Text(DS.points(r.score)).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
+                        Text(r.timestamp.formatted(date: .abbreviated, time: .shortened)).bodyFont(13).foregroundColor(Forge.ink2)
                     }
                     Spacer()
                     if submittingId == r.id {
-                        ProgressView().tint(Forge.phasePreFlight)
+                        ProgressView().tint(DS.amber)
                     } else if networkMonitor.isConnected {
                         Button {
                             submittingId = r.id
@@ -304,18 +503,18 @@ struct BenchmarkBoardView: View {
                                 submittingId = nil
                             }
                         } label: {
-                            Text("Add").font(ThermoFont.display(14, weight: .bold)).foregroundColor(Forge.bg)
-                                .padding(.horizontal, 16).frame(minHeight: 44).background(RoundedRectangle(cornerRadius: 12).fill(DS.teal))
+                            Text("Add").bodyFont(15, weight: .bold).foregroundColor(DS.onMint)
+                                .padding(.horizontal, 20).frame(minHeight: 44).background(RoundedRectangle(cornerRadius: 14).fill(DS.teal))
                         }
                     } else {
-                        Text("Go online\nto add it").font(ThermoFont.display(12, weight: .bold)).foregroundColor(DS.amber)
+                        Text("Go online\nto add it").bodyFont(13, weight: .semibold).foregroundColor(DS.amber)
                             .multilineTextAlignment(.trailing)
                     }
                 }
-                .padding(12).background(RoundedRectangle(cornerRadius: 14).fill(DS.amber.opacity(0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.amber.opacity(0.3), lineWidth: 1))
+                .padding(.horizontal, 16).padding(.vertical, 12).background(RoundedRectangle(cornerRadius: 20).fill(DS.amber.opacity(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.amber.opacity(0.3), lineWidth: 1))
             }
-            if let submitNote { Text(submitNote).font(ThermoFont.mono(9)).foregroundColor(Forge.ink1) }
+            if let submitNote { Text(submitNote).bodyFont(13).foregroundColor(Forge.ink1) }
         }
     }
 
@@ -329,38 +528,6 @@ struct BenchmarkBoardView: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
-    }
-
-    private func row(_ rank: Int, _ e: BenchmarkDto, fraction: Double, mine: Bool, pick: Int? = nil) -> some View {
-        let pickColor: Color? = pick == 0 ? CompareColor.a : pick == 1 ? CompareColor.b : nil
-        return HStack(spacing: 10) {
-            Text("\(rank)").font(ThermoFont.mono(13, weight: .bold))
-                .foregroundColor(rank <= 3 ? Forge.ink0 : Forge.ink2)
-                .frame(width: 28, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(e.name).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(2)
-                    if mine { Text("YOU").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(DS.teal) }
-                }
-                Text([e.socModel ?? e.gpuName, LeaderboardService.osLabel(e.os, e.osVersion)].compactMap { $0 }.joined(separator: " · "))
-                    .font(ThermoFont.mono(11)).foregroundColor(Forge.ink2).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                ThermoNumber.mono(e.totalScore, size: 15).foregroundColor(Forge.ink0)
-                if e.runs > 0 {
-                    Text("\(e.runs) \(e.runs == 1 ? "run" : "runs")").font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
-                }
-            }
-            if let pick { PickMark(slot: pick) }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(minHeight: 52)
-        .background(RoundedRectangle(cornerRadius: 14).fill(mine ? DS.teal.opacity(0.08) : Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke(pickColor ?? (mine ? DS.teal.opacity(0.45) : DS.hair), lineWidth: pickColor != nil ? 1.5 : 1))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(picking ? "Picks it for comparing" : "Shows its details")
     }
 }
 

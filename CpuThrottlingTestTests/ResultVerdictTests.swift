@@ -43,7 +43,7 @@ final class ResultVerdictTests: XCTestCase {
                                "Below typical for this model"])
         XCTAssertTrue(pills.allSatisfy { !($0 ?? "").contains(name) })
         XCTAssertNil(v(14_000, nil).pill)
-        XCTAssertEqual(v(15_400, stats).headline, "Faster than the median \(name)")
+        XCTAssertEqual(v(15_400, stats).headline, "Faster than a typical \(name)")
         XCTAssertEqual(v(11_240, stats).headline, "Your \(name) can do about 28% better")
     }
 
@@ -76,7 +76,7 @@ final class ResultVerdictTests: XCTestCase {
 
     func testWords() {
         XCTAssertEqual(verdict(15_400, stats).pill, "Among the fastest of this model")
-        XCTAssertEqual(verdict(15_400, stats).headline, "Faster than the median iPhone 17e")
+        XCTAssertEqual(verdict(15_400, stats).headline, "Faster than a typical iPhone 17e")
         XCTAssertEqual(verdict(14_000, stats).pill, "Normal for this model")
         XCTAssertEqual(verdict(14_000, stats).headline, "Close to a typical iPhone 17e")
         XCTAssertEqual(verdict(11_240, stats).pill, "Below typical for this model")
@@ -148,9 +148,102 @@ final class ResultVerdictTests: XCTestCase {
         XCTAssertNil(ResultVerdict.Stats(odd))
         XCTAssertNil(ResultVerdict.Stats(nil))
     }
+
+    // MARK: the simple design's words and bar
+
+    func testScreenPillsAndSentences() {
+        let faster = verdict(15_400, stats), normal = verdict(14_000, stats), below = verdict(11_240, stats)
+        XCTAssertEqual(ResultVerdict.screenPill(faster), "Among the fastest")
+        XCTAssertEqual(ResultVerdict.screenPill(normal), "Running normally")
+        XCTAssertEqual(ResultVerdict.screenPill(below), "Slower than usual")
+        XCTAssertEqual(ResultVerdict.sentence(normal.state, noun: "iPhone", model: "iPhone 17e"),
+                       "Nothing is wrong. Your iPhone scores like most iPhone 17e devices.")
+        XCTAssertNil(ResultVerdict.sentence(.none, noun: "Mac", model: "Mac (M5)"))
+        // no model comparison to make: no verdict sentence that claims one
+        XCTAssertEqual(ResultVerdict.sentence(.first, noun: "iPad", model: "iPad Pro"), "Not enough iPad Pro devices have been tested yet to compare.")
+        for state in [ResultVerdict.State.normal, .fastest, .below, .first, .few] {
+            let line = ResultVerdict.sentence(state, noun: "Mac", model: "Mac (M5)") ?? ""
+            for word in ["Android", "Windows", "Google", "Microsoft", "PC"] { XCTAssertFalse(line.contains(word), line) }
+        }
+    }
+
+    func testSpeedPositionIsAtTheMiddleOnTheTypicalScoreAndMovesWithTheScore() {
+        func at(_ t: Int) -> Double { SpeedPosition.at(total: t, median: 14_410, p25: 13_900, best: 16_800) }
+        XCTAssertEqual(at(14_410), 0.5, accuracy: 1e-9)
+        XCTAssertLessThan(at(11_240), 0.5)
+        XCTAssertGreaterThan(at(15_400), 0.5)
+        XCTAssertLessThan(at(11_240), at(13_000))
+        XCTAssertLessThan(at(15_400), at(16_800))
+        XCTAssertEqual(at(1), 0, accuracy: 0.001)               // far below: the left end, never outside the bar
+        XCTAssertLessThanOrEqual(at(40_000), 1.0)
+        XCTAssertEqual(SpeedPosition.at(total: 14_000, median: 0, p25: 0, best: 0), 0.5)   // no model numbers: the middle
+    }
 }
 
 /** The stress result's first slowdown: below 90 % of the first minute's median for 10 s. */
+/** Home's readiness sentence, the rankings' "Top N%", and the running screen's time words. */
+final class SimpleDesignWordsTests: XCTestCase {
+    private func line(thermal: Int = 0, charging: Bool = false, battery: Int? = 80, lowPower: Bool = false, mac: Bool = false) -> Readiness.Line {
+        Readiness.line(thermal: thermal, charging: charging, batteryPercent: battery, lowPower: lowPower, mac: mac, noun: mac ? "Mac" : "iPhone")
+    }
+
+    func testReadinessIsOneSentenceWorstFirst() {
+        XCTAssertEqual(line(), Readiness.Line(text: "Ready to test: cool and not charging", fine: true))
+        XCTAssertEqual(line(mac: true), Readiness.Line(text: "Ready to test: cool", fine: true))
+        XCTAssertFalse(line(thermal: 2, charging: true, battery: 10, lowPower: true).fine)
+        XCTAssertTrue(line(thermal: 2, charging: true, battery: 10, lowPower: true).text.hasPrefix("Unplug the charger"))
+        XCTAssertTrue(line(battery: 10, lowPower: true).text.hasPrefix("Charge to at least 20%"))
+        XCTAssertTrue(line(thermal: 1, lowPower: true).text.hasPrefix("Low Power Mode is on"))
+        XCTAssertTrue(line(thermal: 1).text.hasPrefix("A little warm"))
+        // advice, never a block, and never about a charger or battery on a Mac
+        XCTAssertEqual(line(charging: true, battery: 5, mac: true), Readiness.Line(text: "Ready to test: cool", fine: true))
+        for l in [line(charging: true), line(battery: 5), line(lowPower: true), line(thermal: 3), line(mac: true)] {
+            for word in ["Android", "Windows", "Google", "Microsoft", "PC"] { XCTAssertFalse(l.text.contains(word)) }
+        }
+    }
+
+    func testTopPercentNeedsABoardAndARank() {
+        XCTAssertEqual(YourRankCard.topPercent(rank: 14, total: 86), 16)
+        XCTAssertEqual(YourRankCard.topPercent(rank: 1, total: 500), 1)
+        XCTAssertEqual(YourRankCard.topPercent(rank: 86, total: 86), 100)
+        XCTAssertNil(YourRankCard.topPercent(rank: 2, total: 9))        // too few devices to call it a percentage
+        XCTAssertNil(YourRankCard.topPercent(rank: 0, total: 50))
+        XCTAssertNil(YourRankCard.topPercent(rank: 51, total: 50))
+    }
+
+    func testTimeLeft() {
+        XCTAssertEqual(BenchRunProgress.timeLeft(90), "1 min 30 s left")
+        XCTAssertEqual(BenchRunProgress.timeLeft(120), "2 min left")
+        XCTAssertEqual(BenchRunProgress.timeLeft(59), "59 s left")
+        XCTAssertEqual(BenchRunProgress.timeLeft(0), "0 s left")
+    }
+}
+
+/** The heat result's words: the verdict from the share of speed kept, the line under it, and short times. */
+final class HeatVerdictTests: XCTestCase {
+    func testTheVerdictFollowsTheShareOfSpeedKept() {
+        XCTAssertEqual(HeatVerdict.of(keptPercent: 100), .holdsUp)
+        XCTAssertEqual(HeatVerdict.of(keptPercent: 90), .holdsUp)
+        XCTAssertEqual(HeatVerdict.of(keptPercent: 89.9), .slowsALittle)
+        XCTAssertEqual(HeatVerdict.of(keptPercent: 75), .slowsALittle)
+        XCTAssertEqual(HeatVerdict.of(keptPercent: 74.9), .slowsALot)
+        XCTAssertEqual(HeatVerdict.of(keptPercent: 0), .slowsALot)
+        XCTAssertEqual([HeatVerdict.holdsUp, .slowsALittle, .slowsALot].map(\.pill), ["Holds up well", "Slows a little", "Slows a lot"])
+    }
+
+    func testTheLineUnderTheNumber() {
+        XCTAssertEqual(HeatVerdict.keptLine(minutes: 20, allCores: true), "of its speed kept after 20 minutes at full power")
+        XCTAssertEqual(HeatVerdict.keptLine(minutes: 1, allCores: false), "of its speed kept after 1 minute on one core")
+    }
+
+    func testShortTimes() {
+        XCTAssertEqual(HeatVerdict.minutes(40), "40 s")
+        XCTAssertEqual(HeatVerdict.minutes(131), "2 min 11 s")
+        XCTAssertEqual(HeatVerdict.minutes(480), "8 min")
+        XCTAssertEqual(HeatVerdict.minutes(1_090), "18 min")
+    }
+}
+
 final class StressSlowdownTests: XCTestCase {
 
     private func run(_ speeds: [Double]) -> StressSlowdown.Answer? {

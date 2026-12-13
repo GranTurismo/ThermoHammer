@@ -46,14 +46,14 @@ public sealed class StressSetupView : Grid
                 D.Caption(threading == StressThreadingType.Multi
                     ? "Every core flat out: the most heat, the way a long export or a game loads the processor."
                     : "One thread: how long the fastest core holds its boost.", 13, D.Ink2)),
-            D.Caption("On Windows the stress test loads the processor (CPU). The graphics are tested by the benchmark.", 13, D.Ink2));
+            D.Caption("On Windows the stress test loads the processor (CPU). The graphics are tested by the speed test.", 13, D.Ink2));
         var col = Ui.VStack(18,
-            D.Header(close, "Stress test"),
-            D.H1("Stress test"),
+            D.Header(close, "Heat test"),
+            D.H1("Heat test"),
             D.Body($"Runs the processor flat out and watches how much of its speed your {ShareLinks.Device} keeps as it heats up."),
             D.Card(options),
             D.Mono($"{minutes} min, after a cool-down of up to 30 s · Keep the app open", 13, D.Ink1),
-            D.Primary("Start stress test", () => { close(); onStart(duration, threading); }, height: 64));
+            D.Primary("Start the heat test", () => { close(); onStart(duration, threading); }, height: 64));
         body.Content = D.Column(col, 640, padTop: 20);
     }
 }
@@ -80,7 +80,7 @@ public sealed class StressLiveView : Grid
             Background = D.Bg.WithAlpha(0.8).Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(24, 10, 24, 12),
             Child = Ui.VStack(10,
-                D.Row(14, D.Row(10, D.Dot(D.Teal), D.Title("Stress test", 15), phase).Grow(), detail, D.Row(6, heatDot, heat), new HoldToAbortButton(onStop)),
+                D.Row(14, D.Row(10, D.Dot(D.Teal), D.Title("Heat test", 15), phase).Grow(), detail, D.Row(6, heatDot, heat), new HoldToAbortButton(onStop)),
                 progress),
         };
         Children.Add(strip);

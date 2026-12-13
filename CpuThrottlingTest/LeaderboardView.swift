@@ -7,13 +7,16 @@ struct EntryWithStability: Identifiable {
     let rank: Int
 }
 
+/** The heat test board (Rankings › Stays fast): every submitted heat test, ranked by how much speed it kept. */
 struct LeaderboardView: View {
-    let platform: LeaderboardPlatform
+    @Binding var platform: LeaderboardPlatform
+    @Binding var search: String
+    var filtersOpen = false
+    var onHow: () -> Void = {}
     @State private var entries: [HammerDto] = []
     @State private var isLoading = false
     @State private var errorMessage: String? = nil
     @State private var selectedEntry: HammerDto? = nil
-    @State private var searchText = ""
     
     // Lazy stamps loading states
     @State private var detailedStamps: [DeviceHammerStamp] = []
@@ -66,10 +69,10 @@ struct LeaderboardView: View {
         
         return ranked.filter { item in
             let matchesSearch: Bool
-            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 matchesSearch = true
             } else {
-                let query = searchText.lowercased()
+                let query = search.lowercased()
                 let modelMatch = item.entry.deviceModel.lowercased().contains(query)
                 let vendorMatch = item.entry.deviceManufacturer.lowercased().contains(query)
                 let osMatch = item.entry.osVersion.lowercased().contains(query)
@@ -118,10 +121,6 @@ struct LeaderboardView: View {
             Forge.bg.ignoresSafeArea()
             
             VStack(spacing: 0) {
-                // Header Bar
-                headerView
-                
-                // Main Content Body
                 if isLoading {
                     loadingView
                 } else if let msg = errorMessage {
@@ -188,20 +187,6 @@ struct LeaderboardView: View {
         let message: String
     }
     
-    // Header section view
-    private var headerView: some View {
-        HStack(spacing: 8) {
-            Text("Tap the scales on two runs to compare them.")
-                .font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            IconButton(systemName: "arrow.clockwise", label: "Reload") { Task { await loadData() } }
-        }
-        .padding(.horizontal, DS.pad)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-    }
-    
     private var loadingView: some View {
         VStack(spacing: 12) {
             Spacer()
@@ -227,171 +212,85 @@ struct LeaderboardView: View {
     
     // Main scroll list
     private var mainContentView: some View {
-        VStack(spacing: 12) {
-            // Search field
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(Forge.ink2)
-                    .font(.system(size: 14))
-                
-                TextField("", text: $searchText, prompt: Text("Search model, maker or OS").foregroundColor(Forge.ink2))
-                    .font(ThermoFont.display(15))
-                    .foregroundColor(Forge.ink0)
-                    .disableAutocorrection(true)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Forge.surface))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.hair, lineWidth: 1))
-            .padding(.horizontal, DS.pad)
-            
-            // Client-Side Filters Scroll Row
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    let myDeviceModel = LeaderboardService.shared.getDeviceModelName()
-                    let myOSVersion = UIDevice.current.systemVersion
-                    
-                    customFilterChip(selected: showOnlyMyDevice, label: "My model: \(myDeviceModel)") {
-                        showOnlyMyDevice.toggle()
-                    }
-                    
-                    customFilterChip(selected: showOnlyMyOSVersion, label: "My OS version: \(myOSVersion)") {
-                        showOnlyMyOSVersion.toggle()
-                    }
-                    
-                    customFilterChip(
-                        selected: selectedDurationFilter != nil,
-                        label: {
-                            switch selectedDurationFilter {
-                            case 0: return "5 min runs"
-                            case 1: return "15 min runs"
-                            case 2: return "30 min runs"
-                            default: return "Any duration"
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 14) {
+                if filtersOpen {
+                    RankingsFilterPanel(search: $search, platform: $platform) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                customFilterChip(selected: showOnlyMyDevice, label: "My model") { showOnlyMyDevice.toggle() }
+                                customFilterChip(selected: showOnlyMyOSVersion, label: "My OS version") { showOnlyMyOSVersion.toggle() }
+                                customFilterChip(
+                                    selected: selectedDurationFilter != nil,
+                                    label: {
+                                        switch selectedDurationFilter {
+                                        case 0: return "5 min tests"
+                                        case 1: return "15 min tests"
+                                        case 2: return "30 min tests"
+                                        default: return "Any length"
+                                        }
+                                    }()
+                                ) {
+                                    selectedDurationFilter = {
+                                        switch selectedDurationFilter {
+                                        case .none: return 0
+                                        case 0: return 1
+                                        case 1: return 2
+                                        default: return nil
+                                        }
+                                    }()
+                                }
                             }
-                        }()
-                    ) {
-                        selectedDurationFilter = {
-                            switch selectedDurationFilter {
-                            case .none: return 0
-                            case 0: return 1
-                            case 1: return 2
-                            default: return nil
-                            }
-                        }()
-                    }
-                }
-                .padding(.horizontal, DS.pad)
-            }
-            .padding(.bottom, 4)
-            
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 10) {
-                    pendingSection
-                    
-                    HStack {
-                        Eyebrow("Online rankings")
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                    
-                    if filteredEntries.isEmpty {
-                        VStack(spacing: 10) {
-                            Text(rankedEntries.isEmpty && platform != .all ? "No \(platform.name) runs yet." : "No runs match.")
-                                .font(ThermoFont.display(14))
-                                .foregroundColor(Forge.ink1)
-                                .padding(.top, 40)
+                            .padding(.vertical, 1)
                         }
-                    } else {
-                        ForEach(filteredEntries) { entryWithStability in
-                            leaderboardRow(entryWithStability)
-                        }
+                        Button { Task { await loadData() } } label: { Label("Reload", systemImage: "arrow.clockwise") }
+                            .buttonStyle(SecondaryButtonStyle(height: 44, radius: 14, fontSize: 14))
                     }
+                    .transition(.opacity)
                 }
-                .padding(.horizontal, DS.pad)
-                .padding(.bottom, 24)
-            }
-        }
-    }
-    
-    // Row Item View
-    private func leaderboardRow(_ item: EntryWithStability) -> some View {
-        let itemRun = item.entry.toPendingTestResult()
-        let isSelected = selectedCompareRuns.contains(where: { ($0.sessionId > 0 && itemRun.sessionId > 0) ? $0.sessionId == itemRun.sessionId : $0.id == itemRun.id })
-        let threadText = (item.entry.testThreadingType ?? 1) == 0 ? "1 THREAD" : "MULTI"
-        
-        return HStack(spacing: 10) {
-            // Compare button toggle (ICON ONLY, NO TEXT)
-            Button(action: { toggleCompareRun(itemRun) }) {
-                Image(systemName: isSelected ? "checkmark" : "scalemass")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(isSelected ? Forge.bg : DS.teal)
-                    .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? DS.teal : Color.clear))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? DS.teal : DS.hair2, lineWidth: 1))
-            }
-            .buttonStyle(PlainButtonStyle())
-            .accessibilityLabel(isSelected ? "Selected for comparing" : "Compare this run")
 
-            Button(action: {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    selectedEntry = item.entry
+                pendingSection
+
+                let ranked = rankedEntries
+                let mineIdx = ranked.firstIndex(where: { isMine($0) })
+                if !ranked.isEmpty, mineIdx != nil || platform == .all || platform.rawValue == LeaderboardService.osPlatform {
+                    YourRankCard(name: DeviceTitle.shown(LeaderboardService.shared.getDeviceModelName()).title,
+                                 rank: mineIdx.map { ranked[$0].rank }, total: ranked.count, unit: "heat tests",
+                                 missing: "Finish a heat test to add it.")
                 }
-                detailedStamps = []
-                loadStamps(item.entry.id)
-            }) {
-                HStack(spacing: 10) {
-                    Text("\(item.rank)")
-                        .font(ThermoFont.mono(13, weight: .bold))
-                        .foregroundColor(item.rank <= 3 ? Forge.ink0 : Forge.ink2)
-                        .frame(width: 28, alignment: .leading)
-                    
-                    // Device info & Thread Badge
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("\(item.entry.deviceManufacturer) \(item.entry.deviceModel)")
-                                .font(ThermoFont.display(15, weight: .bold))
-                                .foregroundColor(Forge.ink0)
-                                .lineLimit(1)
-                            if item.entry.deviceModel.caseInsensitiveCompare(LeaderboardService.shared.getDeviceModelName()) == .orderedSame {
-                                Text("YOU").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(DS.teal)
+
+                if filteredEntries.isEmpty {
+                    Text(rankedEntries.isEmpty && platform != .all ? "No \(platform.name) heat tests yet." : "No heat tests match.")
+                        .bodyFont(14).foregroundColor(Forge.ink1)
+                        .padding(.top, 40)
+                } else {
+                    BoardCard {
+                        ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { n, item in
+                            if n > 0 { Rectangle().fill(DS.divider).frame(height: 1) }
+                            Button {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedEntry = item.entry }
+                                detailedStamps = []
+                                loadStamps(item.entry.id)
+                            } label: {
+                                BoardRow(rank: item.rank, name: "\(item.entry.deviceManufacturer) \(item.entry.deviceModel)",
+                                         value: String(format: "%.1f%%", item.stability),
+                                         fraction: (item.stability - 50) / 50, mine: isMine(item))
                             }
-                        }
-                        
-                        HStack(spacing: 4) {
-                            Text(LeaderboardService.osLabel(item.entry.os, item.entry.osVersion))
-                                .font(ThermoFont.mono(11))
-                                .foregroundColor(Forge.ink2)
-                            Text("·")
-                                .font(ThermoFont.mono(11))
-                                .foregroundColor(Forge.ink2)
-                            Text(threadText == "MULTI" ? "all cores" : "1 thread")
-                                .font(ThermoFont.mono(11))
-                                .foregroundColor(Forge.ink2)
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Shows its details")
                         }
                     }
-                    
+                }
+                HStack(spacing: 4) {
+                    Text("Only verified runs count.").bodyFont(12).foregroundColor(Forge.ink2)
+                    Button("How we rank", action: onHow).bodyFont(12, weight: .semibold).foregroundColor(DS.teal).buttonStyle(.plain)
+                        .frame(minHeight: 44)
                     Spacer()
-                    
-                    // Stability score
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(String(format: "%.1f%%", item.stability))
-                            .font(ThermoFont.mono(15, weight: .bold))
-                            .foregroundColor(Forge.ink0)
-                        Text("kept")
-                            .font(ThermoFont.mono(11))
-                            .foregroundColor(Forge.ink2)
-                    }
                 }
             }
-            .buttonStyle(PlainButtonStyle())
+            .padding(.horizontal, DS.pad).padding(.vertical, 8)
+            .padding(.bottom, 16)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(minHeight: 52)
-        .background(RoundedRectangle(cornerRadius: 14).fill(isMine(item) ? DS.teal.opacity(0.08) : Forge.surface))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(isSelected ? Forge.phaseMeasured : isMine(item) ? DS.teal.opacity(0.45) : DS.hair, lineWidth: 1)
-        )
     }
 
     private func isMine(_ item: EntryWithStability) -> Bool {

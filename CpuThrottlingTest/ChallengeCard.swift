@@ -18,7 +18,7 @@ struct ChallengeCard: View {
         if !expanded {
             HomeBanner(symbol: "flag.2.crossed", color: accent,
                        title: challenge.opponent.map { "\($0.deviceModel) scored \(DS.points($0.totalScore))" } ?? "A friend challenged you",
-                       sub: challenge.opponent == nil ? "Run the benchmark to answer" : "Can your \(ShareService.noun) beat it?",
+                       sub: challenge.opponent == nil ? "Take the speed test to answer" : "Can your \(ShareService.noun) beat it?",
                        actionTitle: "Take it", onAction: onTake, onDismiss: onDismiss,
                        openHint: "Shows the whole challenge") {
                 withAnimation(.easeOut(duration: 0.2)) { expanded = true }

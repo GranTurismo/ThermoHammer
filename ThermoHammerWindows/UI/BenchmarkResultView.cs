@@ -8,12 +8,15 @@ using ThermoHammer.Engine.Ux;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RESULT — verdict first (Result.dc.html / ResultBelow.dc.html): the run against
-// the verified runs of its model, then the score and what the run recorded, the
-// sections against a typical unit, the server's highlights and the duel, and the
-// way to rank it, challenge a friend or fix what slowed it. Two columns on a wide
-// window (verdict and score left, sections right); every test's raw numbers stay
-// one click away. The same screen shows an earlier run from My PC or Home.
+// RESULT (Result.dc.html) — one question: "is my PC fine?". The first screen is
+// one block: a status pill, the score, "Faster than 64% of <model>" (the number
+// in mint, the server's words), a Slower · Typical · Faster bar with You marked,
+// one plain sentence with the conditions under it, the status row ("Added to the
+// rankings · Change"), See rankings and Challenge a friend. Everything the screen
+// had before is below it (on a wide window, in the second column): what the run
+// recorded, the server's other highlights, the sections against a typical unit,
+// share, present, export, the PC check and every test's numbers. The same screen
+// shows an earlier run from My PC or Home.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public sealed class BenchmarkResultView : Grid
@@ -111,41 +114,25 @@ public sealed class BenchmarkResultView : Grid
     private void Render()
     {
         var v = CurrentVerdict();
-        var share = D.Small("Share", Share);
-        var header = D.Header(onClose, Model, share);
-        var columns = new TwoColumns(Left(v), Right(v)) { Threshold = 940, LeftShare = 0.52 };
-        var col = Ui.VStack(20, header, columns);
+        var columns = new TwoColumns(Block(v), Details(v)) { Threshold = 940, LeftShare = 0.5 };
+        var col = Ui.VStack(20, D.Header(onClose, "Your result"), columns);
         body.Content = D.Column(col, 1080, padTop: 20);
     }
 
-    private FrameworkElement Left(Verdict v)
+    /// <summary>The design's first screen, in one column (at most 560 wide, centred): pill, score, headline, bar, card, buttons.</summary>
+    private FrameworkElement Block(Verdict v)
     {
-        var col = Ui.VStack(16);
-        col.MaxWidth = 720;
-        if (v.Pill != null) col.Children.Add(D.Pill(v.Pill, D.Tone(v.Tone)));
-        col.Children.Add(D.H1(v.Headline, 31));
-        bool online = NetworkMonitor.Shared.IsConnected;
-        if (v.State == VerdictState.None)
-            col.Children.Add(D.Caption(online && !statsLoaded && stats == null ? $"Comparing with other {Model}s…" : v.Note ?? ""));
-        if (RunWords.Range(Total, v, stats) is { } range) col.Children.Add(range.Pad(0, 4, 0, 0));
+        var col = Ui.VStack(18);
+        col.MaxWidth = 560;
+        if (ResultWords.Pill(v.State, v.Pill) is { } pill)
+            col.Children.Add(D.Pill(pill, D.Tone(v.Tone)).Align(HorizontalAlignment.Center));
+        var score = new FitText(Ui.Text(Total.N0(), 72, D.Ink0, Forge.W.Bold, display: true, align: TextAlignment.Center)) { Max = 72, Min = 40, HorizontalAlignment = HorizontalAlignment.Center };
+        col.Children.Add(Ui.VStack(0, score, Ui.Text("points", 16, D.Ink2, ui: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center)));
+        col.Children.Add(Headline(v));
+        if (v.ShowsMedian && ModelStatsCache.ForVerdict(stats) is { } s)
+            col.Children.Add(new VerdictBar(ResultGauge.Position(Total, s, v.ShowsBand), Model));
+        col.Children.Add(SummaryCard(v));
         if (v.State == VerdictState.Below) col.Children.Add(WhyCard());
-        // the score and what the run recorded
-        var score = D.Row(10, D.Mono(Total.N0(), 40, D.Ink0, Forge.W.Bold), D.Caption("points", 15, D.Ink2).Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(0, 0, 0, 8));
-        col.Children.Add(Ui.VStack(8, score, D.Chips(RunWords.Chips(Flags, Complete, record.OsVersion ?? DeviceInfo.OsVersion))));
-        if (!Complete && result is { NotYet.Count: > 0 } r)
-            col.Children.Add(D.Caption($"Not run yet on Windows: {string.Join("; ", r.NotYet)}. Until every section runs, a run can't go to the rankings.", 13, D.Amber));
-        else if (!Flags.Equals(0))
-            col.Children.Add(D.Caption(ValidityNote(Flags), 13, D.Amber));
-        // the server's other highlights: the first is the headline (except below typical)
-        var lines = highlights.Where(h => !string.IsNullOrWhiteSpace(h.Text)).Skip(v.State == VerdictState.Below ? 0 : 1).Take(2).ToList();
-        if (lines.Count > 0)
-        {
-            var hl = Ui.VStack(8);
-            for (int i = 0; i < lines.Count; i++)
-                hl.Children.Add(D.Row(10, Ui.Text(i == 0 ? "★" : "↗", 14, D.Teal, Forge.W.Bold), D.Body(lines[i].Text, 15, D.Ink0).Grow()));
-            col.Children.Add(hl);
-        }
-        col.Children.Add(RankBlock());
         if (duel is { } d)
         {
             var run = Showcase();
@@ -159,29 +146,108 @@ public sealed class BenchmarkResultView : Grid
         return col;
     }
 
-    private FrameworkElement Right(Verdict v)
+    /// <summary>
+    /// What the run is against its model, in one centred line: the server's "Faster than N% of …" with the number in mint; else the server's first
+    /// highlight; else words from the verdict. With nothing to compare with, what to do (or that it is comparing).
+    /// </summary>
+    private FrameworkElement Headline(Verdict v)
+    {
+        if (v.State == VerdictState.None)
+            return D.Body(NetworkMonitor.Shared.IsConnected && !statsLoaded && stats == null ? $"Comparing with other {Model}s…" : v.Note ?? "", 16, D.Ink1)
+                .Also(t => t.TextAlignment = TextAlignment.Center);
+        var t = Ui.Text("", 24, D.Ink0, Forge.W.Bold, display: true, wrap: true, align: TextAlignment.Center);
+        t.LineHeight = 30;
+        t.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        if (HeadlineLine() is { } line)
+        {
+            t.Inlines.Add(new System.Windows.Documents.Run(line.Before));
+            t.Inlines.Add(new System.Windows.Documents.Run(line.Percent) { Foreground = D.Teal.Brush() });
+            t.Inlines.Add(new System.Windows.Documents.Run(line.After));
+        }
+        else
+        {
+            string? own = v.State == VerdictState.Below ? null : FirstHighlight();
+            var median = ModelStatsCache.ForVerdict(stats)?.Median ?? 0;
+            t.Inlines.Add(new System.Windows.Documents.Run(own ?? ResultWords.Headline(v.State, Total, median, Model, v.Better, statsCountRun)));
+        }
+        return t;
+    }
+
+    private FasterLine? HeadlineLine() => FasterThanLine.Pick(highlights);
+    private string? FirstHighlight() => highlights.FirstOrDefault(h => !string.IsNullOrWhiteSpace(h.Text))?.Text;
+
+    /// <summary>The card under the bar: one plain sentence, the conditions in one quiet line, and the status row.</summary>
+    private FrameworkElement SummaryCard(Verdict v)
+    {
+        var words = Ui.VStack(6);
+        if (v.State != VerdictState.None)
+            words.Children.Add(D.Label(ResultWords.Sentence(v.State, ShareLinks.Device, Model, v.Others, statsCountRun), 18, D.Ink0, Forge.W.Bold));
+        bool normal = Flags == 0 && Complete;
+        if (normal)
+            words.Children.Add(D.Caption(ResultWords.Conditions(true, DeviceInfo.OsLabel(DeviceInfo.OsPlatform, record.OsVersion ?? DeviceInfo.OsVersion)), 13, D.Ink2));
+        else if (!Complete && result is { NotYet.Count: > 0 } r)
+            words.Children.Add(D.Caption($"Not run yet on Windows: {string.Join("; ", r.NotYet)}. Until every test runs, a run can't go to the rankings.", 13, D.Amber));
+        else if (Flags != 0)
+            words.Children.Add(D.Caption(ValidityNote(Flags), 13, D.Amber));
+        var top = new Border { Child = words, Padding = new Thickness(18, 16, 18, 14) };
+        var col = Ui.VStack(0);
+        if (words.Children.Count > 0) { col.Children.Add(top); col.Children.Add(Ui.Line(D.Divider)); }
+        col.Children.Add(StatusRow());
+        return Ui.Box(col, D.Surface, 20, 0, D.Hair);
+    }
+
+    /// <summary>"Added to the rankings · Change": what happened to this run on the board, and the one action that goes with it.</summary>
+    private FrameworkElement StatusRow()
+    {
+        bool autoSends = result != null && AutoSendUi.SendsByItself;
+        var s = ResultStatus.Of(submitted, submittingNow, submitError != null, Complete, Flags == 0, NetworkMonitor.Shared.IsConnected, autoSends);
+        string text = s.Text + (s.State == RankState.Sent && rank is > 0 ? $" · #{rank}" : "");
+        var row = RankStatusRow.View(s, text, ChangeSetting, () => _ = Submit(), canSend: !submittingNow);
+        if (submitted || submitError == null) return row;
+        return Ui.VStack(0, row, D.Caption("⚠ " + submitError, 13, D.EmberText).Pad(18, 0, 18, 12));
+    }
+
+    /// <summary>Change: the switch lives on My PC.</summary>
+    private void ChangeSetting()
+    {
+        onClose();
+        Sheets.CloseAll();
+        Nav.ToMyPc();
+    }
+
+    /// <summary>The detail the design moves below the first screen: what the run recorded, the server's other highlights, the sections, the tools.</summary>
+    private FrameworkElement Details(Verdict v)
     {
         var col = Ui.VStack(16);
         col.MaxWidth = 720;
+        col.Children.Add(D.Card(Ui.VStack(10, D.Title("What this run recorded", 17), D.Chips(RunWords.Chips(Flags, Complete, record.OsVersion ?? DeviceInfo.OsVersion))), 18));
+        // the server's other highlights (the one that is the headline is not said twice)
+        string said = HeadlineLine()?.Text ?? (v.State == VerdictState.Below ? "" : FirstHighlight() ?? "");
+        var lines = highlights.Where(h => !string.IsNullOrWhiteSpace(h.Text) && h.Text != said).Take(2).ToList();
+        if (lines.Count > 0)
+        {
+            var hl = Ui.VStack(8);
+            for (int i = 0; i < lines.Count; i++)
+                hl.Children.Add(D.Row(10, Ui.Text(i == 0 ? "★" : "↗", 14, D.Teal, Forge.W.Bold), D.Body(lines[i].Text, 15, D.Ink0).Grow()));
+            col.Children.Add(hl);
+        }
         var sections = result != null ? SectionScores.Of(result) : record.Sections();
-        var ran = SectionScores.Keys.Where(k => sections[k] > 0 || result == null).Where(k => sections[k] > 0).ToList();
+        var ran = SectionScores.Keys.Where(k => sections[k] > 0).ToList();
         var withMedian = ran.Select(k => (key: k, score: sections[k], median: ModelStatsCache.SectionMedian(stats, k))).Where(x => x.median != null).ToList();
         var card = Ui.VStack(14);
         if (v.Others > 0 && withMedian.Count > 0)
         {
-            card.Children.Add(D.Eyebrow($"Vs a typical {Model}"));
-            card.Children.Add(D.Title("Sections against the model's median"));
+            card.Children.Add(D.Title("Each part against a typical " + Model));
             card.Children.Add(SectionBars.Diverging(withMedian.Select(x => (x.key, x.score, x.median!.Value)).ToList()));
             card.Children.Add(D.Caption("Teal to the right is faster than a typical unit, amber to the left slower.", 12, D.Ink2));
         }
         else
         {
-            card.Children.Add(D.Eyebrow("Sections"));
-            card.Children.Add(D.Title($"Each section against the {BenchmarkScore.RefPoints.N0()}-point reference"));
+            card.Children.Add(D.Title($"Each part against the {BenchmarkScore.RefPoints.N0()}-point reference"));
             card.Children.Add(SectionBars.Plain(ran.Select(k => (k, sections[k])).ToList()));
             card.Children.Add(D.Caption(v.State == VerdictState.First
-                ? $"No other {Model} is on the board yet, so each section is shown against the reference device (dashed)."
-                : "The dashed line is the reference device's score for each section.", 12, D.Ink2));
+                ? $"No other {Model} is on the board yet, so each part is shown against the reference device (dashed)."
+                : "The dashed line is the reference device's score for each part.", 12, D.Ink2));
         }
         col.Children.Add(D.Card(card));
         col.Children.Add(Tools());
@@ -198,6 +264,7 @@ public sealed class BenchmarkResultView : Grid
     {
         var wrap = new WrapPanel();
         void Add(Button b) { b.Margin = new Thickness(0, 0, 8, 8); wrap.Children.Add(b); }
+        Add(D.Small("Share", Share));
         Add(D.Small("Present", () => PresentWindow.Open(Showcase())));
         if (result != null)
         {
@@ -216,45 +283,22 @@ public sealed class BenchmarkResultView : Grid
         return wrap;
     }
 
-    /// <summary>Where the run stands on the board: the button that adds it, or its place once it's there; why not, when it can't go.</summary>
-    private FrameworkElement RankBlock()
-    {
-        var col = Ui.VStack(8);
-        if (submitted)
-        {
-            col.Children.Add(D.Row(10, Ui.Text("✓", 16, D.Teal, Forge.W.Bold),
-                D.Title(rank is > 0 ? $"#{rank} in the rankings" : "In the rankings", 17, D.Teal)));
-        }
-        else if (!Complete)
-            col.Children.Add(D.Caption("Not every section ran, so this run can't go to the rankings.", 13));
-        else if (Flags != 0)
-            col.Children.Add(D.Caption($"Only verified runs go to the rankings. This one is kept on this {ShareLinks.Device} for your own comparisons.", 13));
-        else if (!NetworkMonitor.Shared.IsConnected)
-            col.Children.Add(D.Caption($"Turn on the internet to add this run to the rankings. It's saved on this {ShareLinks.Device} — you can also send it later from My {ShareLinks.Device}.", 13));
-        else
-        {
-            col.Children.Add(D.Row(12, D.Small(submittingNow ? "Adding…" : "Add to rankings", () => _ = Submit(), D.Teal, enabled: !submittingNow),
-                D.Caption($"Adds this run to the public rankings: the {ShareLinks.Device}'s model and its scores, nothing about you.", 12, D.Ink2).Grow()));
-        }
-        if (!submitted && submitError != null) col.Children.Add(D.Caption("⚠ " + submitError, 13, D.EmberText));
-        return col;
-    }
-
-    /// <summary>See rankings + Challenge a friend; below typical, Keep result + Fix and re-test.</summary>
+    /// <summary>See rankings (the one mint button) and Challenge a friend; below typical, Fix and re-test is the mint one and See rankings the outline.</summary>
     private FrameworkElement Actions(Verdict v)
     {
-        var row = Ui.HStack(12);
+        var col = Ui.VStack(12);
+        var share = Icons.Of(Icons.Share, D.Ink0, 22, 1.8);
         if (v.State == VerdictState.Below)
         {
-            row.Children.Add(D.Secondary("Keep result", onClose).Grow());
-            row.Children.Add(D.Primary("Fix and re-test", onRetest).Grow());
+            col.Children.Add(D.Primary("Fix and re-test", onRetest));
+            col.Children.Add(D.Secondary("See rankings", onRankings));
         }
         else
         {
-            row.Children.Add(D.Secondary("See rankings", onRankings).Grow());
-            row.Children.Add(D.Primary(Rankable ? "Challenge a friend" : "Share result", () => _ = Challenge(), enabled: !submittingNow).Grow());
+            col.Children.Add(D.Primary("See rankings", onRankings));
+            col.Children.Add(D.Secondary(Rankable ? "Challenge a friend" : "Share result", () => _ = Challenge(), enabled: !submittingNow, icon: share));
         }
-        return row.Pad(0, 8, 0, 0);
+        return col.Pad(0, 6, 0, 0);
     }
 
     // ── why it's slower ──

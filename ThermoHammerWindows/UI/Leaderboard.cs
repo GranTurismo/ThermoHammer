@@ -7,37 +7,50 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RANKINGS (Rankings.dc.html) — the existing boards in the new look: Full
-// benchmark / Stress test, the platform chips the app had and "Same chip as
-// mine", one honest line about what the list is, then the rows (rank, model and
-// chip, value and run count; this PC's model marked YOU). A row opens the run's
-// details; Compare, Take the challenge, the runs waiting to be sent and the way
-// into My PC stay where they were.
+// RANKINGS (Rankings.dc.html) — one list, two ways to read it: Speed (each
+// model's best verified score) or Stays fast (how much of its speed a heat test
+// kept). Under the switch, where this PC stands ("Your Surface #14 of 86 · Top
+// 16%") and a short list: the top few, a "···" gap and this PC's row with its
+// neighbour, each with a score bar. "Show all" opens the full list; the platform
+// chips, "Same chip as mine", the search and the heat test's own filters sit in
+// one quiet Filter control. A row opens the run's details; Compare, Take the
+// challenge, the runs waiting to be sent and the way into My PC stay where they were.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// <summary>The Rankings tab: the benchmark board (default) or the stress test board, filtered by platform and chip.</summary>
+/// <summary>The Rankings tab: the benchmark board (Speed, the default) or the stress test board (Stays fast), filtered by platform and chip.</summary>
 public sealed class LeaderboardTab : Grid
 {
     private int board;
     private int? platform;                       // null: every platform
-    private bool sameChip;
-    private readonly ContentControl tabs = new(), chips = new(), body = new();
-    private readonly TextBlock note = D.Caption("", 13, D.Ink2);
+    private bool sameChip, filterOpen;
+    private readonly ContentControl tabs = new(), filterRow = new(), panel = new(), body = new();
+    private readonly TextBlock subtitle = Ui.Text("", 15, D.Ink1, ui: true, wrap: true);
+    private readonly ScrollViewer scroll;
+    private readonly Grid popup = new();
+    private readonly ContentControl floatBar = new() { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 16, 24, 20) };
     private readonly BenchmarkBoard benchmark;
-    private readonly StressBoard stress = new();
+    private readonly StressBoard stress;
+    private readonly (FrameworkElement view, TextBox box) searchBenchmark, searchStress;
+    // the Filter control's panels, one per board, built once (their search box and the heat test's chips are single elements); only the chips are rebuilt
+    private readonly ContentControl chipsBenchmark = new(), chipsStress = new();
+    private readonly FrameworkElement panelBenchmark, panelStress;
 
     /// <summary>[onChallenge]: a run's Take the challenge set it as the challenge — back to Home, where its card is.</summary>
     public LeaderboardTab(Action? onChallenge = null)
     {
-        benchmark = new BenchmarkBoard(onChallenge);
-        MaxWidth = 900;
-        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        RowDefinitions.Add(new RowDefinition());
-        var head = Ui.VStack(14, D.H1("Rankings"), tabs, chips, note).Pad(28, 28, 28, 6);
-        Children.Add(head);
-        SetRow(body, 1);
-        Children.Add(body);
-        ShowChips();
+        scroll = Ui.Scroll(new Grid());
+        benchmark = new BenchmarkBoard(scroll, popup, onChallenge, ShowFilter);
+        stress = new StressBoard(scroll, popup, floatBar, ShowFilter);
+        searchBenchmark = Search("Search a model, chip or GPU", q => { benchmark.Query = q; ShowFilter(); });
+        searchStress = Search("Search a model, maker or Windows version", q => { stress.Query = q; ShowFilter(); });
+        panelBenchmark = D.Card(Ui.VStack(14, D.Eyebrow("Platform"), chipsBenchmark, searchBenchmark.view));
+        panelStress = D.Card(Ui.VStack(14, D.Eyebrow("Platform"), chipsStress, Ui.VStack(8, D.Eyebrow("Heat test"), stress.Filters), searchStress.view));
+        var reload = D.Icon("↻", "Reload the rankings", () => { if (board == 0) benchmark.Reload(); else stress.Reload(); }, 18, D.Ink1);
+        var page = Ui.VStack(16, D.Row(8, D.H1("Rankings").Grow(), reload), subtitle, tabs, filterRow, panel, body);
+        scroll.Content = D.Column(page, 640, padH: 24, padTop: 28, padBottom: 40);
+        Children.Add(scroll);
+        Children.Add(floatBar);
+        Children.Add(popup);
         Show(0);
     }
 
@@ -57,34 +70,62 @@ public sealed class LeaderboardTab : Grid
     private void Show(int i)
     {
         board = i;
-        tabs.Content = D.Segmented([(0, "Full benchmark"), (1, "Stress test")], board, Show);
+        if (i == 0) stress.Hidden(); else benchmark.Hidden();
+        tabs.Content = D.Segmented([(0, "Speed"), (1, "Stays fast")], board, Show);
         body.Content = board == 0 ? benchmark : stress;
-        note.Text = board == 0
-            ? "Each model's best verified run, across all five sections. Runs with power saving on, a busy or covered window aren't ranked."
-            : "Verified stress test runs, by stability: how much of its starting speed it kept to the end. Pick two to compare them.";
+        floatBar.Visibility = board == 1 ? Visibility.Visible : Visibility.Collapsed;
+        subtitle.Text = board == 0
+            ? "Best score of each model, from real tests."
+            : "How much of its starting speed each run kept in the heat test. Pick two to compare them.";
+        ShowFilter();
+        scroll.ScrollToTop();
         Appeared();
     }
 
+    /// <summary>How many filters are on: the platform, the chip, the search and the heat test's own.</summary>
+    private int ActiveFilters => (platform != null ? 1 : 0) + (sameChip ? 1 : 0) + (board == 0 ? benchmark.ActiveFilters : stress.ActiveFilters);
+
+    /// <summary>
+    /// The Filter control: one quiet button (with how many filters are on) that opens what the boards used to show up front — the platform
+    /// chips, Same chip as mine, the heat test's chips and the search.
+    /// </summary>
+    private void ShowFilter()
+    {
+        int active = ActiveFilters;
+        var color = active > 0 ? D.Teal : D.Ink1;
+        var head = D.Row(10, Icons.Of(Icons.Filter, color, 20, 2), Ui.Text("Filter", 15, color, Forge.W.Bold, ui: true),
+            active > 0 ? D.Badge($"{active} on", D.Teal) : null, Ui.Spacer(), Icons.Of(filterOpen ? Icons.ChevronUp : Icons.ChevronDown, D.Ink2, 18, 2));
+        var toggle = Ui.Button(head, () => { filterOpen = !filterOpen; ShowFilter(); }, D.Surface, 14, 14, 8, stroke: D.Hair);
+        toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        toggle.MinHeight = 44;
+        System.Windows.Automation.AutomationProperties.SetName(toggle,
+            $"Filter, {(active == 0 ? "none on" : active + " on")}, {(filterOpen ? "open" : "closed")}");
+        filterRow.Content = toggle;
+        if (!filterOpen) { panel.Content = null; return; }
+        (board == 0 ? chipsBenchmark : chipsStress).Content = Chips();
+        panel.Content = board == 0 ? panelBenchmark : panelStress;
+    }
+
     /// <summary>All, then the platforms the boards had as tabs, and Same chip as mine.</summary>
-    private void ShowChips()
+    private FrameworkElement Chips()
     {
         var row = new WrapPanel();
         void Add(Button b) { b.Margin = new Thickness(0, 0, 8, 8); row.Children.Add(b); }
         foreach (int? p in new int?[] { null, 4, 3, 2, 1 })
         {
             int? pp = p;
-            Add(D.FilterChip(p == null ? "All" : PlatformName(p), platform == p, () => Pick(pp)));
+            Add(D.FilterChip(p == null ? "All" : PlatformName(p), platform == p, () => PickPlatform(pp)));
         }
-        if (MyChip.Length > 0) Add(D.FilterChip("Same chip as mine", sameChip, () => { sameChip = !sameChip; ShowChips(); benchmark.SameChip = sameChip; stress.SameChip = sameChip; }));
-        chips.Content = row;
+        if (MyChip.Length > 0) Add(D.FilterChip("Same chip as mine", sameChip, () => { sameChip = !sameChip; benchmark.SameChip = sameChip; stress.SameChip = sameChip; ShowFilter(); }));
+        return row;
     }
 
-    private void Pick(int? p)
+    private void PickPlatform(int? p)
     {
         platform = p;
-        ShowChips();
         benchmark.Platform = p;
         stress.Platform = p;
+        ShowFilter();
     }
 
     /// <summary>A spinner with its caption under it: what a detail shows while its numbers come from the server.</summary>
@@ -101,7 +142,7 @@ public sealed class LeaderboardTab : Grid
     {
         var box = new TextBox
         {
-            FontFamily = Forge.Display().Item1, FontSize = 15, Foreground = D.Ink0.Brush(), CaretBrush = D.Ink0.Brush(),
+            FontFamily = Forge.Body().Item1, FontSize = 15, Foreground = D.Ink0.Brush(), CaretBrush = D.Ink0.Brush(),
             VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
         };
         System.Windows.Automation.AutomationProperties.SetName(box, hint);
@@ -113,25 +154,73 @@ public sealed class LeaderboardTab : Grid
         g.Children.Add(hintText);
         g.Children.Add(box);
         var row = D.Row(10, Ui.Text("⌕", 16, D.Ink2), g.Grow());
-        var b = Ui.Box(row, D.Surface, 14, 0, D.Hair);
+        var b = Ui.Box(row, D.Bg, 14, 0, D.Hair);
         b.Padding = new Thickness(14, 0, 14, 0);
         b.MinHeight = 44;
         return (b, box);
     }
 
-    /// <summary>A board row's frame: this PC's model in teal, a picked run in its comparison colour.</summary>
-    internal static Button RowButton(UIElement content, Action onClick, bool mine, Color? picked, string name)
+    /// <summary>
+    /// One row of the list: the place, the name over its bar, the value in a column of fixed width (so the bars line up). This PC's row is mint
+    /// (a tinted ground, mint place, bar and value); a picked run has its comparison colour round it. [first]: no hairline above it.
+    /// </summary>
+    internal static FrameworkElement ListRow(int rank, string name, string value, double bar, bool mine, bool first, Action onClick, string spoken,
+        Color? picked = null, FrameworkElement? tail = null)
     {
-        var b = Ui.Button(content, onClick, mine ? D.Teal.WithAlpha(0.08) : D.Surface, 14, 16, 12,
-            stroke: picked ?? (mine ? D.Teal.WithAlpha(0.45) : D.Divider));
+        var place = Ui.Text(rank.ToString(), 15, mine ? D.Teal : D.Ink2, Forge.W.Bold, display: true).Size(34);
+        place.VerticalAlignment = VerticalAlignment.Center;
+        var words = Ui.VStack(7, Ui.Text(name, 16, D.Ink0, Forge.W.Medium, ui: true, wrap: true), new FractionBar(bar, mine ? D.Teal : D.Ink2.WithAlpha(0.7)));
+        var score = Ui.Text(value, 18, mine ? D.Teal : D.Ink0, Forge.W.Bold, display: true, align: TextAlignment.Right).Size(96);
+        score.VerticalAlignment = VerticalAlignment.Center;
+        var row = D.Row(12, place, words.Grow(), score, tail);
+        var b = Ui.Button(row, onClick, mine ? D.Teal.WithAlpha(0.12) : Colors.Transparent, 0, 16, 12, stroke: picked);
         b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        System.Windows.Automation.AutomationProperties.SetName(b, name);
-        return b;
+        b.MinHeight = 56;
+        System.Windows.Automation.AutomationProperties.SetName(b, spoken);
+        return new Border { BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0), Child = b };
     }
 
+    /// <summary>The "···" between the top of the list and this PC's row.</summary>
+    internal static FrameworkElement Gap() =>
+        new Border
+        {
+            Background = D.Bg.WithAlpha(0.5).Brush(), BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, 1, 0, 0), MinHeight = 30,
+            Child = Ui.Text("···", 14, D.Ink2, Forge.W.Bold, ui: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
+        };
+
+    /// <summary>The list's card: the rows inside, clipped to its rounded corners.</summary>
+    internal static Border ListCard(UIElement rows)
+    {
+        var card = D.Card(rows, 0);
+        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 20, 20);
+        return card;
+    }
+
+    /// <summary>
+    /// Where this PC stands: "Your Surface Laptop 5" over "#14 of 86 models" and a "Top 16%" pill — a mint-edged card. [unit]: what the places count.
+    /// </summary>
+    internal static FrameworkElement OwnCard(string name, int rank, int total, string unit)
+    {
+        var line = new WrapPanel { Orientation = Orientation.Horizontal };
+        var place = D.Num($"#{rank}", 36, D.Teal);
+        place.Margin = new Thickness(0, 0, 8, 0);
+        place.VerticalAlignment = VerticalAlignment.Center;
+        line.Children.Add(place);
+        line.Children.Add(Ui.Text($"of {total} {unit}", 18, D.Ink1, ui: true, wrap: true).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var pill = Ui.Box(Ui.Text($"Top {RankingWindow.TopPercent(rank, total)}%", 16, D.Teal, Forge.W.Bold, ui: true), D.Teal.WithAlpha(0.16), 20, 0);
+        pill.Padding = new Thickness(14, 8, 14, 8);
+        pill.VerticalAlignment = VerticalAlignment.Center;
+        var card = Ui.Box(D.Row(12, Ui.VStack(2, Ui.Text($"Your {name}", 14, D.Ink1, Forge.W.Medium, ui: true, wrap: true), line).Grow(), pill),
+            D.Teal.WithAlpha(0.08), 20, 16, D.Teal.WithAlpha(0.4));
+        System.Windows.Automation.AutomationProperties.SetName(card, $"Your {name}: number {rank} of {total} {unit}, top {RankingWindow.TopPercent(rank, total)} percent");
+        return card;
+    }
+
+    /// <summary>A short honest line where the own-place card would be: this PC is not on the board.</summary>
+    internal static FrameworkElement NotOnBoard(string text) => D.Card(D.Body(text, 14, D.Ink1), 14, radius: 18);
+
     /// <summary>The YOU tag on this PC's model.</summary>
-    internal static FrameworkElement You() => Ui.Box(Ui.Text("YOU", 10, D.Bg, Forge.W.Bold), D.Teal, 6, 0).Also(b => b.Padding = new Thickness(6, 1, 6, 1))
-        .Align(HorizontalAlignment.Left, VerticalAlignment.Center);
+    internal static FrameworkElement You() => D.Badge("You", D.Teal).Align(HorizontalAlignment.Left, VerticalAlignment.Center);
 
     /// <summary>A details card over the board: [content] on a raised card with its own header, Esc or a click outside closes it.</summary>
     internal static void Popup(Grid host, Func<Action, (FrameworkElement head, FrameworkElement content)> build, double width = 760, Action? closed = null)
@@ -142,7 +231,7 @@ public sealed class LeaderboardTab : Grid
         esc = (_, k) => { if (k.Key == Key.Escape) { Close(); k.Handled = true; } };
         if (window != null) window.PreviewKeyDown += esc;
         var (head, content) = build(Close);
-        var card = Ui.Box(Ui.VStack(18, head, Ui.Line(D.Divider), content), D.Raised, 18, 24, D.Hair);
+        var card = Ui.Box(Ui.VStack(18, head, Ui.Line(D.Divider), content), D.Raised, 20, 24, D.Hair);
         card.MaxWidth = width;
         card.Margin = new Thickness(30);
         card.VerticalAlignment = VerticalAlignment.Center;
@@ -160,12 +249,14 @@ public sealed class BenchmarkBoard : Grid
 {
     private List<BenchmarkDto> entries = [];
     private string query = "", error = "";
-    private bool loading, loaded, sameChip;
+    private bool loading, loaded, sameChip, expanded;
     private int? platform;
-    private readonly Flex list = Ui.VStack(8);
-    private readonly Grid popup = new();
-    private readonly Button refresh;
+    private readonly Flex col = Ui.VStack(14);
+    private readonly Flex list = Ui.VStack(0), tools = D.Row(8);
+    private readonly Border listCard;
+    private readonly Grid popup;
     private readonly LazyRows rows;
+    private readonly Action filtersChanged;
     // comparing two runs: click two rows (A, then B), or start from a run's details
     private bool picking;
     private readonly List<(BenchmarkDto e, int rank)> picked = [];
@@ -178,17 +269,21 @@ public sealed class BenchmarkBoard : Grid
     /// <summary>Only runs on this PC's chip (their socModel).</summary>
     public bool SameChip { set { sameChip = value; if (loaded) Render(); } }
 
-    public BenchmarkBoard(Action? onChallenge = null)
+    /// <summary>The search box's text: a model, maker, chip or GPU.</summary>
+    public string Query { set { query = value; if (loaded) Render(); } }
+
+    /// <summary>1 while a search is typed (the platform and chip are counted by the page).</summary>
+    public int ActiveFilters => query.Trim().Length > 0 ? 1 : 0;
+
+    public BenchmarkBoard(ScrollViewer scroll, Grid popup, Action? onChallenge, Action filtersChanged)
     {
+        this.popup = popup;
         this.onChallenge = onChallenge;
-        refresh = D.Icon("↻", "Reload the rankings", () => _ = Load(), 18, D.Ink1);
+        this.filtersChanged = filtersChanged;
         RenderCompareButton();
-        var (search, _) = LeaderboardTab.Search("Search a model, chip or GPU", q => { query = q; Render(); });
-        var head = D.Row(8, search.Grow(), compareSlot, refresh);
-        var scroll = Ui.Scroll(Ui.VStack(10, head, list).Pad(28, 8, 28, 40));
         rows = new LazyRows(scroll, list);
-        Children.Add(scroll);
-        Children.Add(popup);
+        listCard = LeaderboardTab.ListCard(list);
+        Children.Add(col);
         // the board reloads when the connection comes back (and shows "Offline" when it goes), for as long as it is on screen
         Loaded += (_, _) => { NetworkMonitor.Shared.Changed -= ConnectionChanged; NetworkMonitor.Shared.Changed += ConnectionChanged; };
         Unloaded += (_, _) => NetworkMonitor.Shared.Changed -= ConnectionChanged;
@@ -196,7 +291,12 @@ public sealed class BenchmarkBoard : Grid
 
     private void ConnectionChanged() { if (!loading) _ = Load(); }
 
-    public void LoadIfEmpty() { if (!loaded && !loading) _ = Load(); }
+    public void LoadIfEmpty() { if (!loaded && !loading) _ = Load(); else Render(); }
+
+    /// <summary>The board is not on screen: no more rows are built for it.</summary>
+    public void Hidden() => rows.Stop();
+
+    public void Reload() { if (!loading) _ = Load(); }
 
     private async Task Load()
     {
@@ -212,24 +312,25 @@ public sealed class BenchmarkBoard : Grid
     private Guid? submittingId;
     private string? submitNote;
 
-    /// <summary>This PC's verified runs that haven't reached the rankings (made offline, or not added).</summary>
-    private void Unsubmitted()
+    /// <summary>This PC's verified runs that haven't reached the rankings (made offline, or not added); false when there are none.</summary>
+    private bool Unsubmitted()
     {
         // the runs My PC would offer to add (current version, made on this PC), complete ones only, newest first
         var runs = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model).Rows
             .Where(x => x.CanSubmit && x.Record.Complete).Select(x => x.Record).ToList();
-        if (runs.Count == 0) return;
-        var col = Ui.VStack(12, D.Eyebrow(runs.Count == 1 ? "Your run not in the rankings yet" : $"Your {runs.Count} runs not in the rankings yet", D.Amber));
+        if (runs.Count == 0) return false;
+        var card = Ui.VStack(12, D.Eyebrow(runs.Count == 1 ? "Your run not in the rankings yet" : $"Your {runs.Count} runs not in the rankings yet", D.Amber));
         foreach (var r in runs)
         {
             FrameworkElement action = submittingId == r.Id ? new Spinner(D.Teal, 20)
                 : NetworkMonitor.Shared.IsConnected ? D.Small("Add to rankings", () => _ = Submit(r), D.Teal, enabled: submittingId == null)
                 : D.Caption("Turn on the internet to add it", 12, D.Amber);
-            col.Children.Add(D.Row(10, Ui.VStack(2, D.Mono(r.Score.N0(), 18, D.Ink0, Forge.W.Bold),
+            card.Children.Add(D.Row(10, Ui.VStack(2, D.Num(r.Score.N0(), 18),
                 D.Caption(r.Timestamp.ToString("d MMM yyyy · HH:mm", System.Globalization.CultureInfo.InvariantCulture), 12, D.Ink2)).Grow(), action));
         }
-        if (submitNote != null) col.Children.Add(D.Caption(submitNote, 13, D.Ink1));
-        list.Children.Add(D.Card(col, 16, D.Amber.WithAlpha(0.35), D.Amber.WithAlpha(0.06)));
+        if (submitNote != null) card.Children.Add(D.Caption(submitNote, 13, D.Ink1));
+        col.Children.Add(D.Card(card, 16, D.Amber.WithAlpha(0.35), D.Amber.WithAlpha(0.06)));
+        return true;
     }
 
     /// <summary>The way into My PC from the board: how many runs this PC has kept, and its best (nothing when it has none).</summary>
@@ -238,8 +339,8 @@ public sealed class BenchmarkBoard : Grid
         var h = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model);
         if (h.Rows.Count == 0) return;
         string runs = h.Rows.Count == 1 ? $"1 run on this {ShareLinks.Device}" : $"{h.Rows.Count} runs on this {ShareLinks.Device}";
-        var row = HomeView.MoreRow("▣", D.Teal, $"My {ShareLinks.Device}", h.Best is { } b ? $"{runs} · best {b.Score.N0()}" : runs, Nav.ToMyPc);
-        list.Children.Add(D.Card(row, 4));
+        var row = HomeView.MoreRow("▣", D.Ink1, $"My {ShareLinks.Device}", h.Best is { } b ? $"{runs} · best {b.Score.N0()}" : runs, Nav.ToMyPc);
+        col.Children.Add(D.Card(row, 4));
     }
 
     private async Task Submit(BenchmarkRecord r)
@@ -256,20 +357,22 @@ public sealed class BenchmarkBoard : Grid
         await Load();
     }
 
+    private static bool IsMine(BenchmarkDto e) => string.Equals(e.DeviceModel, DeviceInfo.Model, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>[keep]: only what is marked on the rows changed (a pick, a submit), so the list stays as far down as it was scrolled.</summary>
     private void Render(bool keep = false)
     {
-        refresh.IsEnabled = !loading;
         rows.Stop();
+        col.Children.Clear();
         list.Children.Clear();
         RenderCompareButton();
-        if (picking) list.Children.Add(PickHint());
-        MyRunsCard();
-        Unsubmitted();
-        if (loading) { list.Children.Add(LeaderboardTab.Loading("Loading the rankings…", 40)); return; }
+        filtersChanged();
+        if (picking) col.Children.Add(PickHint());
+        bool unsent = Unsubmitted();
+        if (loading) { col.Children.Add(LeaderboardTab.Loading("Loading the rankings…", 40)); return; }
         if (error.Length > 0)
         {
-            list.Children.Add(LeaderboardTab.Problem(error == "Offline" ? "You're offline. The rankings load when the internet is back." : error, () => _ = Load()));
+            col.Children.Add(LeaderboardTab.Problem(error == "Offline" ? "You're offline. The rankings load when the internet is back." : error, () => _ = Load()));
             return;
         }
         string q = query.Trim().ToLowerInvariant();
@@ -281,32 +384,48 @@ public sealed class BenchmarkBoard : Grid
         {
             string none = ofPlatform.Count > 0 ? "No models match."
                 : sameChip ? $"No runs on a {LeaderboardTab.MyChip} yet{(platform is { } sp ? $" on {LeaderboardTab.PlatformName(sp)}" : "")}."
-                : platform is { } p ? $"No {LeaderboardTab.PlatformName(p)} runs yet." : "No benchmark runs yet — be the first.";
-            list.Children.Add(LeaderboardTab.Problem(none, null));
+                : platform is { } p ? $"No {LeaderboardTab.PlatformName(p)} runs yet." : "No speed tests yet. Be the first.";
+            col.Children.Add(LeaderboardTab.Problem(none, null));
+            MyRunsCard();
             return;
         }
-        rows.Fill(shown.Count, i =>
-        {
-            var (rank, e) = shown[i];
-            return Row(rank, e, string.Equals(e.DeviceModel, DeviceInfo.Model, StringComparison.OrdinalIgnoreCase));
-        }, keep);
+        // where this PC stands: its model's place on the board as listed (the platform and chip filters count, a typed search does not)
+        int own = ofPlatform.FindIndex(IsMine);
+        string unit = platform == 4 ? $"{ShareLinks.Device}s" : "models";
+        if (own >= 0) col.Children.Add(LeaderboardTab.OwnCard(ofPlatform[own].Name, own + 1, ofPlatform.Count, unit));
+        else if (!unsent && !sameChip && (platform == null || platform == DeviceInfo.OsPlatform))
+            col.Children.Add(LeaderboardTab.NotOnBoard($"Your {ShareLinks.Device} isn't in the rankings yet. A speed test that is verified and complete puts it here."));
+        // the list: a short one (the top, a gap, this PC and its neighbour) until asked for all, searched or picking two
+        double max = ofPlatform[0].TotalScore;
+        bool full = expanded || q.Length > 0 || picking;
+        if (full) rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e, max, i == 0), keep);
+        else
+            foreach (var item in RankingWindow.Build(ofPlatform.Count, own >= 0 ? own : null))
+            {
+                if (item.GapBefore) list.Children.Add(LeaderboardTab.Gap());
+                list.Children.Add(Row(item.Index + 1, ofPlatform[item.Index], max, list.Children.Count == 0));
+            }
+        col.Children.Add(listCard);
+        // under it: all of the list (or fewer), Compare, and what the list leaves out
+        tools.Children.Clear();
+        bool moreToShow = RankingWindow.Build(ofPlatform.Count, own >= 0 ? own : null).Count < ofPlatform.Count;
+        if (q.Length == 0 && !picking && (moreToShow || expanded))
+            tools.Children.Add(D.Small(expanded ? "Show fewer" : $"Show all {ofPlatform.Count}", () => { expanded = !expanded; Render(); }, D.Teal));
+        tools.Children.Add(compareSlot);
+        col.Children.Add(tools);
+        col.Children.Add(D.Caption("Runs with power saving on, or a busy or covered window, aren't ranked.", 13, D.Ink2));
+        MyRunsCard();
     }
 
-    /// <summary>Rank, the model with its chip (and GPU, platform), the total and how many runs it has.</summary>
-    private FrameworkElement Row(int rank, BenchmarkDto e, bool mine)
+    /// <summary>One place on the list: the model, its bar against the best score and the score; a mint row is this PC's model.</summary>
+    private FrameworkElement Row(int rank, BenchmarkDto e, double max, bool first)
     {
-        var rankText = D.Mono($"{rank}", 15, rank <= 3 ? D.Ink0 : D.Ink2, Forge.W.Bold).Size(40);
-        rankText.VerticalAlignment = VerticalAlignment.Center;
-        string chip = string.Join(" · ", new[] { e.SocModel, e.GpuName, DeviceInfo.OsLabel(e.Os, e.OsVersion) }.Where(s => !string.IsNullOrEmpty(s)));
-        var nameRow = D.Row(8, D.Title(e.Name, 15), mine ? LeaderboardTab.You() : null);
-        var name = Ui.VStack(3, nameRow, D.Mono(chip, 11, D.Ink2).Also(t => t.TextWrapping = TextWrapping.Wrap));
-        var value = Ui.VStack(2, D.Mono(e.TotalScore.N0(), 15, D.Ink0, Forge.W.Bold, TextAlignment.Right),
-            D.Caption(e.Runs == 1 ? "1 run" : $"{e.Runs} runs", 12, D.Ink2).Also(t => t.TextAlignment = TextAlignment.Right));
+        bool mine = IsMine(e);
         int slot = picking ? picked.FindIndex(p => p.e.Id == e.Id) : -2;
-        var row = D.Row(12, rankText, name.Grow(), value, slot >= -1 ? PickMark(slot) : Ui.Text("›", 20, D.Ink2, Forge.W.Bold));
         Color? pickColor = slot == 0 ? BenchmarkCompareView.ColorA : slot == 1 ? BenchmarkCompareView.ColorB : null;
-        return LeaderboardTab.RowButton(row, () => { if (picking) Pick(e, rank); else OpenDetail(e, rank); }, mine, pickColor,
-            $"Number {rank}: {e.Name}, {e.TotalScore.N0()} points{(mine ? ", your model" : "")}");
+        return LeaderboardTab.ListRow(rank, e.Name, e.TotalScore.N0(), RankingWindow.Bar(e.TotalScore, max), mine, first,
+            () => { if (picking) Pick(e, rank); else OpenDetail(e, rank); },
+            $"Number {rank}: {e.Name}, {e.TotalScore.N0()} points{(mine ? ", your model" : "")}", pickColor, slot >= -1 ? PickMark(slot) : null);
     }
 
     // ── picking two runs and comparing them ──
@@ -502,13 +621,15 @@ public sealed class StressBoard : Grid
 {
     private List<HammerDto> entries = [];
     private string query = "", error = "";
-    private bool loading, loaded, myDevice, myOs, sameChip;
+    private bool loading, loaded, myDevice, myOs, sameChip, expanded;
     private int? platform, durationFilter;
-    private readonly Flex list = Ui.VStack(8);
-    private readonly ContentControl filters = new(), compareBar = new();
-    private readonly Grid popup = new();
-    private readonly Button refresh;
+    private readonly Flex col = Ui.VStack(14);
+    private readonly Flex list = Ui.VStack(0);
+    private readonly Border listCard;
+    private readonly ContentControl filters = new(), compareBar;
+    private readonly Grid popup;
     private readonly LazyRows rows;
+    private readonly Action filtersChanged;
     private readonly List<PendingTestResult> compare = [];
     private string? uploadError;
     private Guid? uploading;
@@ -519,17 +640,23 @@ public sealed class StressBoard : Grid
     /// <summary>Only runs on this PC's chip (their socModel).</summary>
     public bool SameChip { set { sameChip = value; if (loaded) Render(); } }
 
-    public StressBoard()
+    /// <summary>The search box's text: a model, maker or Windows version.</summary>
+    public string Query { set { query = value; if (loaded) Render(); } }
+
+    /// <summary>The heat test's own chips (this model, this Windows version, the length), for the page's Filter control.</summary>
+    public FrameworkElement Filters => filters;
+
+    /// <summary>How many of the heat test's own filters and the search are on (the platform and chip are counted by the page).</summary>
+    public int ActiveFilters => (myDevice ? 1 : 0) + (myOs ? 1 : 0) + (durationFilter != null ? 1 : 0) + (query.Trim().Length > 0 ? 1 : 0);
+
+    public StressBoard(ScrollViewer scroll, Grid popup, ContentControl compareBar, Action filtersChanged)
     {
-        refresh = D.Icon("↻", "Reload the rankings", () => _ = Load(), 18, D.Ink1);
-        var (search, _) = LeaderboardTab.Search("Search a model, maker or Windows version", q => { query = q; Render(); });
-        var scroll = Ui.Scroll(Ui.VStack(10, D.Row(8, search.Grow(), refresh), filters, list).Pad(28, 8, 28, 100));
+        this.popup = popup;
+        this.compareBar = compareBar;
+        this.filtersChanged = filtersChanged;
         rows = new LazyRows(scroll, list);
-        Children.Add(scroll);
-        compareBar.VerticalAlignment = VerticalAlignment.Bottom;
-        compareBar.Margin = new Thickness(28, 16, 28, 20);
-        Children.Add(compareBar);
-        Children.Add(popup);
+        listCard = LeaderboardTab.ListCard(list);
+        Children.Add(col);
         PendingResultStore.Shared.Changed += () => Render(true);
         // the board reloads when the connection comes back (and shows "Offline" when it goes), for as long as it is on screen
         Loaded += (_, _) => { NetworkMonitor.Shared.Changed -= ConnectionChanged; NetworkMonitor.Shared.Changed += ConnectionChanged; };
@@ -540,6 +667,11 @@ public sealed class StressBoard : Grid
     private void ConnectionChanged() { if (!loading) _ = Load(); }
 
     public void LoadIfEmpty() { if (!loaded && !loading) _ = Load(); else Render(); }
+
+    /// <summary>The board is not on screen: no more rows are built for it.</summary>
+    public void Hidden() => rows.Stop();
+
+    public void Reload() { if (!loading) _ = Load(); }
 
     private async Task Load()
     {
@@ -560,13 +692,13 @@ public sealed class StressBoard : Grid
         var row = new WrapPanel();
         void Chip(bool selected, string label, Action toggle)
         {
-            var b = D.FilterChip(label, selected, () => { toggle(); BuildFilters(); Render(); });
+            var b = D.FilterChip(label, selected, () => { toggle(); BuildFilters(); Render(); filtersChanged(); });
             b.Margin = new Thickness(0, 0, 8, 8);
             row.Children.Add(b);
         }
         Chip(myDevice, $"This model: {DeviceInfo.Model}", () => myDevice = !myDevice);
         Chip(myOs, $"Windows {DeviceInfo.OsVersion}", () => myOs = !myOs);
-        Chip(durationFilter != null, $"Length: {(durationFilter is { } d ? DurationName(d) : "all")}",
+        Chip(durationFilter != null, $"Length: {(durationFilter is { } d ? DurationName(d) : "any")}",
             () => durationFilter = durationFilter switch { null => 0, 0 => 1, 1 => 2, _ => null });
         filters.Content = row;
     }
@@ -574,13 +706,13 @@ public sealed class StressBoard : Grid
     /// <summary>[keep]: only what is marked changed (a pick, a pending run), so the list stays as far down as it was scrolled.</summary>
     private void Render(bool keep = false)
     {
-        refresh.IsEnabled = !loading;
         rows.Stop();
+        col.Children.Clear();
         list.Children.Clear();
         PendingSection();
-        if (loading) { list.Children.Add(LeaderboardTab.Loading("Loading the rankings…", 30)); }
+        if (loading) col.Children.Add(LeaderboardTab.Loading("Loading the rankings…", 30));
         else if (error.Length > 0)
-            list.Children.Add(LeaderboardTab.Problem(error == "Offline" ? "You're offline. The rankings load when the internet is back." : $"Couldn't load the rankings: {error}", () => _ = Load()));
+            col.Children.Add(LeaderboardTab.Problem(error == "Offline" ? "You're offline. The rankings load when the internet is back." : $"Couldn't load the rankings: {error}", () => _ = Load()));
         else
         {
             var ranked = entries.Where(e => (platform == null || e.Os == platform) && (!sameChip || LeaderboardTab.SameChip(e.SocModel)))
@@ -588,18 +720,45 @@ public sealed class StressBoard : Grid
             string q = query.Trim().ToLowerInvariant();
             var shown = ranked.Where(x =>
                 (q.Length == 0 || x.e.DeviceModel.ToLowerInvariant().Contains(q) || x.e.DeviceManufacturer.ToLowerInvariant().Contains(q) || x.e.OsVersion.ToLowerInvariant().Contains(q))
-                && (!myDevice || string.Equals(x.e.DeviceModel, DeviceInfo.Model, StringComparison.OrdinalIgnoreCase))
+                && (!myDevice || IsMine(x.e))
                 && (!myOs || x.e.Os == DeviceInfo.OsPlatform && x.e.OsVersion.Contains(DeviceInfo.OsVersion))
                 && (durationFilter == null || x.e.Type == durationFilter)).ToList();
-            if (ranked.Count == 0 && sameChip)
-                list.Children.Add(LeaderboardTab.Problem($"No stress test runs on a {LeaderboardTab.MyChip} yet.", null));
-            else if (ranked.Count == 0 && platform is { } p)
-                list.Children.Add(LeaderboardTab.Problem($"No {LeaderboardTab.PlatformName(p)} runs yet.", null));
-            else if (shown.Count == 0) list.Children.Add(LeaderboardTab.Problem("No runs match.", null));
-            rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e), keep);
+            if (ranked.Count == 0)
+            {
+                col.Children.Add(LeaderboardTab.Problem(sameChip ? $"No heat tests on a {LeaderboardTab.MyChip} yet."
+                    : platform is { } p ? $"No {LeaderboardTab.PlatformName(p)} heat tests yet." : "No heat tests yet. Be the first.", null));
+            }
+            else
+            {
+                // where this PC stands: its best heat test on the board as listed (the platform and chip filters count, the other filters and the search do not)
+                int own = ranked.FindIndex(x => IsMine(x.e));
+                string unit = platform == 4 ? $"{ShareLinks.Device} runs" : "runs";
+                if (own >= 0) col.Children.Add(LeaderboardTab.OwnCard(ranked[own].e.Name, own + 1, ranked.Count, unit));
+                else if (PendingResultStore.Shared.Results.Count == 0 && !sameChip && (platform == null || platform == DeviceInfo.OsPlatform))
+                    col.Children.Add(LeaderboardTab.NotOnBoard($"No heat test of this {ShareLinks.Device} is in the rankings yet. Run one from Test."));
+                if (shown.Count == 0) col.Children.Add(LeaderboardTab.Problem("No runs match.", null));
+                else
+                {
+                    bool full = expanded || shown.Count != ranked.Count || compare.Count > 0;
+                    var window = RankingWindow.Build(ranked.Count, own >= 0 ? own : null);
+                    if (full) rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e, i == 0), keep);
+                    else
+                        foreach (var item in window)
+                        {
+                            if (item.GapBefore) list.Children.Add(LeaderboardTab.Gap());
+                            list.Children.Add(Row(ranked[item.Index].rank, ranked[item.Index].e, list.Children.Count == 0));
+                        }
+                    col.Children.Add(listCard);
+                    if (shown.Count == ranked.Count && compare.Count == 0 && (window.Count < ranked.Count || expanded))
+                        col.Children.Add(D.Small(expanded ? "Show fewer" : $"Show all {ranked.Count}", () => { expanded = !expanded; Render(); }, D.Teal).Align(HorizontalAlignment.Left));
+                }
+            }
+            col.Children.Add(D.Caption("Stays fast is the speed a run kept to its end, against its starting speed.", 13, D.Ink2));
         }
         RenderCompareBar();
     }
+
+    private static bool IsMine(HammerDto e) => string.Equals(e.DeviceModel, DeviceInfo.Model, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A board row as a run to compare (the online run's curve is fetched when it is needed).</summary>
     internal static PendingTestResult ToPending(HammerDto e, List<DeviceHammerStamp>? stamps = null) => new()
@@ -691,26 +850,22 @@ public sealed class StressBoard : Grid
         _ = Load();
     }
 
-    /// <summary>Rank, the model with its platform and kind of run, its stability; the compare toggle beside it.</summary>
-    private FrameworkElement Row(int rank, HammerDto e)
+    /// <summary>One place on the list: the model, its bar (the speed kept, from 80 % to 100 %) and the percentage; the compare toggle beside it.</summary>
+    private FrameworkElement Row(int rank, HammerDto e, bool first)
     {
         var run = ToPending(e);
         bool selected = compare.Any(r => Same(r, run));
-        bool mine = string.Equals(e.DeviceModel, DeviceInfo.Model, StringComparison.OrdinalIgnoreCase);
-        var rankText = D.Mono($"{rank}", 15, rank <= 3 ? D.Ink0 : D.Ink2, Forge.W.Bold).Size(40);
-        rankText.VerticalAlignment = VerticalAlignment.Center;
-        string chip = string.Join(" · ", new[] { e.SocModel, DeviceInfo.OsLabel(e.Os, e.OsVersion), DurationName(e.Type), Threads(e.TestThreadingType) }
-            .Where(s => !string.IsNullOrEmpty(s)));
-        var name = Ui.VStack(3, D.Row(8, D.Title(e.Name, 15), mine ? LeaderboardTab.You() : null), D.Mono(chip, 11, D.Ink2).Also(t => t.TextWrapping = TextWrapping.Wrap));
-        var value = Ui.VStack(2, D.Mono($"{e.StabilityPercentage:0.0}%", 15, D.Ink0, Forge.W.Bold, TextAlignment.Right),
-            D.Caption("stability", 12, D.Ink2).Also(t => t.TextAlignment = TextAlignment.Right));
-        var open = LeaderboardTab.RowButton(D.Row(12, rankText, name.Grow(), value, Ui.Text("›", 20, D.Ink2, Forge.W.Bold)), () => OpenDetail(e), mine,
-            selected ? D.Teal : null, $"Number {rank}: {e.Name}, {e.StabilityPercentage:0.0}% stability{(mine ? ", your model" : "")}");
-        var pick = Ui.Button(Ui.Text(selected ? "✓" : "⇄", 16, selected ? D.Bg : D.Teal, Forge.W.Bold), () => ToggleCompare(run),
-            selected ? D.Teal : D.Surface, 14, 0, 0, stroke: selected ? D.Teal : D.Hair2).Size(44, 44);
+        bool mine = IsMine(e);
+        var open = LeaderboardTab.ListRow(rank, e.Name, $"{e.StabilityPercentage:0.0}%", RankingWindow.KeptBar(e.StabilityPercentage), mine, first,
+            () => OpenDetail(e), $"Number {rank}: {e.Name}, keeps {e.StabilityPercentage:0.0}% of its speed{(mine ? ", your model" : "")}",
+            selected ? D.Teal : null);
+        var pick = Ui.Button(Ui.Text(selected ? "✓" : "⇄", 16, selected ? D.OnTeal : D.Teal, Forge.W.Bold), () => ToggleCompare(run),
+            selected ? D.Teal : Colors.Transparent, 14, 0, 0, stroke: selected ? D.Teal : D.Hair2).Size(44, 44);
         System.Windows.Automation.AutomationProperties.SetName(pick, selected ? $"Remove {e.Name} from the comparison" : $"Compare {e.Name}");
         pick.VerticalAlignment = VerticalAlignment.Center;
-        return D.Row(10, pick, open.Grow());
+        pick.Margin = new Thickness(0, 0, 10, 0);
+        var row = D.Row(0, open.Grow(), pick);
+        return new Border { BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, 0, 0, 0), Child = row };
     }
 
     // ── the run's curve ──

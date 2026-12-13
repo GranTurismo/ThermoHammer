@@ -98,7 +98,7 @@ enum ResultVerdict {
         let state = state(total: total, stats: stats, submittedAndVerified: submittedAndVerified)
         let others = others(runs: stats.runs, submittedAndVerified: submittedAndVerified)
         func versusMedian() -> String {
-            total > stats.median ? "Faster than the median \(model)" : "Close to a typical \(model)"
+            total > stats.median ? "Faster than a typical \(model)" : "Close to a typical \(model)"
         }
         switch state {
         case .first:
@@ -125,6 +125,27 @@ enum ResultVerdict {
         case .none:
             return Verdict(state: .none, others: 0, better: nil, pill: nil, tone: .neutral, headline: highlight ?? scoreLine,
                            note: "Compare with other \(model)s when you're online.")
+        }
+    }
+
+    /// The result screen's pill: the same states in plainer words (the share card keeps `Verdict.pill`).
+    static func screenPill(_ v: Verdict) -> String? {
+        switch v.state {
+        case .normal: return "Running normally"
+        case .fastest: return "Among the fastest"
+        case .below: return "Slower than usual"
+        default: return v.pill
+        }
+    }
+
+    /// The one plain sentence under the score. `noun`: "iPhone", "iPad", "Mac"; `model`: the model's name.
+    static func sentence(_ state: State, noun: String, model: String) -> String? {
+        switch state {
+        case .normal: return "Nothing is wrong. Your \(noun) scores like most \(model) devices."
+        case .fastest: return "Your \(noun) is faster than most \(model) devices."
+        case .below: return "Your \(noun) scores lower than most \(model) devices. What may be slowing it is below."
+        case .first, .few: return "Not enough \(model) devices have been tested yet to compare."
+        case .none: return nil
         }
     }
 
@@ -175,5 +196,22 @@ struct SectionDiff: Equatable {
     func share(scale: Int) -> Double {
         guard let p = percent else { return 0 }
         return min(1, Double(abs(p)) / Double(max(10, scale)))
+    }
+}
+
+/**
+ Where "You" sits on the Slower | Typical | Faster bar: 0…1, the model's typical score (its median) always at the middle.
+ Below it the left half runs from the bottom of the scale (the lower quarter's score or this run, less 10 %) to the typical
+ score; above it the right half runs to the best (or this run, plus 2 %). A straight line within each half, so a run at the
+ typical score is at the middle and a better run is further right.
+ */
+enum SpeedPosition {
+    static func at(total: Int, median: Int, p25: Int, best: Int) -> Double {
+        guard median > 0 else { return 0.5 }
+        let lo = Double(min(total, p25, median)) * 0.9
+        let hi = Double(max(total, best, median)) * 1.02
+        let t = Double(total), m = Double(median)
+        if t <= m { return m > lo ? 0.5 * max(0, (t - lo) / (m - lo)) : 0.5 }
+        return hi > m ? 0.5 + 0.5 * min(1, (t - m) / (hi - m)) : 0.5
     }
 }

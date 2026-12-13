@@ -62,7 +62,7 @@ struct PreflightScreen: View {
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
-                        ScreenHeader(title: benchmark ? "Benchmark" : "Stress test", onLeading: onCancel)
+                        ScreenHeader(title: benchmark ? "Speed test" : "Heat test", onLeading: onCancel)
                         ScreenTitle("Before we start", size: 28)
                         Text("A fair result needs a cool \(noun) on its normal settings. Here is what we see.").dsBody()
                         checklist
@@ -80,7 +80,7 @@ struct PreflightScreen: View {
                     if let r = report, !r.canRun {
                         Text("Fix the amber items marked “Needed” to start.").font(ThermoFont.display(13)).foregroundColor(DS.amber)
                     }
-                    Button(report == nil ? "Checking…" : benchmark ? "Start benchmark" : "Start stress test", action: onStart)
+                    Button(report == nil ? "Checking…" : benchmark ? "Start the speed test" : "Start the heat test", action: onStart)
                         .buttonStyle(PrimaryButtonStyle(height: 60))
                         .disabled(!(report?.canRun ?? false))
                 }

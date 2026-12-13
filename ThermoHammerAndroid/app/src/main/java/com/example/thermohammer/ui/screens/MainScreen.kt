@@ -41,6 +41,7 @@ import com.example.thermohammer.data.CsvExport
 import com.example.thermohammer.data.HealthMemoStore
 import com.example.thermohammer.data.MyDeviceName
 import com.example.thermohammer.data.MyRuns
+import com.example.thermohammer.data.ReadyLine
 import com.example.thermohammer.data.isComplete
 import com.example.thermohammer.data.ReviewPolicy
 import com.example.thermohammer.data.RunFacts
@@ -255,7 +256,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                     res.highlights.orEmpty().filter { !it.text.isNullOrBlank() }, res.duel)
                 res.duel?.let { ChallengeSync.answered(context, it) }
                 statsTick++
-                if (!onScreen) Toast.makeText(context, "Benchmark submitted — rank #${res.rank}" +
+                if (!onScreen) Toast.makeText(context, "Added to the rankings: #${res.rank}" +
                     (res.duel?.headline?.let { ". $it" } ?: ""), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 benchSubmitErr = e.message ?: "Submission failed"
@@ -411,7 +412,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     }
     fun copyReport(text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("ThermoHammer benchmark report", text))
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("ThermoHammer speed test report", text))
         Toast.makeText(context, "Report copied — paste it anywhere", Toast.LENGTH_SHORT).show()
     }
 
@@ -483,6 +484,21 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 engine.getOsBuild().ifBlank { null })
         }
         benchUpdate = benchImpact?.takeUnless { benchStore.isDismissed(it.dismissKey) }
+    }
+
+    // ── The Test screen's one sentence: is the phone ready (read every few seconds while that screen is up) ──
+    var ready by remember { mutableStateOf<ReadyLine.Line?>(null) }
+    LaunchedEffect(tab, state.isRunning, resumeTick) {
+        if (tab != 0 || state.isRunning) return@LaunchedEffect
+        while (true) {
+            ready = withContext(Dispatchers.IO) {
+                val batt = com.example.thermohammer.engine.StressProbes.battery(context)
+                val temp = com.example.thermohammer.engine.StressProbes.cpuAdjacentTemp(com.example.thermohammer.engine.StressProbes.readThermalZones())
+                    ?: batt.tempC.takeIf { it > 0f }
+                ReadyLine.of(temp, batt.charging, batt.level.takeIf { it > 0 }, engine.isBatterySaverOn(), engine.isCellularActive())
+            }
+            kotlinx.coroutines.delay(4000)
+        }
     }
 
     // ── Live pre-flight verification — while the checklist is open, gates re-run continuously so a fix (unplug the
@@ -758,18 +774,23 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 )
                 else -> {
                     val latest = myHistory.latest
+                    // a new Android since the last run: the amber line on the last-result card (it replaces the old banner)
+                    val updatePrompt = benchUpdate as? BenchmarkUpdateImpact.Insight.Prompt
                     HomeScreen(
                         deviceName = homeTitle.title,
-                        deviceLine = remember(homeTitle) { deviceLine(context, engine, homeTitle.code) },
+                        deviceCode = homeTitle.code,
+                        ready = ready,
                         lastCheck = {
                             if (latest != null) LastCheckCard(latest, modelStats, modelStats?.deviceModel?.ifBlank { null } ?: deviceName,
                                 benchOutcome?.takeIf { it.recordId == latest.id }?.highlights?.firstOrNull()?.text,
-                                onDetails = { openRecordId = latest.id })
+                                onDetails = { openRecordId = latest.id },
+                                updateLine = updatePrompt?.let { "Android ${BenchmarkUpdateImpact.osLabel(it.now, it.before)} is new. Test again to compare." },
+                                onDismissUpdate = updatePrompt?.let { p -> { benchStore.dismiss(p.dismissKey); benchUpdateTick++ } })
                             else IntroCard()
                         },
                         cards = {
-                            // what applies now: an OS update since the last run, then a challenge (the spec's order)
-                            benchUpdate?.let { insight ->
+                            // what applies now: what a re-test after an OS update found, then a challenge (the spec's order)
+                            benchUpdate?.takeIf { it is BenchmarkUpdateImpact.Insight.Result }?.let { insight ->
                                 BenchmarkUpdateNotice(insight, onRetest = { startBenchmarkFlow() }, onSee = { tab = 2 },
                                     onDismiss = { benchStore.dismiss(insight.dismissKey); benchUpdateTick++ })
                             }
@@ -790,7 +811,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                                     onDismiss = { historyStore.dismiss(insight); historyTick++ })
                             }
                             pendingChallenge?.let { challenge ->
-                                // exactly the start button: the benchmark, then the pre-flight checks
+                                // exactly the start button: the speed test, then the pre-flight checks
                                 ChallengeBanner(challenge, onTake = { startBenchmarkFlow() }, onNotNow = { ChallengeSync.dismiss(context) })
                             }
                             challengeAnswers.firstOrNull()?.let { answer ->
@@ -809,28 +830,29 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                         stressMinutes = "5–30 min",
                         onRunBenchmark = { startBenchmarkFlow() },
                         onStressTest = { showStressSetup = true },
-                        onPhoneCheck = { openPhoneCheck() },
-                        onHelp = showIntro,
                         more = buildList {
+                            add(MoreItem(KitIcons.shield, Forge.ice, "Phone check", "A report for selling this phone") { openPhoneCheck() })
                             add(MoreItem(KitIcons.bolt, Forge.amber, "Find my lost speed", "30-second check of what slows it down") {
                                 showSpeedCheck = true })
-                            if (pendingCount > 0) add(MoreItem(KitIcons.cloud, Forge.amber, "Unsent stress tests",
-                                "Saved on this phone — send them to the rankings", pendingCount.toString()) { board = 1; tab = 1 })
-                            add(MoreItem(KitIcons.compare, Forge.ink1, "Compare stress tests", "Your own runs, side by side") {
+                            if (pendingCount > 0) add(MoreItem(KitIcons.cloud, Forge.amber, "Unsent heat tests",
+                                "Saved on this phone: send them to the rankings", pendingCount.toString()) { board = 1; tab = 1 })
+                            add(MoreItem(KitIcons.compare, Forge.ink1, "Compare heat tests", "Your own runs, side by side") {
                                 showComparison = true })
-                            add(MoreItem(KitIcons.list, Forge.ink1, "What the benchmark runs", "Every test and how long it takes") {
+                            add(MoreItem(KitIcons.list, Forge.ink1, "What the speed test runs", "Every test and how long it takes") {
                                 showTests = true })
                             add(MoreItem(KitIcons.sensors, Forge.ink1, "Live sensors", "Temperatures, battery and clock speeds now") {
                                 showSensors = true })
+                            add(MoreItem(KitIcons.help, Forge.ink1, "How ThermoHammer works", null) { showIntro() })
                         }
                     )
                 }
             }
         }
         AnimatedVisibility(
-            visible = !state.isRunning,
-            enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-            exit = fadeOut(tween(200)) + shrinkVertically(tween(200))
+            // away while a pushed screen covers the tabs: its own background then runs to the bottom edge, no band under it
+            visible = !state.isRunning && !anyOverlay,
+            enter = fadeIn(tween(300)) + expandVertically(tween(300), clip = false),
+            exit = fadeOut(tween(200)) + shrinkVertically(tween(200), clip = false)
         ) {
             KitTabBar(tab, { tab = it })
         }
@@ -910,6 +932,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 }
             },
             onCompare = { closeSummary(); board = 1; tab = 1 },
+            onRunAgain = { closeSummary(); showStressSetup = true },
             elapsedSec = state.elapsedSeconds,
             batteryTempStart = state.initialBatteryTemp, batteryTempEnd = state.finalBatteryTemp,
             worstThermal = state.thermalEvents.maxByOrNull { it.state.ordinal }?.state
@@ -971,7 +994,10 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 onRetest = { closeBenchResult(); startBenchmarkFlow() },
                 onOpenPage = rec?.serverId?.let { id -> { runCatching { uriHandler.openUri(ShareLinks.runUrl(id)) }; Unit } },
                 shownName = deviceName,
-                onVerdict = { shownVerdict = it }
+                onVerdict = { shownVerdict = it },
+                // only the Play build sends by itself: a test copy says "Not in the rankings" and offers the button
+                autoSend = autoSend == AutoSendState.ON && com.example.thermohammer.TestBuild.AUTO_SEND,
+                onChangeSharing = { closeBenchResult(); tab = 2 }
             )
         }
     }
@@ -1015,7 +1041,9 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 onSeeRankings = { openRecordId = null; board = 0; tab = 1 },
                 onRetest = { openRecordId = null; startBenchmarkFlow() },
                 onOpenPage = rec.serverId?.let { id -> { runCatching { uriHandler.openUri(ShareLinks.runUrl(id)) }; Unit } },
-                shownName = deviceName
+                shownName = deviceName,
+                autoSend = autoSend == AutoSendState.ON && com.example.thermohammer.TestBuild.AUTO_SEND,
+                onChangeSharing = { openRecordId = null; tab = 2 }
             )
         }
     }
@@ -1059,7 +1087,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     }
 
     AnimatedVisibility(showTests, enter = overlayEnter, exit = overlayExit) {
-        KitScreen(title = "What the benchmark runs", onClose = { showTests = false }) {
+        KitScreen(title = "What the speed test runs", onClose = { showTests = false }) {
             Text("Five sections, one after the other: processor, memory and storage, graphics, everyday apps and AI. " +
                 "About $benchMinutes minutes of tests, after the phone has cooled down.", style = Kit.body())
             KitCard(gap = 14.dp) { BenchmarkTestRows(rtProblem, rtChecked) }
@@ -1081,7 +1109,7 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
         } else {
             val health = remember(rec.id) {
                 HealthMemoStore.load(context)?.takeIf { it.recordId != null && it.recordId == rec.id && it.percent != null }
-                    ?.let { "${it.percent}% of the median ${it.model} (${it.runs} runs)" }
+                    ?.let { "${it.percent}% of a typical ${it.model} (${it.runs} tests)" }
             }
             val device = MyDeviceName.get(context)
             com.example.thermohammer.ui.overlays.HealthCertificateOverlay(
@@ -1138,16 +1166,6 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
             onWebFailed = engine::webFailed
         )
     }
-}
-
-/**
- * "Snapdragon 8 Elite · Android 16 · 12 GB": the chip, the OS and the RAM it was sold with ([RamSize]: Android reports
- * less than that). While the title is only the maker, the phone's [code] leads instead: "2107113SG · Android 14 · 8 GB".
- */
-private fun deviceLine(context: Context, engine: StressEngine, code: String? = null): String {
-    val ram = com.example.thermohammer.data.DeviceSpecsReader.ramGb(context)
-    return listOfNotNull(code ?: engine.getSocModel().ifBlank { null }, "Android ${engine.getAndroidVersion()}", ram?.let { "$it GB" })
-        .joinToString(" · ")
 }
 
 /** The app's notification settings (to turn the update reminder on after Android's own ask, or off). */

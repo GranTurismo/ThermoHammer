@@ -17,14 +17,15 @@ extension Color {
 }
 
 enum Forge {
-    static let bg       = Color(hex: 0x06090B)  // deepest layer — inside of a cold forge
-    static let surface  = Color(hex: 0x0B1117)  // card surface
-    static let raised   = Color(hex: 0x111A21)  // raised panels / overlay cards
-    static let interact = Color(hex: 0x1A2630)  // interactive elements
-    static let hairline = Color.white.opacity(0.08)
-    static let ink0     = Color(hex: 0xEAF4F4)  // primary data text
-    static let ink1     = Color(hex: 0x9FB4BC)  // secondary text
-    static let ink2     = Color(hex: 0x7D919A)  // eyebrows, captions (4.5:1 on bg and surface)
+    // The simple design's tokens (ground, card, text): near-black ground, one mint accent, ember only for heat.
+    static let bg       = Color(hex: 0x0A0E12)  // ground
+    static let surface  = Color(hex: 0x121820)  // card surface
+    static let raised   = Color(hex: 0x18212A)  // raised panels / overlay cards
+    static let interact = Color(hex: 0x1C2832)  // interactive elements
+    static let hairline = Color.white.opacity(0.07)
+    static let ink0     = Color(hex: 0xF2F6F8)  // primary text
+    static let ink1     = Color(hex: 0xA3B2BB)  // secondary text
+    static let ink2     = Color(hex: 0x8A9BA5)  // quiet text: captions, labels
 
     static let phasePreFlight   = Color(hex: 0x4A9EFF)  // signal blue
     static let phaseCooldown    = Color(hex: 0x5BC8FF)  // ice blue — shedding heat
@@ -112,6 +113,28 @@ enum ThermoFont {
     }
     static func display(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
         .custom(weight == .bold ? displayBold : displayMed, size: size)
+    }
+    /// Body text in the platform's UI font (the design's Inter is not bundled), scaled with Dynamic Type like the
+    /// bundled fonts are. Read the size category in the view that uses it, so a change re-draws it (`bodyText`).
+    static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: UIFontMetrics.default.scaledValue(for: size), weight: weight)
+    }
+}
+
+extension View {
+    /// `ThermoFont.body` that follows the Dynamic Type setting live.
+    func bodyFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
+        modifier(BodyFont(size: size, weight: weight))
+    }
+}
+
+private struct BodyFont: ViewModifier {
+    let size: CGFloat
+    let weight: Font.Weight
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    func body(content: Content) -> some View {
+        _ = dynamicType      // reading it re-draws the view when the setting changes
+        return content.font(ThermoFont.body(size, weight: weight))
     }
 }
 

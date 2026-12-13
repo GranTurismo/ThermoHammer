@@ -52,6 +52,7 @@ object AutoSend {
     }
 
     // ── The words, the same on every platform ──
-    const val SETTING_LABEL = "Add my results to the rankings automatically"
+    const val SETTING_LABEL = "Share results with the rankings"
     const val SETTING_HELP = "Your phone's model, specs and scores. No name or account."
+    const val SETTING_HELP_OFF = "Results stay on this phone."
 }

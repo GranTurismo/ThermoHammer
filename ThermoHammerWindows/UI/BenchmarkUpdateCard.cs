@@ -19,7 +19,7 @@ public sealed class BenchmarkUpdateCard : Grid
         var col = Ui.VStack(12,
             D.Row(8, D.Dot(D.Ice), D.Eyebrow("Update detected", D.Ice)),
             D.Title($"{NewOs(prompt)} is new since your last test", 17),
-            D.Caption($"See what the update changed. Your last benchmark: {prompt.Last.Score.N0()} points, {Date(prompt.Last.Timestamp)}.", 13),
+            D.Caption($"See what the update changed. Your last speed test: {prompt.Last.Score.N0()} points, {Date(prompt.Last.Timestamp)}.", 13),
             D.Row(10, D.Small("Re-test", onRunBenchmark, D.Teal, filled: true), D.Link("Not now", onDismiss, D.Ink1)));
         Children.Add(D.Card(col, 20, D.Ice.WithAlpha(0.35)));
     }
