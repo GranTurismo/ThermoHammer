@@ -26,9 +26,9 @@ class DeviceSpecsTest {
     /** One phone's cpufreq files: core number → cpuinfo_max_freq in kHz (a core missing from the map: not readable). */
     private fun phone(
         freqs: Map<Int, Long>, present: String? = "0-${freqs.size - 1}", possible: String? = present,
-        capacity: Map<Int, Long> = emptyMap(), available: Int = freqs.size, totalGib: Double = 10.9, advertisedGib: Double = 12.0
+        capacity: Map<Int, Long> = emptyMap(), available: Int = freqs.size, totalGib: Double = 10.9
     ) = DeviceSpecs.build(present, possible, available, { c -> freqs[c]?.let { "$it\n" } }, { c -> capacity[c]?.let { "$it\n" } },
-        gib(totalGib), gib(advertisedGib))
+        gib(totalGib))
 
     // Dimensity 9500 (Vivo X300 Pro): 4 C1-Pro, 3 C1-Premium, 1 C1-Ultra
     private val dimensity9500 = (0..3).associateWith { 2_700_000L } + (4..6).associateWith { 3_500_000L } + (7 to 4_210_000L)
@@ -117,9 +117,9 @@ class DeviceSpecsTest {
     }
 
     @Test fun `RAM is the size it was sold with`() {
-        assertEquals(12, phone(dimensity9500, totalGib = 10.9, advertisedGib = 0.0)!!.ramGb)      // rounds up to a size phones are sold with
-        assertEquals(8, phone(dimensity9500, totalGib = 7.3, advertisedGib = 0.0)!!.ramGb)
-        assertEquals(16, phone(dimensity9500, totalGib = 14.9, advertisedGib = 16.0)!!.ramGb)
+        assertEquals(12, phone(dimensity9500, totalGib = 10.9)!!.ramGb)      // rounds up to a size phones are sold with
+        assertEquals(8, phone(dimensity9500, totalGib = 7.3)!!.ramGb)
+        assertEquals(16, phone(dimensity9500, totalGib = 14.9)!!.ramGb)
     }
 
     @Test fun `nothing readable at all is no specs rather than empty ones`() {

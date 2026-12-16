@@ -17,12 +17,23 @@ public class DeviceModelResolver
     /// <summary>
     /// The name a phone is stored and shown under. Android sends its hardware code behind the manufacturer ("HONOR VKP-NX9"),
     /// and gets the name on the box back ("HONOR 600 Pro"): first from the device-specs service, then from Google's list of
-    /// Play devices that ships with the API (see <see cref="DeviceNames"/>). Whatever neither knows stays as it came.
+    /// Play devices that ships with the API (see <see cref="DeviceNames"/>). Whatever neither knows stays as it came. An iPhone or iPad sent under its hardware code gets its name from <see cref="AppleNames"/>.
     /// [manufacturer] is the one the phone reported, when the caller has it.
     /// </summary>
     public async Task<string> ResolveModelAsync(OsPlatform os, string deviceModel, string? manufacturer = null)
     {
-        if (os != OsPlatform.Android || string.IsNullOrWhiteSpace(deviceModel))
+        if (string.IsNullOrWhiteSpace(deviceModel))
+        {
+            return deviceModel;
+        }
+
+        // an iPhone or iPad that arrived under its hardware code ("iPhone (iPhone19,4)") gets the name on the box
+        if (os == OsPlatform.iOS)
+        {
+            return AppleNames.TryResolve(deviceModel, out string appleName) ? appleName : deviceModel;
+        }
+
+        if (os != OsPlatform.Android)
         {
             return deviceModel;
         }

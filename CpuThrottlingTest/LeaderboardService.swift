@@ -195,7 +195,15 @@ class LeaderboardService {
             return identifier + String(UnicodeScalar(UInt8(value)))
         }
         
-        // Map common codes to user-friendly names
+        return Self.deviceName(forIdentifier: identifier)
+        #else
+        return "macOS Device"
+        #endif
+    }
+
+    /// The name on the box for a hardware code ("iPhone19,4" → "iPhone Duo"); a code this table doesn't know yet is kept behind
+    /// its family ("iPhone (iPhone19,1)"), and the server renames those it can (AppleNames.cs).
+    static func deviceName(forIdentifier identifier: String) -> String {
         switch identifier {
         // iPhone SE
         case "iPhone8,4": return "iPhone SE (1st Gen)"
@@ -246,14 +254,50 @@ class LeaderboardService {
         case "iPhone17,2": return "iPhone 16 Pro Max"
         case "iPhone17,3": return "iPhone 16"
         case "iPhone17,4": return "iPhone 16 Plus"
+        case "iPhone17,5": return "iPhone 16e"
         
         // iPhone 17 Series
         case "iPhone18,1": return "iPhone 17 Pro"
         case "iPhone18,2": return "iPhone 17 Pro Max"
         case "iPhone18,3": return "iPhone 17"
-        case "iPhone18,4": return "iPhone 17 Plus"
+        case "iPhone18,4": return "iPhone Air"
         case "iPhone18,5": return "iPhone 17e"
-        case "iPhone18,6": return "iPhone Air"
+        
+        // iPhone 18 Series and the foldable (EveryMac's list of model identifiers; the server holds the same table)
+        case "iPhone19,2": return "iPhone 18 Pro"
+        case "iPhone19,3", "iPhone19,7": return "iPhone 18 Pro Max"
+        case "iPhone19,4": return "iPhone Duo"
+        
+        // iPad
+        case "iPad8,1", "iPad8,2", "iPad8,3", "iPad8,4": return "iPad Pro 11-inch (1st generation)"
+        case "iPad8,5", "iPad8,6", "iPad8,7", "iPad8,8": return "iPad Pro 12.9-inch (3rd generation)"
+        case "iPad8,9", "iPad8,10": return "iPad Pro 11-inch (2nd generation)"
+        case "iPad8,11", "iPad8,12": return "iPad Pro 12.9-inch (4th generation)"
+        case "iPad11,1", "iPad11,2": return "iPad mini (5th generation)"
+        case "iPad11,3", "iPad11,4": return "iPad Air (3rd generation)"
+        case "iPad11,6", "iPad11,7": return "iPad (8th generation)"
+        case "iPad12,1", "iPad12,2": return "iPad (9th generation)"
+        case "iPad13,1", "iPad13,2": return "iPad Air (4th generation)"
+        case "iPad13,4", "iPad13,5", "iPad13,6", "iPad13,7": return "iPad Pro 11-inch (3rd generation)"
+        case "iPad13,8", "iPad13,9", "iPad13,10", "iPad13,11": return "iPad Pro 12.9-inch (5th generation)"
+        case "iPad13,16", "iPad13,17": return "iPad Air (5th generation)"
+        case "iPad13,18", "iPad13,19": return "iPad (10th generation)"
+        case "iPad14,1", "iPad14,2": return "iPad mini (6th generation)"
+        case "iPad14,3", "iPad14,4": return "iPad Pro 11-inch (4th generation)"
+        case "iPad14,5", "iPad14,6": return "iPad Pro 12.9-inch (6th generation)"
+        case "iPad14,8", "iPad14,9": return "iPad Air 11-inch (M2)"
+        case "iPad14,10", "iPad14,11": return "iPad Air 13-inch (M2)"
+        case "iPad15,3", "iPad15,4": return "iPad Air 11-inch (M3)"
+        case "iPad15,5", "iPad15,6": return "iPad Air 13-inch (M3)"
+        case "iPad15,7", "iPad15,8": return "iPad (A16)"
+        case "iPad16,1", "iPad16,2": return "iPad mini (A17 Pro)"
+        case "iPad16,3", "iPad16,4": return "iPad Pro 11-inch (M4)"
+        case "iPad16,5", "iPad16,6": return "iPad Pro 13-inch (M4)"
+        case "iPad16,8", "iPad16,9": return "iPad Air 11-inch (M4)"
+        case "iPad16,10", "iPad16,11": return "iPad Air 13-inch (M4)"
+        case "iPad17,1", "iPad17,2": return "iPad Pro 11-inch (M5)"
+        case "iPad17,3", "iPad17,4": return "iPad Pro 13-inch (M5)"
+        case "iPad19,1", "iPad19,2": return "iPad mini (A20 Pro)"
         
         // Simulator / Generic Fallbacks
         case "i386", "x86_64", "arm64":
@@ -270,9 +314,6 @@ class LeaderboardService {
             }
             return identifier
         }
-        #else
-        return "macOS Device"
-        #endif
     }
     
     func fetchLeaderboard() async throws -> [HammerDto] {

@@ -292,7 +292,8 @@ enum BenchmarkUpload {
             ("iPhone14,8", "A15 Bionic"), ("iPhone15,2", "A16 Bionic"), ("iPhone15,3", "A16 Bionic"), ("iPhone15,4", "A16 Bionic"),
             ("iPhone15,5", "A16 Bionic"), ("iPhone16,", "A17 Pro"), ("iPhone17,1", "A18 Pro"), ("iPhone17,2", "A18 Pro"),
             ("iPhone17,3", "A18"), ("iPhone17,4", "A18"), ("iPhone17,5", "A18"), ("iPhone18,1", "A19 Pro"), ("iPhone18,2", "A19 Pro"),
-            ("iPhone18,3", "A19"), ("iPhone18,4", "A19"), ("iPhone18,5", "A19"), ("iPhone18,6", "A19 Pro")]
+            ("iPhone18,3", "A19"), ("iPhone18,4", "A19 Pro"), ("iPhone18,5", "A19"),
+            ("iPhone19,2", "A20 Pro"), ("iPhone19,3", "A20 Pro"), ("iPhone19,4", "A20 Pro"), ("iPhone19,7", "A20 Pro")]
         return chips.first { id.hasPrefix($0.0) }?.1
     }
 

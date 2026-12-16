@@ -2,7 +2,6 @@ package com.example.thermohammer.data
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Build
 import com.example.thermohammer.engine.CpuTopologyParser
 import com.example.thermohammer.engine.TopologyBasis
 import com.google.gson.annotations.SerializedName
@@ -77,13 +76,13 @@ data class DeviceSpecs(
          * The specs from what the kernel and Android say, all handed in so it runs on the JVM with any phone's files.
          * [present] / [possible]: the kernel's CPU lists ("0-7"; null: unreadable). [availableProcessors]: Java's count,
          * used only when neither list can be read (it drops cores a power-saving mode turned off). [maxKhz] and [capacity]:
-         * the contents of cpu<i>/cpufreq/cpuinfo_max_freq and cpu<i>/cpu_capacity. [totalMemBytes] / [advertisedMemBytes]:
-         * ActivityManager.MemoryInfo's totalMem and (Android 14) advertisedMem. Null when nothing could be read.
+         * the contents of cpu<i>/cpufreq/cpuinfo_max_freq and cpu<i>/cpu_capacity. [totalMemBytes]:
+         * ActivityManager.MemoryInfo's totalMem (advertisedMem is left out on purpose, see [RamSize]). Null when nothing could be read.
          */
         fun build(
             present: String?, possible: String?, availableProcessors: Int,
             maxKhz: (Int) -> String?, capacity: (Int) -> String?,
-            totalMemBytes: Long, advertisedMemBytes: Long = 0
+            totalMemBytes: Long
         ): DeviceSpecs? {
             // every core the kernel has, offline ones included: the same parser the stress test ranks its cores with
             val listText = if (CpuTopologyParser.parseList(present).isNotEmpty()) present else possible
@@ -100,7 +99,7 @@ data class DeviceSpecs(
 
             return DeviceSpecs(
                 cpuCores = cores, cpuThreads = cores, cpuLayout = layout, cpuMaxMhz = maxMhz,
-                ramGb = RamSize.soldGb(totalMemBytes, advertisedMemBytes)
+                ramGb = RamSize.soldGb(totalMemBytes)
             ).takeUnless { it.isEmpty }
         }
     }
@@ -138,22 +137,21 @@ object DeviceSpecsReader {
 
     /** The RAM the phone was sold with, in GB ([RamSize]): Android reports less than that. No /sys, so any thread. */
     fun ramGb(context: Context): Int? = try {
-        memory(context).let { (total, advertised) -> RamSize.soldGb(total, advertised) }
+        RamSize.soldGb(totalMem(context))
     } catch (_: Exception) { null }
 
-    private fun memory(context: Context): Pair<Long, Long> {
+    private fun totalMem(context: Context): Long {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        return info.totalMem to (if (Build.VERSION.SDK_INT >= 34) info.advertisedMem else 0L)
+        return ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
     }
 
     private fun readNow(context: Context): DeviceSpecs? {
-        val (total, advertised) = try { memory(context) } catch (_: Exception) { 0L to 0L }
+        val total = try { totalMem(context) } catch (_: Exception) { 0L }
         return DeviceSpecs.build(
             present = text("$ROOT/present"), possible = text("$ROOT/possible"),
             availableProcessors = Runtime.getRuntime().availableProcessors(),
             maxKhz = { text("$ROOT/cpu$it/cpufreq/cpuinfo_max_freq") }, capacity = { text("$ROOT/cpu$it/cpu_capacity") },
-            totalMemBytes = total, advertisedMemBytes = advertised
+            totalMemBytes = total
         )
     }
 }

@@ -26,16 +26,12 @@ class RamSizeTest {
         assertEquals(16, RamSize.soldGb(gib(16.0)))
     }
 
-    @Test fun `the advertised size wins when it is plausible`() {
-        assertEquals(12, RamSize.soldGb(gib(10.9), gib(12.0)))
-        assertEquals(12, RamSize.soldGb(gib(10.9), 12_000_000_000))
-    }
-
-    @Test fun `an implausible or missing advertised size is ignored`() {
-        assertEquals(12, RamSize.soldGb(gib(10.9), 0))
-        assertEquals(12, RamSize.soldGb(gib(10.9), -1))
-        assertEquals(12, RamSize.soldGb(gib(10.9), gib(4.0)))    // below the total
-        assertEquals(12, RamSize.soldGb(gib(10.9), gib(64.0)))   // far above it
+    @Test fun `phones with memory added from storage still read the RAM they have`() {
+        // the kernel's total is what counts: "RAM Plus", "memory extension" and "RAM Turbo" add to Android's advertised size, not to this
+        assertEquals(12, RamSize.soldGb(gib(10.9)))   // HONOR 600 Pro, and a Galaxy S25: both were saved as 16
+        assertEquals(12, RamSize.soldGb(gib(11.1)))   // Xiaomi 12 Pro (12 GB at most): was 16
+        assertEquals(16, RamSize.soldGb(gib(14.9)))   // Xiaomi 13T Pro (16 GB at most): was 32
+        assertEquals(8, RamSize.soldGb(gib(7.3)))
     }
 
     @Test fun `beyond the list it rounds up`() {

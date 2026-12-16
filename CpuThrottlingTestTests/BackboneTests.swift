@@ -84,3 +84,32 @@ final class BackboneTests: XCTestCase {
         XCTAssertNil(old.deviceModel)
     }
 }
+
+/// The name a phone or tablet is shown under: the name on the box for its hardware code, the code behind the family when the
+/// table doesn't know it yet (the server renames those it can).
+final class DeviceNameTests: XCTestCase {
+    private func name(_ id: String) -> String { LeaderboardService.deviceName(forIdentifier: id) }
+
+    func testNewIPhonesAndTheFoldableHaveTheirNames() {
+        XCTAssertEqual(name("iPhone19,4"), "iPhone Duo")      // the record that showed "iPhone (iPhone19,4)"
+        XCTAssertEqual(name("iPhone19,2"), "iPhone 18 Pro")
+        XCTAssertEqual(name("iPhone19,3"), "iPhone 18 Pro Max")
+        XCTAssertEqual(name("iPhone19,7"), "iPhone 18 Pro Max")
+        XCTAssertEqual(name("iPhone18,4"), "iPhone Air")       // was "iPhone 17 Plus", a phone that doesn't exist
+        XCTAssertEqual(name("iPhone18,1"), "iPhone 17 Pro")
+        XCTAssertEqual(name("iPhone17,5"), "iPhone 16e")
+    }
+
+    func testIPadsHaveTheirNames() {
+        XCTAssertEqual(name("iPad16,10"), "iPad Air 13-inch (M4)")
+        XCTAssertEqual(name("iPad16,11"), "iPad Air 13-inch (M4)")
+        XCTAssertEqual(name("iPad15,7"), "iPad (A16)")
+        XCTAssertEqual(name("iPad13,6"), "iPad Pro 11-inch (3rd generation)")
+    }
+
+    func testACodeNotInTheTableStaysBehindItsFamily() {
+        XCTAssertEqual(name("iPhone19,1"), "iPhone (iPhone19,1)")
+        XCTAssertEqual(name("iPad99,9"), "iPad (iPad99,9)")
+        XCTAssertEqual(name("Watch7,1"), "Watch7,1")
+    }
+}
