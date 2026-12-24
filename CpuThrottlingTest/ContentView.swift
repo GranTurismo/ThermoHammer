@@ -6,7 +6,7 @@ import UIKit
 // THERMOHAMMER — the app's frame: three tabs (Test · Rankings · My iPhone), and
 // everything that opens over them: the benchmark's stage and result, the stress
 // test's setup, live view and result, "Before we start", the phone check, the
-// speed check and the presentation. Redesign spec "Navigation".
+// speed check and the presentation.
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum AppTab: Int, CaseIterable { case home, rankings, myPhone }
@@ -29,6 +29,7 @@ struct ContentView: View {
     @State private var selectedThreadingType: StressThreadingType = .multi
     @State private var selectedTab: AppTab = .home
     @State private var rankingsBoard = 0                // 0 the benchmark board · 1 the stress board
+    @State private var rankingsCovered = false          // a run's details or a comparison fill Rankings: no tab bar then
     // the welcome: on first launch, and whenever the header's "?" asks for it (not for -autoBenchmark checks)
     @AppStorage("welcome.seen") private var welcomeSeen = false
     @State private var showWelcome = false
@@ -75,15 +76,24 @@ struct ContentView: View {
         return i
     }
 
+    private var tabBarHidden: Bool { selectedTab == .rankings && rankingsCovered }
+
+    /// A running test's stage and the presentation are dark: the status bar and the system's own controls follow them.
+    private var onStage: Bool { bench.phase == .running || overlays.present != nil }
+
     var body: some View {
         ZStack {
             Forge.bg.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                tabContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                AppTabBar(selected: $selectedTab)
-            }
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    if !tabBarHidden {
+                        AppTabBar(selected: $selectedTab)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.22), value: tabBarHidden)
 
             // ── screens over the tabs ──
             if showStressSetup {
@@ -189,7 +199,7 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.25), value: showDiagnostics)
         .animation(.easeOut(duration: 0.25), value: showPhoneCheckIntro)
         .animation(.easeOut(duration: 0.25), value: engine.isRunning)
-        .overlay { benchmarkLayer }   // the stage is clean black
+        .overlay { benchmarkLayer }   // the running test's stage is dark
         .overlay { appLayer }         // above the benchmark's result, which opens some of them
         .overlay {
             if (!welcomeSeen || showWelcome || ProcessInfo.processInfo.arguments.contains("-welcomePage") || ProcessInfo.processInfo.arguments.contains("-welcomeTour")) && !bench.isRunning && !engine.isRunning
@@ -201,7 +211,8 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.35), value: showWelcome)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(onStage ? .dark : .light)
+        .tint(DS.teal)
         .onChange(of: engine.isRunning) { running in
             if !running { handleRunEnd() }
         }
@@ -270,7 +281,7 @@ struct ContentView: View {
             )
             .transition(.opacity)
         case .rankings:
-            RankingsScreen(board: $rankingsBoard)
+            RankingsScreen(board: $rankingsBoard, covered: $rankingsCovered)
                 .transition(.opacity)
         case .myPhone:
             MyPhoneScreen(
@@ -290,7 +301,7 @@ struct ContentView: View {
     }
 
     /// Home's banners, in the spec's order: what an update changed, then the challenges — only when they apply. Each is a
-    /// compact row (Main.dc.html) so Start stays on the first screen; the full story is a tap away.
+    /// compact row so Start stays on the first screen; the full story is a tap away.
     @ViewBuilder private var homeCards: some View {
         if !engine.isRunning, let insight = benchUpdateInsight, updatePromptLine == nil {
             BenchmarkUpdateCard(
@@ -615,7 +626,7 @@ struct ContentView: View {
 
 // MARK: - Tab bar
 
-/** Test · Rankings · My iPhone: #0E141A, a hairline on top, the chosen one in mint (bold), the others quiet. */
+/** Test · Rankings · My iPhone: a floating white pill, the chosen one on grey. The page scrolls away under a fade of the ground. */
 struct AppTabBar: View {
     @Binding var selected: AppTab
 
@@ -636,51 +647,52 @@ struct AppTabBar: View {
                     ThermoHaptics.tap()
                     withAnimation(.easeInOut(duration: 0.22)) { selected = t }
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 3) {
                         Image(systemName: symbol)
-                            .font(.system(size: 21, weight: .regular))
+                            .font(.system(size: 20, weight: on ? .medium : .regular))
                             .frame(height: 24)
-                        Text(label).bodyFont(12, weight: on ? .bold : .semibold).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(label).font(ThermoFont.display(14, weight: on ? .semibold : .medium)).tracking(-0.14)
+                            .lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    .foregroundColor(on ? DS.teal : Forge.ink2)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(Rectangle())
+                    .foregroundColor(on ? Forge.ink0 : Forge.ink1)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .background(RoundedRectangle(cornerRadius: 29, style: .continuous).fill(on ? Forge.interact : .clear))
+                    .contentShape(RoundedRectangle(cornerRadius: 29, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(label)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: 520)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)       // three names share one line
+        .padding(6)
+        .softCard(radius: 35, lift: true)
+        .frame(maxWidth: 460)
+        .padding(.horizontal, DS.pad).padding(.top, 14).padding(.bottom, 6)
         .frame(maxWidth: .infinity)
-        .padding(.top, 8)
-        .background(DS.tabBar.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(DS.hair).frame(height: 1) }
+        .background(
+            LinearGradient(stops: [.init(color: Forge.bg.opacity(0), location: 0), .init(color: Forge.bg.opacity(0.85), location: 0.45),
+                                   .init(color: Forge.bg, location: 1)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        )
     }
 }
 
 /** The benchmark ended without a result: a section failed. */
-private struct BenchmarkStoppedScreen: View {
+struct BenchmarkStoppedScreen: View {
     let error: String
     let onRetry: () -> Void
     let onClose: () -> Void
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.7).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 14) {
-                IconCircle(systemName: "exclamationmark", color: DS.amber, size: 40)
-                ScreenTitle("The speed test stopped", size: 24)
-                Text(error).dsBody(14)
-                Text("No score was saved: a section couldn't finish on this \(DS.deviceNoun).").dsBody(13, color: Forge.ink2)
-                HStack(spacing: 10) {
-                    Button("Close", action: onClose).buttonStyle(SecondaryButtonStyle(height: 52))
-                    Button("Try again", action: onRetry).buttonStyle(PrimaryButtonStyle(height: 52))
-                }
+        MessageScreen(symbol: "exclamationmark", color: DS.amber, title: "The speed test stopped",
+                      text: "A part of it couldn't finish on this \(DS.deviceNoun), so there's no score this time.\n\n\(error)") {
+            ButtonPair {
+                Button("Close", action: onClose).buttonStyle(SecondaryButtonStyle(height: 60, fills: true))
+            } second: {
+                Button("Try again", action: onRetry).buttonStyle(PrimaryButtonStyle(fills: true))
             }
-            .dsCard(padding: 20)
-            .frame(maxWidth: 420)
-            .padding(24)
         }
     }
 }

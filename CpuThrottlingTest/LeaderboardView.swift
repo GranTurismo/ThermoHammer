@@ -7,12 +7,20 @@ struct EntryWithStability: Identifiable {
     let rank: Int
 }
 
-/** The heat test board (Rankings › Stays fast): every submitted heat test, ranked by how much speed it kept. */
+/**
+ The heat test board (Rankings › Stays fast): every submitted heat test, ranked by how much speed it kept. A row opens the run;
+ while two runs are being picked for a comparison, it picks it.
+ */
 struct LeaderboardView: View {
     @Binding var platform: LeaderboardPlatform
     @Binding var search: String
     var filtersOpen = false
-    var onHow: () -> Void = {}
+    /// Rankings' title and switch, scrolling with the list.
+    var header = AnyView(EmptyView())
+    /// A run's details are open (no tab bar over them).
+    var onCovering: (Bool) -> Void = { _ in }
+    /// Screenshot tests hand the board over; the app loads it.
+    var preloaded: [HammerDto]? = nil
     @State private var entries: [HammerDto] = []
     @State private var isLoading = false
     @State private var errorMessage: String? = nil
@@ -34,8 +42,11 @@ struct LeaderboardView: View {
     @State private var showOnlyMyOSVersion = false
     @State private var selectedDurationFilter: Int? = nil // nil = All, 0 = 5 Min, 1 = 15 Min, 2 = 30 Min
 
+    @State private var showAll = false
+
     // Multi-select comparison system
-    @State private var selectedCompareRuns: [PendingTestResult] = []
+    @State var picking = false                   // these two not private: screenshot tests start it
+    @State var selectedCompareRuns: [PendingTestResult] = []
     @State private var showAutoCompareSheet = false
     @State private var comparisonMismatchAlert: String? = nil
     
@@ -116,181 +127,196 @@ struct LeaderboardView: View {
         }
     }
     
-    var body: some View {
-        ZStack {
-            Forge.bg.ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                if isLoading {
-                    loadingView
-                } else if let msg = errorMessage {
-                    errorView(msg: msg)
-                } else {
-                    mainContentView
-                }
-            }
+    private var comparing: Bool { picking || !selectedCompareRuns.isEmpty }
+    private func stopComparing() { withAnimation(.easeOut(duration: 0.2)) { picking = false; selectedCompareRuns.removeAll() } }
 
-            // the runs chosen for comparing, at the bottom
-            if !selectedCompareRuns.isEmpty {
-                let kind = (selectedCompareRuns.first?.testThreadingType ?? 1) == 0 ? "one-thread" : "all-core"
-                VStack {
-                    Spacer()
-                    HStack(spacing: 12) {
-                        IconCircle(systemName: "scalemass", color: DS.teal, size: 34)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(selectedCompareRuns.count) of 2 runs chosen")
-                                .font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
-                            Text(selectedCompareRuns.count == 1 ? "Pick one more \(kind) run" : "Tap to compare them")
-                                .font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
-                        }
-                        Spacer()
-                        Button("Clear") { selectedCompareRuns.removeAll() }
-                            .buttonStyle(SecondaryButtonStyle(height: 36, radius: 10, fontSize: 13)).frame(width: 76)
-                    }
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 18).fill(Forge.raised))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.teal.opacity(0.5), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.5), radius: 12)
-                    .padding(16)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if selectedCompareRuns.count >= 2 {
-                            showAutoCompareSheet = true
-                        }
-                    }
+    var body: some View {
+        mainContentView
+            .overlay(alignment: .bottom) { if !selectedCompareRuns.isEmpty { compareBar } }
+            .overlay {
+                if let entry = selectedEntry {
+                    HeatRunDetail(entry: entry, rank: rankedEntries.first { $0.entry.id == entry.id }?.rank, card: stressCard(entry, detailedStamps),
+                                  stamps: detailedStamps, loading: isStampsLoading, error: stampsErrorMessage,
+                                  onReload: { loadStamps(entry.id) },
+                                  onCompare: {
+                                      closeDetail()
+                                      picking = true
+                                      toggleCompareRun(entry.toPendingTestResult(stampsList: detailedStamps))
+                                  },
+                                  onClose: closeDetail)
+                        .transition(.opacity)
                 }
             }
-            
-            // Detail Modal Popup
-            if let entry = selectedEntry {
-                detailSheet(entry: entry)
+            .onChange(of: selectedEntry?.id) { id in onCovering(id != nil) }
+            .sheet(isPresented: $showAutoCompareSheet, onDismiss: { picking = false; selectedCompareRuns.removeAll() }) {
+                if selectedCompareRuns.count >= 2 {
+                    ComparisonView(preselectedRunA: selectedCompareRuns[0], preselectedRunB: selectedCompareRuns[1])
+                }
             }
-        }
-        .sheet(isPresented: $showAutoCompareSheet, onDismiss: { selectedCompareRuns.removeAll() }) {
-            if selectedCompareRuns.count >= 2 {
-                ComparisonView(preselectedRunA: selectedCompareRuns[0], preselectedRunB: selectedCompareRuns[1])
+            .alert(item: Binding<AlertItem?>(
+                get: { comparisonMismatchAlert != nil ? AlertItem(message: comparisonMismatchAlert!) : nil },
+                set: { _ in comparisonMismatchAlert = nil }
+            )) { alert in
+                Alert(title: Text("Different kinds of run"), message: Text(alert.message), dismissButton: .default(Text("OK")))
             }
-        }
-        .alert(item: Binding<AlertItem?>(
-            get: { comparisonMismatchAlert != nil ? AlertItem(message: comparisonMismatchAlert!) : nil },
-            set: { _ in comparisonMismatchAlert = nil }
-        )) { alert in
-            Alert(title: Text("Different kinds of run"), message: Text(alert.message), dismissButton: .default(Text("OK")))
-        }
-        .onAppear {
-            Task { await loadData() }
-        }
+            .onAppear {
+                Task { await loadData() }
+            }
     }
 
     struct AlertItem: Identifiable {
         let id = UUID()
         let message: String
     }
-    
-    private var loadingView: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            ProgressView().tint(DS.teal)
-            Text("Loading the rankings…").dsBody(14)
-            Spacer()
+
+    /// The runs picked for comparing, over the tab bar: how many, what to pick next, and Clear.
+    private var compareBar: some View {
+        let oneThread = (selectedCompareRuns.first?.testThreadingType ?? 1) == 0
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(selectedCompareRuns.count) of 2 picked · \(oneThread ? "one core" : "all cores")").font(ThermoFont.display(16, weight: .semibold))
+                Text(selectedCompareRuns.count == 1 ? "Pick one more \(oneThread ? "one-core" : "all-core") run" : "Tap to compare them").font(ThermoFont.body(15))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button { stopComparing() } label: {
+                Text("Clear").font(ThermoFont.display(15, weight: .semibold)).fixedSize()
+                    .padding(.horizontal, 18).frame(minHeight: 44).background(Capsule().fill(Forge.ink0.opacity(0.22)))
+            }
+            .buttonStyle(.plain)
         }
-        .frame(maxWidth: .infinity)
+        .foregroundColor(DS.onTeal)
+        .padding(.leading, 22).padding(.trailing, 10).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(DS.teal).shadow(color: Forge.ink0.opacity(0.18), radius: 14, y: 8))
+        .frame(maxWidth: 460)
+        .padding(.horizontal, DS.pad).padding(.bottom, DS.tabBarSpace)
+        .contentShape(Rectangle())
+        .onTapGesture { if selectedCompareRuns.count >= 2 { showAutoCompareSheet = true } }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
-    
-    private func errorView(msg: String) -> some View {
-        VStack(spacing: 12) {
-            Spacer()
-            IconCircle(systemName: "wifi.exclamationmark", color: DS.amber, size: 48)
-            Text("Couldn't load the rankings").font(ThermoFont.display(18, weight: .bold)).foregroundColor(Forge.ink0)
-            Text(msg).dsBody(13, color: Forge.ink2).multilineTextAlignment(.center).padding(.horizontal, 32)
-            Button("Try again") { Task { await loadData() } }
-                .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 15)).frame(width: 160)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
+
+    private var plain: Bool {      // nothing narrows the list
+        search.trimmingCharacters(in: .whitespaces).isEmpty && !showOnlyMyDevice && !showOnlyMyOSVersion && selectedDurationFilter == nil
     }
-    
+
+    /// This device far down the full list: the top five, "···", its best run and that one's neighbours.
+    private var skipsTo: Int? {
+        guard !showAll, !comparing, plain, let i = filteredEntries.firstIndex(where: isMine), i >= 6 else { return nil }
+        return i
+    }
+
+    private var rowsToShow: [(item: EntryWithStability, gap: Bool)] {
+        let all = filteredEntries
+        guard let i = skipsTo else { return all.map { ($0, false) } }
+        let from = max(5, i - 1), to = min(all.count - 1, i + 1)
+        return all.prefix(5).map { ($0, false) } + (from...to).map { (all[$0], $0 == from && from > 5) }
+    }
+
+    /// Which side a board run was picked as while comparing: 0 A, 1 B, −1 not picked.
+    private func pickSlot(_ item: EntryWithStability) -> Int { selectedCompareRuns.firstIndex { $0.sessionId == item.entry.id } ?? -1 }
+
     // Main scroll list
     private var mainContentView: some View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(spacing: 14) {
+                header
                 if filtersOpen {
                     RankingsFilterPanel(search: $search, platform: $platform) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                customFilterChip(selected: showOnlyMyDevice, label: "My model") { showOnlyMyDevice.toggle() }
-                                customFilterChip(selected: showOnlyMyOSVersion, label: "My OS version") { showOnlyMyOSVersion.toggle() }
-                                customFilterChip(
-                                    selected: selectedDurationFilter != nil,
-                                    label: {
-                                        switch selectedDurationFilter {
-                                        case 0: return "5 min tests"
-                                        case 1: return "15 min tests"
-                                        case 2: return "30 min tests"
-                                        default: return "Any length"
-                                        }
-                                    }()
-                                ) {
-                                    selectedDurationFilter = {
-                                        switch selectedDurationFilter {
-                                        case .none: return 0
-                                        case 0: return 1
-                                        case 1: return 2
-                                        default: return nil
-                                        }
-                                    }()
+                        WrapLayout {
+                            FilterChip(text: "My model", on: showOnlyMyDevice) { showOnlyMyDevice.toggle() }
+                            FilterChip(text: "My OS version", on: showOnlyMyOSVersion) { showOnlyMyOSVersion.toggle() }
+                            ForEach([(0, "5 min"), (1, "15 min"), (2, "30 min")], id: \.0) { type, label in
+                                FilterChip(text: label, on: selectedDurationFilter == type) {
+                                    selectedDurationFilter = selectedDurationFilter == type ? nil : type
                                 }
                             }
-                            .padding(.vertical, 1)
                         }
-                        Button { Task { await loadData() } } label: { Label("Reload", systemImage: "arrow.clockwise") }
-                            .buttonStyle(SecondaryButtonStyle(height: 44, radius: 14, fontSize: 14))
+                        Button(comparing ? "Cancel comparing" : "Compare two heat tests") {
+                            if comparing { stopComparing() } else { withAnimation(.easeOut(duration: 0.2)) { picking = true } }
+                        }
+                        .buttonStyle(SecondaryButtonStyle(height: 52, fontSize: 16))
+                        Button("Reload the rankings") { Task { await loadData() } }
+                            .buttonStyle(QuietButtonStyle(height: 44, fontSize: 16))
+                            .disabled(isLoading)
                     }
                     .transition(.opacity)
                 }
 
+                if picking && selectedCompareRuns.isEmpty {
+                    PickingNote(text: "Tap two heat tests to compare them.", count: 0, onCancel: stopComparing)
+                }
+
                 pendingSection
 
-                let ranked = rankedEntries
-                let mineIdx = ranked.firstIndex(where: { isMine($0) })
-                if !ranked.isEmpty, mineIdx != nil || platform == .all || platform.rawValue == LeaderboardService.osPlatform {
-                    YourRankCard(name: DeviceTitle.shown(LeaderboardService.shared.getDeviceModelName()).title,
-                                 rank: mineIdx.map { ranked[$0].rank }, total: ranked.count, unit: "heat tests",
-                                 missing: "Finish a heat test to add it.")
-                }
-
-                if filteredEntries.isEmpty {
-                    Text(rankedEntries.isEmpty && platform != .all ? "No \(platform.name) heat tests yet." : "No heat tests match.")
-                        .bodyFont(14).foregroundColor(Forge.ink1)
-                        .padding(.top, 40)
-                } else {
-                    BoardCard {
-                        ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { n, item in
-                            if n > 0 { Rectangle().fill(DS.divider).frame(height: 1) }
-                            Button {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedEntry = item.entry }
-                                detailedStamps = []
-                                loadStamps(item.entry.id)
-                            } label: {
-                                BoardRow(rank: item.rank, name: "\(item.entry.deviceManufacturer) \(item.entry.deviceModel)",
-                                         value: String(format: "%.1f%%", item.stability),
-                                         fraction: (item.stability - 50) / 50, mine: isMine(item))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Shows its details")
-                        }
+                if isLoading && entries.isEmpty {
+                    VStack(spacing: 12) {
+                        ProgressView().tint(DS.mint)
+                        Text("Loading the rankings…").dsBody(15)
                     }
-                }
-                HStack(spacing: 4) {
-                    Text("Only verified runs count.").bodyFont(12).foregroundColor(Forge.ink2)
-                    Button("How we rank", action: onHow).bodyFont(12, weight: .semibold).foregroundColor(DS.teal).buttonStyle(.plain)
-                        .frame(minHeight: 44)
-                    Spacer()
+                    .padding(40)
+                } else if let msg = errorMessage {
+                    VStack(spacing: 12) {
+                        IconCircle(systemName: "wifi.exclamationmark", color: DS.amber, size: 56)
+                        Text("Couldn't load the rankings").dsTitle(18)
+                        Text(msg).dsBody(15).multilineTextAlignment(.center)
+                        Button("Try again") { Task { await loadData() } }.buttonStyle(SmallButtonStyle())
+                    }
+                    .padding(30)
+                } else {
+                    board
                 }
             }
-            .padding(.horizontal, DS.pad).padding(.vertical, 8)
-            .padding(.bottom, 16)
+            .padding(.horizontal, DS.pad)
+            .padding(.bottom, DS.tabBarSpace + (selectedCompareRuns.isEmpty ? 0 : 84))
+            .frame(maxWidth: Forge.columnWidth)
+            .frame(maxWidth: .infinity)
         }
+    }
+
+    @ViewBuilder private var board: some View {
+        let ranked = rankedEntries
+        let mineIdx = ranked.firstIndex(where: { isMine($0) })
+        if !ranked.isEmpty, mineIdx != nil || platform == .all || platform.rawValue == LeaderboardService.osPlatform {
+            YourRankCard(name: DeviceTitle.shown(LeaderboardService.shared.getDeviceModelName()).title,
+                         rank: mineIdx.map { ranked[$0].rank }, total: ranked.count, unit: "heat tests",
+                         missing: "Finish a heat test to add it.")
+        }
+
+        if filteredEntries.isEmpty {
+            Text(rankedEntries.isEmpty && platform != .all ? "No \(platform.name) heat tests yet." : "No heat tests match.")
+                .dsBody(16)
+                .padding(30)
+        } else {
+            BoardCard {
+                ForEach(rowsToShow, id: \.item.id) { row in
+                    if row.gap { BoardGap() }
+                    let item = row.item
+                    Button {
+                        if comparing { toggleCompareRun(item.entry.toPendingTestResult()) } else { open(item.entry) }
+                    } label: {
+                        BoardRow(rank: item.rank, name: item.entry.name, note: "\(item.entry.minutes) min",
+                                 value: "\(Int(item.stability.rounded()))%", mine: isMine(item), pick: comparing ? pickSlot(item) : nil)
+                    }
+                    .buttonStyle(BoardRowPress())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint(comparing ? "Picks it for comparing" : "Shows its details")
+                }
+            }
+            if skipsTo != nil {
+                Button("Show all \(filteredEntries.count) heat tests") { withAnimation(.easeInOut(duration: 0.2)) { showAll = true } }
+                    .buttonStyle(QuietButtonStyle(height: 48))
+            } else if showAll, plain, filteredEntries.firstIndex(where: isMine).map({ $0 >= 6 }) ?? false {
+                Button("Show only the top and mine") { withAnimation(.easeInOut(duration: 0.2)) { showAll = false } }
+                    .buttonStyle(QuietButtonStyle(height: 48))
+            }
+        }
+        BoardFootnote(text: "Every heat test sent in, steadiest first. Open one to see its speed over time.")
+    }
+
+    private func open(_ entry: HammerDto) {
+        detailedStamps = []
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selectedEntry = entry }
+        loadStamps(entry.id)
     }
 
     private func isMine(_ item: EntryWithStability) -> Bool {
@@ -298,6 +324,7 @@ struct LeaderboardView: View {
     }
 
     private func loadData() async {
+        if let preloaded { entries = preloaded; return }
         isLoading = true
         errorMessage = nil
         do {
@@ -394,55 +421,6 @@ struct LeaderboardView: View {
         }
     }
 
-    /// One board run over the board: its curve, its numbers, compare, share, present and export.
-    private func detailSheet(entry: HammerDto) -> some View {
-        ZStack {
-            Color.black.opacity(0.7).ignoresSafeArea().onTapGesture { closeDetail() }
-            VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.name).font(ThermoFont.display(22, weight: .bold)).foregroundColor(Forge.ink0)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        Text([LeaderboardService.osLabel(entry.os, entry.osVersion), "\(entry.minutes) min",
-                              (entry.testThreadingType ?? 1) == 0 ? "one thread" : "all cores"].joined(separator: " · "))
-                            .font(ThermoFont.mono(12)).foregroundColor(Forge.ink1)
-                    }
-                    Spacer()
-                    IconButton(systemName: "xmark", label: "Close") { closeDetail() }
-                }
-                .padding(20)
-                ScrollView(.vertical, showsIndicators: false) {
-                    Group {
-                        if isStampsLoading {
-                            HStack(spacing: 10) {
-                                ProgressView().tint(DS.teal)
-                                Text("Loading the run's samples…").dsBody(14)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 280)
-                        } else if let errorMsg = stampsErrorMessage {
-                            VStack(spacing: 12) {
-                                IconCircle(systemName: "exclamationmark.triangle", color: DS.amber, size: 44)
-                                Text("Couldn't load this run's samples").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
-                                Text(errorMsg).dsBody(13, color: Forge.ink2).multilineTextAlignment(.center)
-                                Button("Try again") { loadStamps(entry.id) }
-                                    .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 15)).frame(width: 160)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 280)
-                        } else {
-                            stampsDetailCard(entry: entry, stamps: detailedStamps)
-                        }
-                    }
-                    .padding(.horizontal, 20).padding(.bottom, 20)
-                }
-            }
-            .frame(maxWidth: 560)
-            .background(RoundedRectangle(cornerRadius: 24).fill(Forge.raised))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(DS.hair, lineWidth: 1))
-            .padding(.horizontal, 12).padding(.vertical, 24)
-        }
-    }
-
     /// A leaderboard run as its share card and presentation show it: the curve from its stamps, as % of the median
     /// of its first five seconds (the server keeps no baseline). The board only lists runs that passed its checks.
     private func stressCard(_ entry: HammerDto, _ stamps: [DeviceHammerStamp]) -> StressCard {
@@ -462,146 +440,66 @@ struct LeaderboardView: View {
                           onsetSec: onset, verified: true, serverId: entry.id, mine: false)
     }
 
-    private func stampsDetailCard(entry: HammerDto, stamps: [DeviceHammerStamp]) -> some View {
-        let card = stressCard(entry, stamps)
-        let ms = stamps.map(\.elapsedMs)
-        let pct = StressCurve.fromScores(elapsedMs: ms, scores: stamps.map(\.score))
-        let recorded = (ms.last ?? 0) / 1000
-        let span = Double(max(entry.minutes * 60, recorded))
-        // heat levels are Apple's 0…3 only on runs from iPhones, iPads and Macs
-        let appleHeat = entry.os == 1 || entry.os == 3
-        let heat: [(t: Double, level: Int)] = appleHeat ? stamps.map { (Double($0.elapsedMs) / 1000, $0.thermalState) } : []
-
-        return VStack(alignment: .leading, spacing: 16) {
-            Text(card.headline).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 10) {
-                SpeedChart(series: [SpeedSeries.of(elapsedMs: ms, percent: pct, color: DS.teal)], durationS: span,
-                           heat: heat, markerSec: card.onsetSec)
-                    .frame(height: 200)
-                    .accessibilityElement()
-                    .accessibilityLabel("Speed over the run: kept \(entry.stabilityPercentage)% of its start speed")
-                HStack(spacing: 14) {
-                    LegendItem(color: DS.teal, label: "speed vs start")
-                    if heat.contains(where: { $0.level > 0 }) { LegendItem(color: DS.ember, label: "heat", dashed: true) }
-                    Spacer(minLength: 0)
-                }
-                if !ms.isEmpty, recorded < entry.minutes * 54 {
-                    Text("Only the first \(StressCurve.mmss(recorded)) of this \(entry.minutes)-minute run was recorded.")
-                        .dsBody(12, color: Forge.ink2)
-                }
-            }
-            .dsCard(padding: 14, fill: Forge.surface)
-            HStack(spacing: 10) {
-                StatTile(label: "Stability", value: "\(entry.stabilityPercentage)%", sub: "average ÷ start speed", valueSize: 22)
-                StatTile(label: "First slowdown", value: stamps.isEmpty ? "—" : card.slowdownText,
-                         color: card.onsetSec == nil ? DS.teal : DS.amber, valueSize: 22)
-            }
-            HStack(spacing: 10) {
-                if appleHeat, let hot = stamps.map(\.thermalState).max() {
-                    StatTile(label: "Hottest", value: HeatLevel.word(hot), color: HeatLevel.color(hot), valueSize: 22)
-                }
-                StatTile(label: "Samples", value: "\(stamps.count)", sub: "one a second", valueSize: 22)
-            }
-            Button {
-                toggleCompareRun(entry.toPendingTestResult(stampsList: stamps))
-            } label: { Label("Add to compare", systemImage: "scalemass") }
-                .buttonStyle(SecondaryButtonStyle(height: 48, color: DS.teal, radius: 14, fontSize: 15))
-            HStack(spacing: 8) {
-                AnchoredButton(action: { ShareService.share(.stress(card), from: $0) }) { actionTile("Share", "square.and.arrow.up") }
-                Button { AppOverlays.shared.present = .stress(card) } label: { actionTile("Present", "play.rectangle") }
-                AnchoredButton(action: {
-                    ShareService.shareCSV(CsvExport.leaderboardStress(stamps),
-                                          name: ShareLinks.csvFileName(stress: true, device: entry.name, date: entry.date ?? Date()), from: $0)
-                }) { actionTile("Export CSV", "tablecells") }
-            }
-            .buttonStyle(.plain)
-            .disabled(stamps.isEmpty)
-            .opacity(stamps.isEmpty ? 0.5 : 1)
-        }
-    }
-
-    private func actionTile(_ title: String, _ symbol: String) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(height: 18)
-            Text(title).font(ThermoFont.display(12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .foregroundColor(Forge.ink0)
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, minHeight: 58)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(DS.hair2, lineWidth: 1))
-        .contentShape(Rectangle())
-    }
-    
+    /// This device's heat tests that aren't on the board yet: compare, send or delete each.
     @ViewBuilder
     private var pendingSection: some View {
         if !pendingStore.results.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Eyebrow("Not on the rankings yet · \(pendingStore.results.count)")
-                    Spacer()
-                }
-                .padding(.vertical, 4)
+                Text("Your heat tests not in the rankings yet").dsTitle(17).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(pendingStore.results) { pending in
                     pendingRow(pending)
                 }
                 if let uploadError {
-                    Text(uploadError).dsBody(13, color: DS.emberText)
+                    Text(uploadError).dsBody(15, color: DS.emberText).padding(.horizontal, 4)
                 }
             }
-            .padding(.bottom, 8)
         }
     }
 
     private func pendingRow(_ pending: PendingTestResult) -> some View {
         let isSelected = selectedCompareRuns.contains(where: { $0.id == pending.id })
-        let kind = (pending.testThreadingType ?? 1) == 0 ? "one thread" : "all cores"
+        let kind = (pending.testThreadingType ?? 1) == 0 ? "one core" : "all cores"
         let verified = ValidityFlag.submittable(pending.validityFlags ?? 0)
+        let date = Date(timeIntervalSince1970: pending.timestamp).formatted(.dateTime.day().month(.abbreviated))
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(pending.deviceManufacturer) \(pending.deviceModel)")
-                        .font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0).lineLimit(1)
-                    Text("\(durationName(for: pending.testDurationType)) · \(kind)")
-                        .font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(StressRunFacts(pending, appleHeat: false).name).dsTitle(17).fixedSize(horizontal: false, vertical: true)
+                    Text("\(durationName(for: pending.testDurationType)) · \(kind) · \(date)").dsBody(15)
+                    Text("\(Int(pending.finalStability.rounded()))% of its speed").dsBody(15, color: Forge.ink0)
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(Int(pending.finalStability.rounded()))%").font(ThermoFont.mono(15, weight: .bold)).foregroundColor(Forge.ink0)
-                    Text("kept").font(ThermoFont.mono(11)).foregroundColor(Forge.ink2)
-                }
-            }
-            HStack(spacing: 8) {
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: { toggleCompareRun(pending) }) {
-                    Image(systemName: isSelected ? "checkmark" : "scalemass")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(isSelected ? Forge.bg : DS.teal)
-                        .frame(width: 40, height: 36)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? DS.teal : Color.clear))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? DS.teal : DS.hair2, lineWidth: 1))
+                    Image(systemName: isSelected ? "checkmark" : "square.on.square")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(isSelected ? DS.onTeal : Forge.ink1)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(isSelected ? DS.teal : Forge.interact))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isSelected ? "Selected for comparing" : "Compare this run")
+                .accessibilityLabel(isSelected ? "Picked for comparing" : "Compare this run")
+            }
+            WrapLayout(spacing: 12, lineSpacing: 8) {
                 if !verified {
-                    ConditionChip(text: "Not verified", kind: .attention)
+                    Text("Not verified, so it can't be ranked").dsBody(15, color: DS.amber).frame(minHeight: 44)
                 } else if uploadingId == pending.id {
-                    ProgressView().tint(DS.teal).frame(width: 90)
+                    HStack(spacing: 8) { ProgressView().tint(DS.mint); Text("Sending…").dsBody(15) }.frame(minHeight: 44)
                 } else if networkMonitor.isConnected {
-                    Button("Submit") { submitPendingRun(pending) }
-                        .buttonStyle(PrimaryButtonStyle(height: 36))
-                        .frame(width: 100)
+                    Button("Send to rankings") { submitPendingRun(pending) }.buttonStyle(SmallButtonStyle())
+                } else {
+                    Text("Send it when you're online").dsBody(15).frame(minHeight: 44)
                 }
-                Spacer()
-                Button("Delete") { PendingResultStore.shared.deleteResult(id: pending.id) }
-                    .font(ThermoFont.display(14, weight: .bold)).foregroundColor(DS.emberText)
-                    .frame(minHeight: 36)
+                Button { PendingResultStore.shared.deleteResult(id: pending.id) } label: {
+                    Text("Delete").dsTitle(15, color: DS.emberText).padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(isSelected ? DS.teal : DS.hair, lineWidth: 1))
+        .dsCard(padding: 16, radius: DS.tileRadius)
     }
-    
+
     private func durationName(for type: Int) -> String {
         switch type {
         case 1: return "15 min"
@@ -609,8 +507,122 @@ struct LeaderboardView: View {
         default: return "5 min"
         }
     }
-    
-    private func customFilterChip(selected: Bool, label: String, action: @escaping () -> Void) -> some View {
-        FilterChip(text: label, on: selected, action: action)
+}
+
+/** One heat test from the board, opened: how much speed it kept, its curve, its numbers, then compare, share, present and export. */
+struct HeatRunDetail: View {
+    let entry: HammerDto
+    let rank: Int?
+    let card: StressCard
+    let stamps: [DeviceHammerStamp]
+    var loading = false
+    var error: String? = nil
+    var onReload: () -> Void = {}
+    let onCompare: () -> Void
+    let onClose: () -> Void
+
+    private var kind: String { (entry.testThreadingType ?? 1) == 0 ? "one core" : "all cores" }
+    private var kept: Int { Int(entry.stabilityPercentage.rounded()) }
+
+    var body: some View {
+        KitScreen(title: entry.name, closes: true, onClose: onClose) {
+            ButtonPair {
+                AnchoredButton(action: {
+                    ShareService.shareCSV(CsvExport.leaderboardStress(stamps),
+                                          name: ShareLinks.csvFileName(stress: true, device: entry.name, date: entry.date ?? Date()), from: $0)
+                }) { Text("Export CSV") }
+                    .buttonStyle(SecondaryButtonStyle(height: 60, fills: true))
+            } second: {
+                AnchoredButton(action: { ShareService.share(.stress(card), from: $0) }) { Text("Share") }
+                    .buttonStyle(PrimaryButtonStyle(fills: true))
+            }
+            .disabled(stamps.isEmpty)
+        } content: {
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow([rank.map { "#\($0) in the rankings" }, "\(entry.minutes) min", kind].compactMap { $0 }.joined(separator: " · "))
+                ScreenTitle("Keeps \(kept)% of its speed after \(entry.minutes) minutes", size: 28)
+                Text([entry.socModel, LeaderboardService.osLabel(entry.os, entry.osVersion), entry.date?.formatted(date: .abbreviated, time: .omitted)]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).dsBody(15)
+            }
+            .padding(.horizontal, 4)
+            if loading {
+                VStack(spacing: 12) {
+                    ProgressView().tint(DS.mint)
+                    Text("Loading the run's seconds…").dsBody(15)
+                }
+                .frame(maxWidth: .infinity, minHeight: 240)
+            } else if let error {
+                VStack(spacing: 12) {
+                    IconCircle(systemName: "exclamationmark", color: DS.amber, size: 56)
+                    Text("Couldn't load this run's seconds").dsTitle(17)
+                    Text(error).dsBody(15).multilineTextAlignment(.center)
+                    Button("Try again", action: onReload).buttonStyle(SmallButtonStyle())
+                }
+                .frame(maxWidth: .infinity, minHeight: 240)
+            } else {
+                numbers
+            }
+            VStack(spacing: 0) {
+                ListRow(symbol: "square.on.square", color: Forge.ink1, title: "Compare", sub: "Pick another heat test to put next to it", action: onCompare)
+                RowDivider()
+                ListRow(symbol: "play.rectangle", color: Forge.ink1, title: "Present", sub: "Full screen, for a camera or a reviewer") {
+                    AppOverlays.shared.present = .stress(card)
+                }
+                .disabled(stamps.isEmpty)
+                .opacity(stamps.isEmpty ? 0.5 : 1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+            .softCard()
+        }
+    }
+
+    @ViewBuilder private var numbers: some View {
+        let ms = stamps.map(\.elapsedMs)
+        let pct = StressCurve.fromScores(elapsedMs: ms, scores: stamps.map(\.score))
+        let recorded = (ms.last ?? 0) / 1000
+        let span = Double(max(entry.minutes * 60, recorded))
+        // heat levels are Apple's 0…3 only on runs from iPhones, iPads and Macs
+        let appleHeat = entry.os == 1 || entry.os == 3
+        let heat: [(t: Double, level: Int)] = appleHeat ? stamps.map { (Double($0.elapsedMs) / 1000, $0.thermalState) } : []
+        let hasHeat = heat.contains { $0.level > 0 }
+        VStack(alignment: .leading, spacing: 12) {
+            WrapLayout(spacing: 12, lineSpacing: 2) {
+                Text("Speed over time").dsTitle(17).accessibilityAddTraits(.isHeader)
+                Text("Higher is better").dsBody(15)
+            }
+            SpeedChart(series: [SpeedSeries.of(elapsedMs: ms, percent: pct, color: DS.mint)], durationS: span, heat: heat, markerSec: card.onsetSec)
+                .frame(height: 200)
+                .accessibilityElement()
+                .accessibilityLabel("Speed over the run: kept \(kept)% of its start speed")
+            if hasHeat {
+                WrapLayout(spacing: 16, lineSpacing: 6) {
+                    LegendItem(color: DS.mint, label: "Speed")
+                    LegendItem(color: DS.ember, label: "Heat level", dashed: true)
+                }
+            }
+            if !ms.isEmpty, recorded < entry.minutes * 54 {
+                Text("Only the first \(StressCurve.mmss(recorded)) of this \(entry.minutes)-minute run was recorded.").dsBody(14)
+            }
+        }
+        .dsCard()
+        TileRow {
+            StatTile(label: "Stays at", value: "\(kept)%")
+            StatTile(label: "Slows from", value: stamps.isEmpty ? "—" : card.onsetSec.map(StressCurve.mmss) ?? "Never",
+                     color: card.onsetSec == nil ? DS.teal : DS.emberText)
+            if appleHeat, let hot = stamps.map(\.thermalState).max() {
+                StatTile(label: "Hottest", value: HeatLevel.word(hot), color: HeatLevel.color(hot))
+            }
+        }
+        if let fast = pct.max(), let slow = pct.min() {
+            VStack(spacing: 0) {
+                FactRow(label: "Fastest second", value: "\(Int(fast.rounded()))% of the start", minHeight: 44)
+                RowDivider(inset: 0)
+                FactRow(label: "Slowest second", value: "\(Int(slow.rounded()))% of the start", minHeight: 44)
+                RowDivider(inset: 0)
+                FactRow(label: "Samples", value: "\(stamps.count), one a second", minHeight: 44)
+            }
+            .padding(.vertical, -8)
+            .dsCard()
+        }
     }
 }

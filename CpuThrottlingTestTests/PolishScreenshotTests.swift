@@ -14,7 +14,7 @@ final class PolishScreenshotTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
-        window.rootViewController = UIHostingController(rootView: view.preferredColorScheme(.dark))
+        window.rootViewController = UIHostingController(rootView: view.preferredColorScheme(.light))
         window.isHidden = false
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(wait))

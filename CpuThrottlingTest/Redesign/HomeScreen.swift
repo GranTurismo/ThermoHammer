@@ -106,9 +106,9 @@ final class ReadinessWatcher: ObservableObject {
 }
 
 /**
- Home (Main.dc.html): the device and one readiness sentence, the big round Start, the heat test, the last result, the
- cards that apply (a challenge, an update's change), and one quiet "More" list (phone check, the speed check, live
- diagnostics, how it works).
+ The Test tab: one job, to start the speed test. The device's name, one question, the big round Start and one line on whether
+ the device is ready. Under it one white card: the heat test, the last result, and everything else under "More". What applies
+ now (an update's change, a friend's challenge) sits between them.
  */
 struct HomeScreen<Cards: View>: View {
     @ViewBuilder var cards: () -> Cards
@@ -126,174 +126,134 @@ struct HomeScreen<Cards: View>: View {
     @ObservedObject private var statsStore = ModelStatsStore.shared
     @ObservedObject private var network = NetworkMonitor.shared
     @StateObject private var readiness = ReadinessWatcher()
-    @State private var moreOpen = false
+    @State var moreOpen = false                  // not private: screenshot tests open it
 
     private var model: String { LeaderboardService.shared.getDeviceModelName() }
     private var last: BenchmarkRecord? { MyRuns.build(history.records, deviceModel: model).latest }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                topBar
-                deviceBlock
-                startBlock
-                heatRow
-                if let last { LastResultCard(record: last, updateLine: updateLine, onDetails: onDetails) } else { introCard }
-                cards()
-                more
+        GeometryReader { g in
+            // a tall screen gets air above the question, a short one a smaller button, so the card's first rows still show
+            let h = g.size.height
+            let air = h > 1000 ? min(180, (h - 860) / 2.6) : min(44, max(0, (h - 740) / 3))
+            let button: CGFloat = h < 640 ? 168 : h > 1000 ? 236 : 208
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    question.padding(.top, 14 + air)
+                    StartButton(size: button, minutes: RunPlan.benchmarkMinutes, action: onRunBenchmark)
+                    Text("Speed test, about \(RunPlan.benchmarkMinutes) \(RunPlan.benchmarkMinutes == 1 ? "minute" : "minutes")")
+                        .dsTitle(17).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    readyLine.padding(.top, 6).padding(.horizontal, 8)
+                    VStack(spacing: 12) {
+                        cards()
+                        VStack(spacing: 0) {
+                            ListRow(symbol: "flame", color: DS.ember, title: "Heat test", sub: "Does it slow down when hot?", action: onStress)
+                                .accessibilityHint("Runs the processor flat out and shows whether it slows when hot")
+                            if let last {
+                                RowDivider()
+                                LastResultRow(record: last, updateLine: updateLine, onDetails: onDetails)
+                            }
+                            RowDivider()
+                            more
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+                        .softCard()
+                    }
+                    .frame(maxWidth: 560)
+                    .padding(.top, 22 + air / 2)
+                }
+                .padding(.horizontal, DS.pad)
+                .padding(.bottom, DS.tabBarSpace)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 24)
-            .frame(maxWidth: Forge.columnWidth)
-            .frame(maxWidth: .infinity)
         }
         .task(id: network.isConnected) { await statsStore.load() }
         .onAppear { readiness.refresh() }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            Image("HammerMark")
-                .resizable().interpolation(.high).frame(width: 32, height: 32)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-            Text("ThermoHammer").font(ThermoFont.display(18, weight: .bold)).tracking(-0.18).foregroundColor(Forge.ink0)
-            Spacer()
-            if !network.isConnected {
-                Text("Offline").bodyFont(12, weight: .semibold).foregroundColor(DS.amber)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(DS.amber.opacity(0.12)))
-            }
-        }
-        .frame(minHeight: 44)
-    }
-
-    /// The name Home shows (polish spec A2): a model the app can't name ("iPhone19,7") shows its family as the title and
-    /// the code in the line under it. `-homeDeviceName "<name>"` shows another name (screenshots only; nothing else uses it).
+    /// The name shown over the question (polish spec A2): a model the app can't name ("iPhone19,7") shows its family and the
+    /// code. `-homeDeviceName "<name>"` shows another name (screenshots only; nothing else uses it).
     private var shown: DeviceTitle.Shown {
         DeviceTitle.shown(UserDefaults.standard.string(forKey: "homeDeviceName") ?? model)
     }
 
-    private var deviceBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Your \(DS.deviceNoun)").bodyFont(13, weight: .medium).foregroundColor(Forge.ink2)
-            FittingTitle(text: shown.title, maxSize: 32, minSize: 22)
-            if let code = shown.code {
-                Text(code).bodyFont(13).foregroundColor(Forge.ink2)
-            }
-            let r = readiness.line
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(r.fine ? DS.teal : DS.amber).frame(width: 8, height: 8)
-                Text(r.text).bodyFont(14).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 4)
-            .accessibilityElement(children: .combine)
+    private var question: some View {
+        VStack(spacing: 8) {
+            Text([shown.title, shown.code].compactMap { $0 }.joined(separator: " · "))
+                .dsCaption(16, color: Forge.ink1).fixedSize(horizontal: false, vertical: true)
+            if !network.isConnected { ConditionChip(text: "Offline", kind: .attention) }
+            Text("How fast is\nyour \(DS.deviceNoun)?").dsH1(32)
+                .accessibilityLabel("How fast is your \(DS.deviceNoun)?")
+                .accessibilityAddTraits(.isHeader)
         }
+        .multilineTextAlignment(.center)
     }
 
-    /// The big round Start (148) in two faint rings (200 and 172), and what it starts.
-    private var startBlock: some View {
-        VStack(spacing: 12) {
-            Button(action: onRunBenchmark) {
-                ZStack {
-                    Circle().stroke(DS.teal.opacity(0.16), lineWidth: 1).frame(width: 200, height: 200)
-                    Circle().stroke(DS.teal.opacity(0.30), lineWidth: 1).frame(width: 172, height: 172)
-                    Circle().fill(DS.teal).frame(width: 148, height: 148)
-                    VStack(spacing: 4) {
-                        Image(systemName: "play.fill").font(.system(size: 28, weight: .bold))
-                        Text("Start").font(ThermoFont.display(24, weight: .bold)).tracking(-0.24)
-                    }
-                    .foregroundColor(DS.onMint)
-                }
-                .frame(width: 200, height: 200)
+    /// The mark is part of the text, so it stays beside the first word when the sentence wraps.
+    private var readyLine: some View {
+        let r = readiness.line
+        return (Text(Image(systemName: r.fine ? "checkmark.circle.fill" : "exclamationmark.circle.fill")) + Text(" \(r.text)"))
+            .dsCaption(15, color: r.fine ? DS.teal : DS.amber)
+            .multilineTextAlignment(.center).lineSpacing(1.5)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(r.text)
+    }
+
+    /// "More": everything else, one tap away, opening under its own row.
+    @ViewBuilder private var more: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { moreOpen.toggle() }
+        } label: {
+            ListRowLabel(symbol: "ellipsis", color: Forge.ink1, title: "More", sub: "\(DS.checkName), sensors, help", turn: moreOpen ? -90 : 90)
+        }
+        .buttonStyle(RowPressStyle())
+        .accessibilityHint(moreOpen ? "Hides the list" : "Shows the phone check, the speed check, live sensors and how it works")
+        if moreOpen {
+            VStack(spacing: 0) {
+                RowDivider()
+                ListRow(symbol: "checkmark.shield", color: DS.ice, title: DS.checkName,
+                        sub: "A report for selling this \(DS.deviceNoun)", action: onPhoneCheck)
+                RowDivider()
+                ListRow(symbol: "bolt", color: DS.amber, title: "Find my lost speed",
+                        sub: "30-second check of what slows it down", action: onLostSpeed)
+                RowDivider()
+                ListRow(symbol: "waveform.path.ecg", color: Forge.ink1, title: "Live sensors",
+                        sub: "Heat level, processor cores and load now", action: onDiagnostics)
+                RowDivider()
+                ListRow(symbol: "questionmark", color: Forge.ink1, title: "How ThermoHammer works", action: onHelp)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)      // larger, the name no longer fits a line and breaks in two
+            }
+            .transition(.opacity)
+        }
+    }
+}
+
+/** The round green Start inside two soft rings, with a light glow behind it. */
+private struct StartButton: View {
+    let size: CGFloat
+    let minutes: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // the word never grows with the text size: it is already the biggest thing on the screen
+            Text("Start").font(ThermoFont.fixed(size < 200 ? 36 : 42, weight: .semibold)).tracking(-1.2).foregroundColor(DS.onTeal)
+                .frame(width: size, height: size)
+                .background(
+                    Circle()
+                        .fill(LinearGradient(stops: [.init(color: Forge.startTop, location: 0), .init(color: Forge.startMid, location: 0.52),
+                                                     .init(color: Forge.startBottom, location: 1)], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: Forge.placeBottom.opacity(0.28), radius: 27, y: 28)
+                )
+                .background(Circle().fill(DS.mint.opacity(0.13)).padding(-14))
+                .background(Circle().fill(DS.mint.opacity(0.07)).padding(-32))
                 .contentShape(Circle())
-            }
-            .buttonStyle(StartPressStyle())
-            .accessibilityLabel("Start the speed test")
-            .accessibilityHint("Checks the \(DS.deviceNoun) first, then runs the speed test")
-            VStack(spacing: 2) {
-                Text("Speed test").font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
-                Text("About \(RunPlan.benchmarkMinutes) \(RunPlan.benchmarkMinutes == 1 ? "minute" : "minutes") · keep the app open")
-                    .bodyFont(14).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-            }
-            .accessibilityElement(children: .combine)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 4)
-    }
-
-    private var heatRow: some View {
-        Button(action: onStress) {
-            HStack(spacing: 14) {
-                Image(systemName: "flame").font(.system(size: 21, weight: .medium)).foregroundColor(DS.ember)
-                    .frame(width: 44, height: 44).background(Circle().fill(DS.emberTint))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Heat test").bodyFont(16, weight: .semibold).foregroundColor(Forge.ink0)
-                    Text("5\u{2013}30 min · does it slow when hot?").bodyFont(13).foregroundColor(Forge.ink1)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundColor(Forge.ink2)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Runs the processor flat out and shows whether it slows when hot")
-        .padding(.top, 4)
-    }
-
-    private var introCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("No result yet").bodyFont(16, weight: .semibold).foregroundColor(Forge.ink0)
-            Text("Run the speed test to see how this \(DS.deviceNoun) compares with others of the same model.")
-                .dsBody(14)
-        }
-        .dsCard(padding: 16)
-    }
-
-    /// "More": one quiet list, closed until it is asked for.
-    private var more: some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { moreOpen.toggle() }
-            } label: {
-                HStack {
-                    Text("More").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink1)
-                    Spacer()
-                    Image(systemName: moreOpen ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundColor(Forge.ink2)
-                }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(moreOpen ? "Hides the list" : "Shows the phone check, the speed check, live diagnostics and how it works")
-            if moreOpen {
-                VStack(spacing: 0) {
-                    Rectangle().fill(DS.divider).frame(height: 1)
-                    MoreRow(symbol: "checkmark.shield.fill", color: DS.ice, title: "Phone check",
-                            sub: "A verified report for a buyer, with a QR code", action: onPhoneCheck)
-                    Rectangle().fill(DS.divider).frame(height: 1)
-                    MoreRow(symbol: "speedometer", color: DS.teal, title: "Find my lost speed",
-                            sub: "A 30-second check of what's slowing this \(DS.deviceNoun) down", action: onLostSpeed)
-                    Rectangle().fill(DS.divider).frame(height: 1)
-                    MoreRow(symbol: "waveform.path.ecg", color: DS.ice, title: "Live diagnostics",
-                            sub: "Heat level, processor cores and load, right now", action: onDiagnostics)
-                    Rectangle().fill(DS.divider).frame(height: 1)
-                    MoreRow(symbol: "questionmark.circle", color: Forge.ink1, title: "How ThermoHammer works",
-                            sub: "Why the numbers can be trusted", action: onHelp)
-                }
-                .padding(.horizontal, 14)
-                .transition(.opacity)
-            }
-        }
-        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+        .buttonStyle(StartPressStyle())
+        .accessibilityLabel("Start the speed test, about \(minutes) minutes")
+        .accessibilityHint("Checks the \(DS.deviceNoun) first, then runs the speed test")
+        .frame(maxWidth: .infinity, minHeight: size + 88, maxHeight: size + 88)
+        .mintGlow(centerY: size / 2 + 44)
     }
 }
 
@@ -301,16 +261,16 @@ struct HomeScreen<Cards: View>: View {
 private struct StartPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.9 : 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
 /**
- The last own run, one card: when, the score, how it compares with the same model (the verdict's own words, only when
- there is something to compare with) and, in amber, why a retest is worth it. Tapping it opens My phone.
+ The last own run as a row of the Test tab's card: the score, how it compares with the same model (the verdict's own words, only
+ when there is something to compare with) and when; in amber under it, why a retest is worth it. Tapping it opens My iPhone.
  */
-struct LastResultCard: View {
+struct LastResultRow: View {
     let record: BenchmarkRecord
     var updateLine: String? = nil
     let onDetails: () -> Void
@@ -325,33 +285,19 @@ struct LastResultCard: View {
         let v = ResultVerdict.make(total: record.score, model: model, stats: stats, submittedAndVerified: onBoard,
                                    highlight: nil, scoreLine: scoreLine)
         let when = RelativeDateTimeFormatter().localizedString(for: record.timestamp, relativeTo: Date())
+        let note = updateLine ?? (record.validityFlags != 0 ? "Not in the rankings: the run wasn't verified." : nil)
         Button(action: onDetails) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Last result · \(when)").bodyFont(12, weight: .medium).foregroundColor(Forge.ink2)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(DS.points(record.score)).font(ThermoFont.display(22, weight: .bold)).foregroundColor(Forge.ink0)
-                        if v.headline != scoreLine { Text(v.headline).bodyFont(14).foregroundColor(Forge.ink1) }
-                    }
-                    if let note = v.note, stats == nil, v.headline == scoreLine { Text(note).bodyFont(13).foregroundColor(Forge.ink2) }
-                    if let updateLine {
-                        Text(updateLine).bodyFont(13, weight: .semibold).foregroundColor(DS.amber)
-                    } else if record.validityFlags != 0 {
-                        Text("Not counted in the rankings: the run wasn't verified.").bodyFont(13, weight: .semibold).foregroundColor(DS.amber)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                // the score is in the title: the line under it doesn't say it again
+                ListRowLabel(symbol: "clock", color: v.state == .below ? DS.amber : DS.teal, title: "Last result: \(DS.points(record.score))",
+                             sub: v.headline == scoreLine ? when.prefix(1).uppercased() + when.dropFirst() : "\(v.headline), \(when)")
+                if let note {
+                    Text(note).dsCaption(15, color: DS.amber).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                        .padding(.leading, DS.pad + 54).padding(.trailing, DS.pad).padding(.bottom, 14)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundColor(Forge.ink2)
-                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens My \(DS.deviceNoun) with your results")
     }

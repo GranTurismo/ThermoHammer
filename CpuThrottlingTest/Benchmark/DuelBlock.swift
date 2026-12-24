@@ -3,79 +3,60 @@ import UIKit
 
 /**
  A benchmark that answered a challenge, on its result: the server's headline and detail (as given), then the five sections
- as this run's bar against the challenger's — each pair scaled to the larger of the two, in the compare screen's colours
- (teal this run, ice theirs) — and Send it back.
+ as this run's bar against the challenger's — each pair scaled to the larger of the two, this device in green and theirs in
+ grey — and Send it back. Every bar carries its number, so colour never stands alone.
  */
 struct DuelBlock: View {
     let duel: ChallengeDuel
-    let device: String                  // this device, as the legend names it
     let onSend: (UIView?) -> Void
+    /// The numbers' column, as wide as "10 412" at any text size, so every bar is equally long.
+    @ScaledMetric(relativeTo: .body) private var numbers: CGFloat = 54
+
+    private static let you = DS.mint, them = Forge.ink1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Eyebrow("Challenge", color: CompareColor.b)
-            Text(duel.headline).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(duel.detail).font(ThermoFont.display(13)).foregroundColor(Forge.ink1)
-                .fixedSize(horizontal: false, vertical: true)
-            legend
-            VStack(spacing: 9) {
-                ForEach(duel.sections, id: \.key) { row($0) }
+            Eyebrow("Challenge")
+            Text(duel.headline).dsH1(22)
+            Text(duel.detail).dsBody(15)
+            WrapLayout(spacing: 16, lineSpacing: 6) {
+                legend("You", Self.you)
+                legend(duel.opponent.deviceModel, Self.them)
             }
-            AnchoredButton(action: onSend) {
-                Text("Send it back").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.bg)
-                    .frame(maxWidth: .infinity, minHeight: 48).background(RoundedRectangle(cornerRadius: 14).fill(CompareColor.b))
-            }
-            .padding(.top, 2)
+            VStack(spacing: 2) { ForEach(duel.sections, id: \.key) { row($0) } }
+            AnchoredButton(action: onSend) { Text("Send it back") }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.top, 4)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(CompareColor.b.opacity(0.35), lineWidth: 1))
+        .dsCard()
     }
 
-    /// Which colour is which.
-    private var legend: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Circle().fill(CompareColor.a).frame(width: 8, height: 8)
-                Text(device).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(CompareColor.a).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text("vs").font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink2)
-            HStack(spacing: 6) {
-                Text(duel.opponent.deviceModel).font(ThermoFont.mono(11, weight: .bold)).foregroundColor(CompareColor.b).lineLimit(1)
-                Circle().fill(CompareColor.b).frame(width: 8, height: 8)
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+    private func legend(_ name: String, _ color: Color) -> some View {
+        HStack(spacing: 6) {
+            SectionDot(color: color)
+            Text(name).dsBody(14)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func row(_ s: DuelSection) -> some View {
         let top = max(s.mine, s.theirs)
-        return HStack(alignment: .center, spacing: 8) {
-            Text(s.title).font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink1)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 74, alignment: .leading)
-            VStack(spacing: 3) {
-                bar(s.mine, of: top, CompareColor.a)
-                bar(s.theirs, of: top, CompareColor.b)
+        let name = DS.sectionKeys.contains(s.key) ? DS.sectionName(s.key) : s.title
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(name).dsTitle(15).fixedSize(horizontal: false, vertical: true)
+                PlainBar(fraction: top > 0 ? Double(s.mine) / Double(top) : 0, color: Self.you).frame(height: 6)
+                PlainBar(fraction: top > 0 ? Double(s.theirs) / Double(top) : 0, color: Self.them).frame(height: 6)
             }
-        }
-    }
-
-    private func bar(_ value: Int, of top: Int, _ color: Color) -> some View {
-        let fraction = top > 0 ? CGFloat(value) / CGFloat(top) : 0
-        return HStack(spacing: 6) {
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Forge.ink0.opacity(0.06))
-                    if value > 0 { Capsule().fill(color).frame(width: max(4, g.size.width * fraction)) }
-                }
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(DS.points(s.mine)).dsNumber(15, weight: .semibold)
+                Text(DS.points(s.theirs)).dsNumber(15, color: Forge.ink1)
             }
-            .frame(height: 5)
-            ThermoNumber.mono(value, size: 11).foregroundColor(color)
-                .lineLimit(1).frame(width: 46, alignment: .trailing)
+            .fixedSize()
+            .frame(minWidth: numbers, alignment: .trailing)
         }
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name): you \(s.mine), \(duel.opponent.deviceModel) \(s.theirs)")
     }
 }

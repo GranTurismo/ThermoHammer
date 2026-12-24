@@ -153,7 +153,7 @@ final class ResultVerdictTests: XCTestCase {
 
     func testScreenPillsAndSentences() {
         let faster = verdict(15_400, stats), normal = verdict(14_000, stats), below = verdict(11_240, stats)
-        XCTAssertEqual(ResultVerdict.screenPill(faster), "Among the fastest")
+        XCTAssertEqual(ResultVerdict.screenPill(faster), "Faster than most")
         XCTAssertEqual(ResultVerdict.screenPill(normal), "Running normally")
         XCTAssertEqual(ResultVerdict.screenPill(below), "Slower than usual")
         XCTAssertEqual(ResultVerdict.sentence(normal.state, noun: "iPhone", model: "iPhone 17e"),

@@ -67,7 +67,7 @@ struct AiStageView: View {
     private func panel(_ img: UIImage?, _ label: String, crisp: Bool) -> some View {
         VStack(spacing: 6) {
             ZStack {
-                Forge.surface
+                ForgeStage.surface
                 if let img { Image(uiImage: img).interpolation(crisp ? .none : .medium).resizable() }
             }
             .aspectRatio(1, contentMode: .fit)
@@ -87,12 +87,12 @@ struct AiStageView: View {
                         }
                     }
                     .frame(width: 90, height: 6)
-                    Text("\(l.0.uppercased()) · \(Int((l.1 * 100).rounded()))%").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(Forge.ink0)
+                    Text("\(l.0.uppercased()) · \(Int((l.1 * 100).rounded()))%").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(ForgeStage.ink0)
                 }
             }
         }
         .padding(10)
-        .background(Forge.bg.opacity(0.78))
+        .background(ForgeStage.bg.opacity(0.78))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .fixedSize()
     }

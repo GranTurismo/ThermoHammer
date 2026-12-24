@@ -19,21 +19,18 @@ struct AutoSendSettingRow: View {
     var body: some View {
         Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(AutoSend.settingLabel).bodyFont(16, weight: .semibold).foregroundColor(Forge.ink0)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(AutoSend.settingHelp(on: isOn.wrappedValue, noun: DS.deviceNoun)).bodyFont(13).foregroundColor(Forge.ink1)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(AutoSend.settingLabel).dsTitle(17).fixedSize(horizontal: false, vertical: true)
+                Text(AutoSend.settingHelp(on: isOn.wrappedValue, noun: DS.deviceNoun)).dsBody(15)
             }
+            .multilineTextAlignment(.leading)
         }
         .toggleStyle(MintSwitchStyle())
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+        .padding(.horizontal, DS.pad).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
     }
 }
 
-/** The design's switch: 52 × 32, a mint track when on, a dark knob on it; the whole row is the target. */
+/** The app's switch: 52 × 32, a green track when on, a white knob on it; the whole row is the target. */
 struct MintSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
@@ -41,8 +38,8 @@ struct MintSwitchStyle: ToggleStyle {
                 configuration.label
                 Spacer(minLength: 0)
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(configuration.isOn ? DS.teal : Color.white.opacity(0.16)).frame(width: 52, height: 32)
-                    Circle().fill(configuration.isOn ? Forge.bg : Forge.ink1).frame(width: 26, height: 26).padding(3)
+                    Capsule().fill(configuration.isOn ? DS.mint : Color(hex: 0xAEB7BF)).frame(width: 52, height: 32)
+                    Circle().fill(Forge.surface).shadow(color: Forge.ink0.opacity(0.18), radius: 2, y: 1).frame(width: 26, height: 26).padding(3)
                 }
                 .animation(.easeOut(duration: 0.15), value: configuration.isOn)
                 .accessibilityHidden(true)

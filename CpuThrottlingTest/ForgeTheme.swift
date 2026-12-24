@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THERMOHAMMER FORGE — design tokens (iOS port of the Android Forge system)
-// "The forge is dark. The metal glows. The instrument tells the truth beautifully."
+// THERMOHAMMER FORGE — design tokens, the same light look on every platform ("look A"): white cards on a pale ground,
+// ink text, one green for "go / good / you", orange only for heat and slowdown. Three things stay dark, on `ForgeStage`:
+// the picture of a running test, the full-screen presentation and the picture people share.
 // ─────────────────────────────────────────────────────────────────────────────
 
 extension Color {
@@ -17,21 +18,31 @@ extension Color {
 }
 
 enum Forge {
-    // The simple design's tokens (ground, card, text): near-black ground, one mint accent, ember only for heat.
-    static let bg       = Color(hex: 0x0A0E12)  // ground
-    static let surface  = Color(hex: 0x121820)  // card surface
-    static let raised   = Color(hex: 0x18212A)  // raised panels / overlay cards
-    static let interact = Color(hex: 0x1C2832)  // interactive elements
-    static let hairline = Color.white.opacity(0.07)
-    static let ink0     = Color(hex: 0xF2F6F8)  // primary text
-    static let ink1     = Color(hex: 0xA3B2BB)  // secondary text
-    static let ink2     = Color(hex: 0x8A9BA5)  // quiet text: captions, labels
+    static let bg       = Color(hex: 0xF7F9FA)  // ground
+    static let surface  = Color(hex: 0xFFFFFF)  // cards, round buttons, the tab bar
+    static let raised   = Color(hex: 0xFFFFFF)  // dialogs
+    static let inset    = Color(hex: 0xF1F4F5)  // a quiet panel inside a card
+    static let interact = Color(hex: 0xE9EDEF)  // grey buttons, chips, the segmented control's track
+    static let hairline = Color(hex: 0xE6EAED)
+    static let ink0     = Color(hex: 0x101418)  // primary text; the main action's fill
+    static let onInk    = Color(hex: 0xFFFFFF)  // text on ink
+    static let ink1     = Color(hex: 0x56606B)  // secondary text
+    static let ink2     = Color(hex: 0x626C78)  // quiet text: captions, labels, chevrons
 
-    static let phasePreFlight   = Color(hex: 0x4A9EFF)  // signal blue
-    static let phaseCooldown    = Color(hex: 0x5BC8FF)  // ice blue — shedding heat
-    static let phaseWarmup      = Color(hex: 0x5A6B73)  // dormant steel
-    static let phaseCalibration = Color(hex: 0x9D7BFF)  // arc violet
-    static let phaseMeasured    = Color(hex: 0x3DE8C2)  // forge teal
+    // the round Start button, top to bottom, and the glow behind it
+    static let startTop    = Color(hex: 0x10B58A)
+    static let startMid    = Color(hex: 0x039370)
+    static let startBottom = Color(hex: 0x007A60)
+    static let glow        = Color(hex: 0x26D6A4)
+    // the green "your place" card of Rankings
+    static let placeTop    = Color(hex: 0x008264)
+    static let placeBottom = Color(hex: 0x006F56)
+
+    static let phasePreFlight   = Color(hex: 0x1F6FC4)  // signal blue
+    static let phaseCooldown    = Color(hex: 0x0B66A0)  // ice blue — shedding heat
+    static let phaseWarmup      = Color(hex: 0x7A8792)  // dormant steel
+    static let phaseCalibration = Color(hex: 0x5B45C9)  // arc violet
+    static let phaseMeasured    = Color(hex: 0x0AA37D)  // the green of fills and lines
 
     /// The widest the app's column gets (an iPad in portrait): wider screens center it.
     static let columnWidth: CGFloat = 600
@@ -39,30 +50,68 @@ enum Forge {
     static let desktopWidth: CGFloat = 860
 }
 
-/// The Thermal Ramp — continuous position 0..1. t=0 cool teal → t=1 molten.
+/// The dark tokens of what stays dark: a running test's picture, the presentation, the shared picture.
+enum ForgeStage {
+    static let bg       = Color(hex: 0x0A0E12)
+    static let surface  = Color(hex: 0x121820)
+    static let raised   = Color(hex: 0x18212A)
+    static let interact = Color(hex: 0x1C2832)
+    static let ink0     = Color(hex: 0xF2F6F8)
+    static let ink1     = Color(hex: 0xA3B2BB)
+    static let ink2     = Color(hex: 0x8A9BA5)
+    static let hair     = Color.white.opacity(0.07)
+    static let hair2    = Color.white.opacity(0.18)
+    static let divider  = Color.white.opacity(0.07)
+    static let track    = Color.white.opacity(0.10)
+
+    static let teal      = Color(hex: 0x3DE8C2)
+    static let onTeal    = Color(hex: 0x06090B)
+    static let amber     = Color(hex: 0xFFB545)
+    static let ember     = Color(hex: 0xFF8A5C)
+    static let emberText = Color(hex: 0xFFB08A)
+
+    static let phaseCooldown    = Color(hex: 0x5BC8FF)
+    static let phaseWarmup      = Color(hex: 0x5A6B73)
+    static let phaseCalibration = Color(hex: 0x9D7BFF)
+    static let phaseMeasured    = Color(hex: 0x3DE8C2)
+}
+
+/// The five sections' colours on white: dark enough for a thin outline or a word. On the dark stage they are `BenchColor`'s.
+enum SectionTint {
+    static let cpu = Color(hex: 0x8A6A00)
+    static let mem = Color(hex: 0x9A5200)
+    static let gpu = Color(hex: 0x5B45C9)
+    static let ux  = Color(hex: 0x0B7F64)
+    static let ai  = Color(hex: 0x8A3FB0)
+}
+
+/// The Thermal Ramp — continuous position 0..1. t=0 cool green → t=1 molten.
 enum Ramp {
     private static let stops: [(Double, Color)] = [
-        (0.00, Color(hex: 0x3DE8C2)),
-        (0.25, Color(hex: 0x9EE86A)),
-        (0.50, Color(hex: 0xFFB545)),
-        (0.68, Color(hex: 0xFF6A3D)),
-        (0.85, Color(hex: 0xFF3D5E)),
-        (1.00, Color(hex: 0xFFE9D6)),
+        (0.00, Color(hex: 0x0AA37D)),
+        (0.25, Color(hex: 0x5F9A12)),
+        (0.50, Color(hex: 0xC98200)),
+        (0.68, Color(hex: 0xD9480F)),
+        (0.85, Color(hex: 0xD11F3F)),
+        (1.00, Color(hex: 0x8E1230)),
     ]
 
-    static func at(_ t: Double) -> Color {
+    static func at(_ t: Double) -> Color { at(t, stops) }
+
+    fileprivate static func at(_ t: Double, _ stops: [(Double, Color)]) -> Color {
         let c = min(1, max(0, t))
         for i in 0..<(stops.count - 1) {
             let (p0, c0) = stops[i]; let (p1, c1) = stops[i + 1]
             if c <= p1 {
                 let f = p1 > p0 ? (c - p0) / (p1 - p0) : 0
-                return lerpColor(c0, c1, f)
+                return mix(c0, c1, f)
             }
         }
         return stops.last!.1
     }
 
-    private static func lerpColor(_ a: Color, _ b: Color, _ f: Double) -> Color {
+    /// `a` blended toward `b` by `f` (0…1).
+    static func mix(_ a: Color, _ b: Color, _ f: Double) -> Color {
         let ac = UIColor(a).cgColor.components ?? [0, 0, 0, 1]
         let bc = UIColor(b).cgColor.components ?? [0, 0, 0, 1]
         return Color(.sRGB,
@@ -73,6 +122,19 @@ enum Ramp {
     }
 }
 
+/// The ramp on the dark stage.
+enum RampStage {
+    private static let stops: [(Double, Color)] = [
+        (0.00, Color(hex: 0x3DE8C2)),
+        (0.25, Color(hex: 0x9EE86A)),
+        (0.50, Color(hex: 0xFFB545)),
+        (0.68, Color(hex: 0xFF6A3D)),
+        (0.85, Color(hex: 0xFF3D5E)),
+        (1.00, Color(hex: 0xFFE9D6)),
+    ]
+
+    static func at(_ t: Double) -> Color { Ramp.at(t, stops) }
+}
 
 /// What kept a stress run from being verified, in plain words.
 func validityFlagNames(_ flags: Int) -> [String] {
@@ -89,18 +151,30 @@ func validityFlagNames(_ flags: Int) -> [String] {
     return out
 }
 
-// MARK: - Typography — bundled JetBrains Mono + Space Grotesk
+// MARK: - Typography — the bundled Geist everywhere; JetBrains Mono only on the dark stage and the shared picture
 
 enum ThermoFont {
     static let monoRegular  = "JetBrainsMono-Regular"
     static let monoMedium   = "JetBrainsMono-Medium"
     static let monoBold     = "JetBrainsMono-Bold"
     static let monoBlack    = "JetBrainsMono-ExtraBold"
-    // The PostScript names inside the bundled files (weights 500 and 700, cut from the variable font, whose default
-    // instance is "Light" — hence the name). A name that doesn't match makes iOS fall back to the system font silently.
-    static let displayMed   = "SpaceGroteskLight-Medium"
-    static let displayBold  = "SpaceGroteskLight-Bold"
+    // The PostScript names inside the bundled files. A name that doesn't match makes iOS fall back to the system font
+    // silently (FontTests looks for that).
+    static let uiRegular    = "Geist-Regular"
+    static let uiMedium     = "Geist-Medium"
+    static let uiSemibold   = "Geist-SemiBold"
+    static let uiBold       = "Geist-Bold"
 
+    static func uiName(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .bold, .heavy, .black: return uiBold
+        case .semibold:             return uiSemibold
+        case .medium:               return uiMedium
+        default:                    return uiRegular
+        }
+    }
+
+    /// The dark stage's instrument type: labels and live numbers.
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         let name: String
         switch weight {
@@ -111,34 +185,20 @@ enum ThermoFont {
         }
         return .custom(name, size: size)
     }
-    static func display(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        .custom(weight == .bold ? displayBold : displayMed, size: size)
-    }
-    /// Body text in the platform's UI font (the design's Inter is not bundled), scaled with Dynamic Type like the
-    /// bundled fonts are. Read the size category in the view that uses it, so a change re-draws it (`bodyText`).
-    static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: UIFontMetrics.default.scaledValue(for: size), weight: weight)
-    }
+    /// Headings and big numbers.
+    static func display(_ size: CGFloat, weight: Font.Weight = .medium) -> Font { .custom(uiName(weight), size: size) }
+    /// Running text, scaled with Dynamic Type like every bundled font.
+    static func body(_ size: CGFloat, weight: Font.Weight = .regular) -> Font { .custom(uiName(weight), size: size) }
+    /// Numbers that line up in a list or a table: figures of one width.
+    static func number(_ size: CGFloat, weight: Font.Weight = .medium) -> Font { .custom(uiName(weight), size: size).monospacedDigit() }
+    /// Words inside a drawing: they never grow, the drawing doesn't either.
+    static func fixed(_ size: CGFloat, weight: Font.Weight = .medium) -> Font { .custom(uiName(weight), fixedSize: size) }
 }
 
 extension View {
-    /// `ThermoFont.body` that follows the Dynamic Type setting live.
-    func bodyFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
-        modifier(BodyFont(size: size, weight: weight))
-    }
+    /// `ThermoFont.body` as a modifier.
+    func bodyFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View { font(ThermoFont.body(size, weight: weight)) }
 }
-
-private struct BodyFont: ViewModifier {
-    let size: CGFloat
-    let weight: Font.Weight
-    @Environment(\.dynamicTypeSize) private var dynamicType
-    func body(content: Content) -> some View {
-        _ = dynamicType      // reading it re-draws the view when the setting changes
-        return content.font(ThermoFont.body(size, weight: weight))
-    }
-}
-
-// MARK: - Modifiers & drawing helpers
 
 // MARK: - Haptics
 

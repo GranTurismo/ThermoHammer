@@ -63,9 +63,9 @@ struct StressRunFacts {
 // MARK: - ComparisonView
 
 /**
- Two stress runs side by side (polish spec B2): "{A} keeps a% of its speed, {B} keeps b%", both curves against their
- own start speed over each run's full length, and stability · first slowdown · hottest · length as tiles. Runs of the
- same kind only (all cores with all cores, one thread with one thread).
+ Two heat tests side by side: "{A} keeps a% of its speed, {B} keeps b%", both curves against their own start speed over each
+ run's full length, and stability · first slowdown · hottest · length as tiles. Runs of the same kind only (all cores with all
+ cores, one core with one core).
  */
 struct ComparisonView: View {
     @Environment(\.dismiss) private var dismiss
@@ -115,8 +115,7 @@ struct ComparisonView: View {
     }
 
     var body: some View {
-        ZStack {
-            Forge.bg.ignoresSafeArea()
+        Group {
             if allComparableRuns.count < 2 {
                 emptyState
             } else {
@@ -137,14 +136,16 @@ struct ComparisonView: View {
 
     // MARK: - Empty state
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ScreenHeader(title: "Compare heat tests", leadingSymbol: "xmark", leadingLabel: "Close") { dismiss() }
-            ScreenTitle("Nothing to compare yet", size: 26)
-            Text("Stress runs compare with runs of the same kind: all cores with all cores, one thread with one thread.").dsBody()
-            Spacer()
+        KitScreen(title: "Compare", closes: true, onClose: { dismiss() }) {
+            VStack(spacing: 10) {
+                IconCircle(systemName: "square.on.square", color: Forge.ink1, size: 72).padding(.bottom, 6)
+                ScreenTitle("Nothing to compare yet", size: 28)
+                Text("Heat tests compare with tests of the same kind: all cores with all cores, one core with one core.").dsBody(17)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 40)
         }
-        .padding(.horizontal, DS.pad).padding(.top, 8)
-        .frame(maxWidth: Forge.columnWidth)
     }
 
     // MARK: - Main content
@@ -160,44 +161,35 @@ struct ComparisonView: View {
         let loadingA = stA.isEmpty && rawA.sessionId > 0
         let loadingB = stB.isEmpty && rawB.sessionId > 0
 
-        return VStack(spacing: 0) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    ScreenHeader(title: "Compare heat tests", leadingSymbol: "xmark", leadingLabel: "Close") { dismiss() }
-                    HStack(alignment: .top, spacing: 10) {
-                        picker("Run A", CompareColor.a, runs: runs, selection: $indexA, facts: a, loading: loadingA)
-                        picker("Run B", CompareColor.b, runs: runs, selection: $indexB, facts: b, loading: loadingB)
-                    }
-                    Text(CompareWords.stressHeadline(nameA: a.name, keptA: a.kept, nameB: b.name, keptB: b.kept, sameModel: same))
-                        .font(ThermoFont.display(22, weight: .bold)).foregroundColor(Forge.ink0)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    chart(a, b, same: same)
-                    ForEach([(a, CompareColor.a, same ? "This run" : a.name), (b, CompareColor.b, same ? "That run" : b.name)], id: \.2) { f, _, label in
-                        if f.partial {
-                            Text("Only the first \(StressCurve.mmss(f.recordedS)) of \(label)'s \(f.lengthS / 60)-minute run was recorded.")
-                                .dsBody(12, color: Forge.ink2)
-                        }
-                    }
-                    tiles(a, b)
-                    Text("Each run against its own start speed, so different devices compare fairly; work counts aren't compared, their units differ.")
-                        .dsBody(12, color: Forge.ink2)
-                }
-                .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
-                .task(id: rawA.sessionId) { await loadStamps(rawA, have: stA) }
-                .task(id: rawB.sessionId) { await loadStamps(rawB, have: stB) }
-            }
-            HStack(spacing: 10) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.25)) { let t = indexA; indexA = indexB; indexB = t }
-                } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
-                    .buttonStyle(SecondaryButtonStyle(height: 56))
-                Button("Close") { dismiss() }.buttonStyle(PrimaryButtonStyle(height: 56))
+        return KitScreen(title: "Compare", closes: true, onClose: { dismiss() }) {
+            ButtonPair {
+                Button("Swap") { withAnimation(.easeInOut(duration: 0.25)) { let t = indexA; indexA = indexB; indexB = t } }
+                    .buttonStyle(SecondaryButtonStyle(height: 60, fills: true))
+            } second: {
+                Button("Close") { dismiss() }.buttonStyle(PrimaryButtonStyle(fills: true))
                     .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
+        } content: {
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow("Heat test · \(targetThreadingType == 0 ? "one core" : "all cores")")
+                ScreenTitle(CompareWords.stressHeadline(nameA: a.name, keptA: a.kept, nameB: b.name, keptB: b.kept, sameModel: same), size: 26)
+            }
+            .padding(.horizontal, 4)
+            VStack(spacing: 10) {
+                picker("Run A", CompareColor.a, runs: runs, selection: $indexA, facts: a, loading: loadingA)
+                picker("Run B", CompareColor.b, runs: runs, selection: $indexB, facts: b, loading: loadingB)
+            }
+            chart(a, b, same: same)
+                .task(id: rawA.sessionId) { await loadStamps(rawA, have: stA) }
+                .task(id: rawB.sessionId) { await loadStamps(rawB, have: stB) }
+            ForEach([(a, same ? "This run" : a.name), (b, same ? "That run" : b.name)], id: \.1) { f, label in
+                if f.partial {
+                    Text("Only the first \(StressCurve.mmss(f.recordedS)) of \(label)'s \(f.lengthS / 60)-minute run was recorded.")
+                        .dsBody(14, color: Forge.ink1).padding(.horizontal, 4)
+                }
+            }
+            tiles(a, b)
         }
-        .frame(maxWidth: Forge.columnWidth)
     }
 
     private func loadStamps(_ raw: PendingTestResult, have: [DeviceHammerStamp]) async {
@@ -217,58 +209,60 @@ struct ComparisonView: View {
                 }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Circle().fill(color).frame(width: 10, height: 10)
-                    Text(title).font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink2)
-                    if loading { ProgressView().scaleEffect(0.6).tint(color) }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundColor(Forge.ink2)
+            HStack(spacing: 14) {
+                SectionDot(color: color, size: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(facts.name).dsTitle(17).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Text("\(title) · kept \(Int(facts.kept.rounded()))%").dsBody(15)
                 }
-                Text(facts.name).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
-                    .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Text("\(Int(facts.kept.rounded()))% kept").font(ThermoFont.mono(12)).foregroundColor(color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if loading { ProgressView().tint(DS.mint) }
+                Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundColor(Forge.ink2)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18).fill(color.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(color.opacity(0.35), lineWidth: 1))
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .frame(minHeight: 68)
+            .softCard(radius: DS.tileRadius)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("\(title): \(facts.name), \(Int(facts.kept.rounded()))% kept. Choose another run")
     }
 
     private func chart(_ a: StressRunFacts, _ b: StressRunFacts, same: Bool) -> some View {
         let span = Double(max(a.lengthS, b.lengthS, a.recordedS, b.recordedS))
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Speed over time").dsTitle(17).accessibilityAddTraits(.isHeader)
+                Text("Each run against its own start = 100%, so different devices compare fairly").dsBody(15)
+            }
+            SpeedChart(series: [SpeedSeries.of(elapsedMs: b.elapsedMs, percent: b.percent, color: CompareColor.b),
+                                SpeedSeries.of(elapsedMs: a.elapsedMs, percent: a.percent, color: CompareColor.a)],
+                       durationS: span)
+                .frame(height: 210)
+                .accessibilityElement()
+                .accessibilityLabel("Speed over time, each against its own start: \(a.name) keeps \(Int(a.kept.rounded()))%, \(b.name) keeps \(Int(b.kept.rounded()))%.")
             // one line each: two long names side by side would be cut
             VStack(alignment: .leading, spacing: 6) {
                 LegendItem(color: CompareColor.a, label: (same ? "This run" : a.name) + " · \(a.lengthS / 60) min")
                 LegendItem(color: CompareColor.b, label: (same ? "That run" : b.name) + " · \(b.lengthS / 60) min")
             }
-            SpeedChart(series: [SpeedSeries.of(elapsedMs: b.elapsedMs, percent: b.percent, color: CompareColor.b),
-                                SpeedSeries.of(elapsedMs: a.elapsedMs, percent: a.percent, color: CompareColor.a)],
-                       durationS: span)
-                .frame(height: 190)
-                .accessibilityElement()
-                .accessibilityLabel("Speed over time, each against its own start: \(a.name) keeps \(Int(a.kept.rounded()))%, \(b.name) keeps \(Int(b.kept.rounded()))%.")
         }
-        .dsCard(padding: 16)
+        .dsCard()
     }
 
     private func tiles(_ a: StressRunFacts, _ b: StressRunFacts) -> some View {
-        var rows: [(String, String, String, String?, Color, Color)] = [
-            ("Stability", "\(Int(a.kept.rounded()))%", "\(Int(b.kept.rounded()))%", "average ÷ start speed", CompareColor.a, CompareColor.b),
-            ("First slowdown", a.slowdownText, b.slowdownText, "below 90% for 10 s", CompareColor.a, CompareColor.b),
+        var rows: [(String, String, String, Color, Color)] = [
+            ("Stability", "\(Int(a.kept.rounded()))%", "\(Int(b.kept.rounded()))%", Forge.ink0, Forge.ink0),
+            ("First slowdown", a.slowdownText, b.slowdownText, Forge.ink0, Forge.ink0),
         ]
         if let ha = a.hottest, let hb = b.hottest {
-            rows.append(("Hottest", HeatLevel.word(ha), HeatLevel.word(hb), "heat level", HeatLevel.color(ha), HeatLevel.color(hb)))
+            rows.append(("Hottest", HeatLevel.word(ha), HeatLevel.word(hb), HeatLevel.color(ha), HeatLevel.color(hb)))
         }
-        rows.append(("Length", "\(a.lengthS / 60) min", "\(b.lengthS / 60) min", nil, CompareColor.a, CompareColor.b))
+        rows.append(("Length", "\(a.lengthS / 60) min", "\(b.lengthS / 60) min", Forge.ink0, Forge.ink0))
         return VStack(spacing: 10) {
-            ForEach(rows, id: \.0) { label, va, vb, sub, ca, cb in
-                HStack(spacing: 10) {
-                    StatTile(label: label, value: va, sub: sub, color: ca, valueSize: 22)
-                    StatTile(label: label, value: vb, sub: sub, color: cb, valueSize: 22)
+            ForEach(rows, id: \.0) { label, va, vb, ca, cb in
+                TileRow {
+                    StatTile(label: label, value: va, color: ca, marker: CompareColor.a)
+                    StatTile(label: label, value: vb, color: cb, marker: CompareColor.b)
                 }
             }
         }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BENCHMARK UPDATE BANNER (iOS) — Home's compact update row (Main.dc.html):
+// BENCHMARK UPDATE BANNER (iOS) — the Test tab's compact update row:
 // "{OS} {version} is new" with Re-test while there is no run on the new version,
 // then "{OS} {version}: 5% slower" once there is. Tapping it opens My phone,
 // which keeps the full story ("What iOS X changed", or the update and Re-test).
@@ -20,14 +20,14 @@ struct BenchmarkUpdateCard: View {
         case .prompt(let p):
             HomeBanner(symbol: "arrow.triangle.2.circlepath", color: DS.amber,
                        title: "\(os) \(p.nowOsVersion) is new",
-                       sub: "Since your last test",
+                       sub: "See what it changed",
                        actionTitle: "Re-test", onAction: onRun, onDismiss: onDismiss,
                        openHint: "Opens My \(DS.deviceNoun) with the details", onOpen: onOpen)
         case .comparison(let c):
             let version = c.after.latest.osVersion ?? ""
             let pct = Int((abs(c.delta) * 100).rounded())
             HomeBanner(symbol: "arrow.triangle.2.circlepath",
-                       color: c.verdict == .slower ? DS.amber : c.verdict == .faster ? DS.teal : Forge.ink1,
+                       color: c.verdict == .slower ? DS.amber : DS.teal,
                        title: c.verdict == .noClearChange ? "\(os) \(version): no clear change"
                             : "\(os) \(version): \(pct)% \(c.verdict == .slower ? "slower" : "faster")",
                        sub: "Than before the update",

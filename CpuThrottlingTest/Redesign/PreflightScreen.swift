@@ -1,9 +1,9 @@
 import SwiftUI
 
 /**
- "Before we start" (Preflight.dc.html): the launch checks the app already runs (StressEngine.runPreflight, every
- 1.5 s), as a checklist. A passed check is a teal tick; one that needs attention is amber; a blocking one keeps
- Start disabled, exactly as before. Then what the run costs, and Start.
+ "Before we start": the launch checks the app already runs (StressEngine.runPreflight, every 1.5 s), as a checklist. A passed
+ check is a green tick; one that needs attention is amber; a blocking one keeps Start disabled, exactly as before. Then what
+ the run costs, and Start.
  */
 struct PreflightScreen: View {
     let benchmark: Bool
@@ -56,38 +56,28 @@ struct PreflightScreen: View {
         }
     }
 
+    private var blocked: Bool { report.map { !$0.canRun } ?? false }
+
     var body: some View {
-        ZStack {
-            Forge.bg.ignoresSafeArea()
-            VStack(spacing: 0) {
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ScreenHeader(title: benchmark ? "Speed test" : "Heat test", onLeading: onCancel)
-                        ScreenTitle("Before we start", size: 28)
-                        Text("A fair result needs a cool \(noun) on its normal settings. Here is what we see.").dsBody()
-                        checklist
-                        HStack(spacing: 8) {
-                            Image(systemName: "clock").font(.system(size: 12, weight: .semibold))
-                            Text(benchmark ? "About \(RunPlan.benchmarkMinutes) min · Keep the app open"
-                                 : "\(stressMinutes) min + warm-up · Keep the app open")
-                        }
-                        .font(ThermoFont.mono(12, weight: .medium)).foregroundColor(Forge.ink1)
-                        .padding(.top, 2)
-                    }
-                    .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 20)
-                }
-                VStack(spacing: 8) {
-                    if let r = report, !r.canRun {
-                        Text("Fix the amber items marked “Needed” to start.").font(ThermoFont.display(13)).foregroundColor(DS.amber)
-                    }
-                    Button(report == nil ? "Checking…" : benchmark ? "Start the speed test" : "Start the heat test", action: onStart)
-                        .buttonStyle(PrimaryButtonStyle(height: 60))
-                        .disabled(!(report?.canRun ?? false))
-                }
-                .padding(.horizontal, DS.pad).padding(.bottom, 12).padding(.top, 8)
-                .background(Forge.bg)
+        KitScreen(title: "", onClose: onCancel) {
+            if blocked {
+                Text("Fix the rows marked “Needed” to start.").dsBody(15, color: DS.amber).multilineTextAlignment(.center)
             }
-            .frame(maxWidth: Forge.columnWidth)
+            Button(report == nil ? "Checking…" : benchmark ? "Start the speed test" : "Start the heat test", action: onStart)
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!(report?.canRun ?? false))
+        } content: {
+            VStack(spacing: 8) {
+                ScreenTitle("Before we start", size: 32)
+                Text("A fair result needs a cool \(noun).").dsBody(17)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 8)
+            checklist
+            Text("Takes about \(benchmark ? RunPlan.benchmarkMinutes : stressMinutes + 1) minutes. Keep the app open.\(LeaderboardService.isMac ? "" : "\nIt's best without a case.")")
+                .dsBody(15).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
         }
         .onAppear {
             pollTask = Task {
@@ -104,38 +94,37 @@ struct PreflightScreen: View {
     private var checklist: some View {
         VStack(spacing: 0) {
             if let r = report {
-                ForEach(Array(r.gates.map(row).enumerated()), id: \.element.id) { i, row in
-                    if i > 0 { Rectangle().fill(DS.divider).frame(height: 1) }
-                    HStack(alignment: .top, spacing: 12) {
+                let rows = r.gates.map(row)
+                ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                    if i > 0 { RowDivider() }
+                    HStack(spacing: 14) {
                         IconCircle(systemName: row.state == .ok ? "checkmark" : "exclamationmark",
-                                   color: row.state == .ok ? DS.teal : DS.amber)
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(row.title).font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink0)
-                                if row.state == .blocking {
-                                    Text("Needed").font(ThermoFont.mono(10, weight: .bold)).foregroundColor(DS.amber)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .overlay(Capsule().stroke(DS.amber.opacity(0.5), lineWidth: 1))
-                                }
+                                   color: row.state == .ok ? DS.teal : DS.amber, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            WrapLayout(spacing: 8, lineSpacing: 4) {
+                                Text(row.title).dsTitle(17, color: row.state == .ok ? Forge.ink0 : DS.amber)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if row.state == .blocking { ConditionChip(text: "Needed", kind: .attention) }
                             }
-                            Text(row.reason).dsBody(13)
+                            Text(row.reason).dsBody(15)
                         }
-                        Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, DS.pad).padding(.vertical, 12)
+                    .frame(minHeight: 68)
+                    .background(row.state == .ok ? Color.clear : DS.amber.opacity(0.06))
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(row.state == .ok ? "OK" : row.state == .blocking ? "Needed" : "Attention"): \(row.title). \(row.reason)")
                 }
             } else {
                 HStack(spacing: 10) {
-                    ProgressView().tint(DS.teal)
-                    Text("Checking the \(noun)…").dsBody(14)
+                    ProgressView().tint(DS.mint)
+                    Text("Checking the \(noun)…").dsBody(15)
                 }
                 .frame(maxWidth: .infinity, minHeight: 80)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+        .softCard()
     }
 }

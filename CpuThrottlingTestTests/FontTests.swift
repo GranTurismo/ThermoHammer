@@ -9,7 +9,7 @@ final class FontTests: XCTestCase {
     func testEveryBundledFontNameResolves() {
         // the host app registered the bundled files at launch (CpuThrottlingTestApp.init)
         let names = [ThermoFont.monoRegular, ThermoFont.monoMedium, ThermoFont.monoBold, ThermoFont.monoBlack,
-                     ThermoFont.displayMed, ThermoFont.displayBold]
+                     ThermoFont.uiRegular, ThermoFont.uiMedium, ThermoFont.uiSemibold, ThermoFont.uiBold]
         for name in names {
             let font = UIFont(name: name, size: 17)
             XCTAssertNotNil(font, "\(name) isn't a font in the app bundle")
@@ -22,7 +22,8 @@ final class FontTests: XCTestCase {
             let traits = UIFont(name: name, size: 17)?.fontDescriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any]
             return traits?[.weight] as? CGFloat ?? -1
         }
-        XCTAssertLessThan(weight(ThermoFont.displayMed), weight(ThermoFont.displayBold))
-        XCTAssertGreaterThan(weight(ThermoFont.displayMed), 0)     // 500, not Light, despite the file's name
+        XCTAssertLessThan(weight(ThermoFont.uiRegular), weight(ThermoFont.uiMedium))
+        XCTAssertLessThan(weight(ThermoFont.uiMedium), weight(ThermoFont.uiSemibold))
+        XCTAssertLessThan(weight(ThermoFont.uiSemibold), weight(ThermoFont.uiBold))
     }
 }

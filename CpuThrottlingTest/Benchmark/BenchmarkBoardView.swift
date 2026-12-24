@@ -77,64 +77,72 @@ enum LeaderboardPlatform: Int, CaseIterable {
     func includes(_ os: Int) -> Bool { self == .all || os == rawValue }
 }
 
+/** Rankings' title, the round buttons and the switch: the first thing in each board's scrolling page. */
+struct RankingsHeader: View {
+    @Binding var board: Int
+    @Binding var filtersOpen: Bool
+    let filtering: Bool
+    let onHow: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    // one word: at a large text size it gets smaller beside the buttons, never broken in two
+                    Text("Rankings").font(ThermoFont.display(34, weight: .semibold)).tracking(-1.2).foregroundColor(Forge.ink0)
+                        .lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    IconButton(systemName: filtersOpen ? "xmark" : "magnifyingglass", label: filtersOpen ? "Close the search" : "Search and filter") {
+                        withAnimation(.easeInOut(duration: 0.2)) { filtersOpen.toggle() }
+                    }
+                    .overlay(alignment: .topTrailing) {       // a filter is on while its panel is closed
+                        if filtering && !filtersOpen { Circle().fill(DS.mint).frame(width: 12, height: 12).overlay(Circle().stroke(Forge.bg, lineWidth: 2)) }
+                    }
+                    IconButton(systemName: "questionmark", label: "How we rank", action: onHow)
+                }
+                Text(board == 0 ? "The fastest devices, from real tests" : "Devices that keep their speed when hot").dsBody(17)
+            }
+            .padding(.horizontal, 4)
+            SegmentedPicker(options: [(0, "Speed"), (1, "Stays fast")], selection: $board)
+        }
+        .padding(.top, 8)
+    }
+}
+
 /**
- Rankings (Rankings.dc.html): a title and one line, the two-way switch Speed | Stays fast (the benchmark board and the heat
- test board), where this device stands, and the list with a score bar per row. The filters the app always had (platform,
- "Same chip as mine", search, compare, reload) sit behind one quiet "Filter" button.
+ Rankings: a title and one line, the two-way switch Speed | Stays fast (the benchmark board and the heat test board), where
+ this device stands, and the list. The search button opens what the app always had: the search, the platforms, "Same chip as
+ mine", compare and reload.
  */
 struct RankingsScreen: View {
     @Binding var board: Int               // 0 speed (the benchmark) · 1 stays fast (the heat test)
+    /// A run's details or a comparison fill the tab: no header and no tab bar over them.
+    @Binding var covered: Bool
     @State private var platform = LeaderboardPlatform.all
     @State private var sameChip = false
     @State private var search = ""
     @State private var filtersOpen = false
     @State private var showHow = false
-    @State private var covered = false     // a run's details or a comparison fill the tab
 
-    private var subtitle: String {
-        board == 0 ? "Each device's best score from real tests." : "How much speed each heat test kept."
-    }
     private var filtering: Bool { platform != .all || sameChip || !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    private var header: some View {
+        RankingsHeader(board: $board, filtersOpen: $filtersOpen, filtering: filtering) { showHow = true }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if !covered {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline) {
-                            ScreenTitle("Rankings", size: 32)
-                            Spacer()
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.2)) { filtersOpen.toggle() }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 14, weight: .semibold))
-                                    Text("Filter").bodyFont(15, weight: .semibold)
-                                    if filtering { Circle().fill(DS.teal).frame(width: 7, height: 7) }
-                                }
-                                .foregroundColor(filtersOpen || filtering ? DS.teal : Forge.ink1)
-                                .padding(.horizontal, 6).frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(filtersOpen ? "Hides the filters, the search and compare" : "Shows the filters, the search and compare")
-                        }
-                        Text(subtitle).bodyFont(14).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
-                    }
-                    SegmentedPicker(options: [(0, "Speed"), (1, "Stays fast")], selection: $board)
-                }
-                .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 8)
-            }
+        Group {
             if board == 0 {
                 BenchmarkBoardView(platform: $platform, sameChip: $sameChip, search: $search, filtersOpen: filtersOpen,
-                                   onHow: { showHow = true }, onCovering: { covered = $0 })
+                                   header: AnyView(header), onCovering: { covered = $0 })
             } else {
-                LeaderboardView(platform: $platform, search: $search, filtersOpen: filtersOpen, onHow: { showHow = true })
+                LeaderboardView(platform: $platform, search: $search, filtersOpen: filtersOpen,
+                                header: AnyView(header), onCovering: { covered = $0 })
             }
         }
-        .frame(maxWidth: 760)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Forge.bg.ignoresSafeArea())
+        .onDisappear { covered = false }
         .alert("How we rank", isPresented: $showHow) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -145,100 +153,131 @@ struct RankingsScreen: View {
     }
 }
 
-/** The filters behind "Filter": search, the platform, and whatever the board adds (same chip, compare, reload …). */
+/** What the search button opens: the search, the platform, and whatever the board adds (same chip, compare, reload …). */
 struct RankingsFilterPanel<Extra: View>: View {
     @Binding var search: String
     @Binding var platform: LeaderboardPlatform
     @ViewBuilder var extra: () -> Extra
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundColor(Forge.ink2)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundColor(Forge.ink1).accessibilityHidden(true)
                 TextField("", text: $search, prompt: Text("Search model, maker or OS").foregroundColor(Forge.ink2))
-                    .bodyFont(15).foregroundColor(Forge.ink0)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-            }
-            .padding(.horizontal, 14).frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Forge.bg))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DS.hair, lineWidth: 1))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LeaderboardPlatform.allCases, id: \.self) { p in
-                        FilterChip(text: p.name, on: platform == p) { withAnimation(.easeOut(duration: 0.15)) { platform = p } }
+                    .bodyFont(16).foregroundColor(Forge.ink0).tint(DS.teal)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundColor(Forge.ink2).frame(width: 32, height: 44)
                     }
+                    .buttonStyle(.plain).accessibilityLabel("Clear the search")
                 }
-                .padding(.vertical, 1)
+            }
+            .padding(.leading, 18).padding(.trailing, 10).frame(minHeight: 50)
+            .background(Capsule().fill(Forge.interact))
+            WrapLayout {
+                ForEach(LeaderboardPlatform.allCases, id: \.self) { p in
+                    FilterChip(text: p.name, on: platform == p) { withAnimation(.easeOut(duration: 0.15)) { platform = p } }
+                }
             }
             extra()
         }
-        .dsCard(padding: 14)
+        .dsCard()
     }
 }
 
-/** One board row: the rank, the name over a score bar, the value in a column of fixed width so the bars line up. */
+/** One row of a board: the place, the device (this one on green), its value, and the ring to pick it with while comparing. */
 struct BoardRow: View {
     let rank: Int
     let name: String
+    /// A quiet word after the name ("5 min").
+    var note: String? = nil
     let value: String
-    /// 0…1: how long the bar is.
-    let fraction: Double
     var mine = false
     var pick: Int? = nil
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        let pickColor: Color? = pick == 0 ? CompareColor.a : pick == 1 ? CompareColor.b : nil
-        HStack(spacing: 4) {
-            Text("\(rank)").font(ThermoFont.display(16, weight: .bold)).foregroundColor(mine ? DS.teal : Forge.ink2)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 38, alignment: .leading)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(name).bodyFont(16, weight: mine ? .bold : .medium).foregroundColor(Forge.ink0).lineLimit(1)
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(DS.track)
-                        Capsule().fill(mine ? DS.teal : Forge.ink1.opacity(0.5))
-                            .frame(width: max(4, g.size.width * CGFloat(min(1, max(0, fraction)))))
+        HStack(spacing: 10) {
+            Text("\(rank)").font(ThermoFont.number(16, weight: mine ? .semibold : .medium)).foregroundColor(mine ? DS.teal : Forge.ink1)
+                .lineLimit(1).fixedSize().frame(minWidth: 28, alignment: .leading)
+            Group {
+                if type.isLarge {
+                    VStack(alignment: .leading, spacing: 2) { title; if let note { Text(note).dsBody(14) } }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { title; if let note { Text(note).dsBody(14).fixedSize() } }
+                        VStack(alignment: .leading, spacing: 1) { title; if let note { Text(note).dsBody(14) } }
                     }
                 }
-                .frame(height: 4)
             }
-            .padding(.trailing, 14)
-            Text(value).font(ThermoFont.display(17, weight: .bold)).foregroundColor(mine ? DS.teal : Forge.ink0)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 76, alignment: .trailing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(value).font(ThermoFont.number(17, weight: .semibold)).foregroundColor(mine ? DS.teal : Forge.ink0).lineLimit(1).fixedSize()
             if let pick { PickMark(slot: pick) }
         }
-        .padding(.leading, 14).padding(.trailing, 16)
+        .padding(.horizontal, 14).padding(.vertical, 8)
         .frame(minHeight: 56)
-        .background(mine ? DS.teal.opacity(0.10) : Color.clear)
-        .overlay { if let pickColor { Rectangle().stroke(pickColor, lineWidth: 2) } }
+        .background {
+            if let pick, pick >= 0 {
+                RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous).strokeBorder(pick == 0 ? CompareColor.a : CompareColor.b, lineWidth: 2)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous).fill(mine ? DS.mint.opacity(0.12) : .clear))
         .contentShape(Rectangle())
+    }
+
+    private var title: some View {
+        Text(name).font(ThermoFont.display(17, weight: mine ? .semibold : .medium)).tracking(-0.17).foregroundColor(Forge.ink0)
+            .lineLimit(type.isLarge ? nil : 2).fixedSize(horizontal: false, vertical: true)
     }
 }
 
 /** "···": the list skips ahead to this device. */
 struct BoardGap: View {
     var body: some View {
-        Text("\u{00B7}\u{00B7}\u{00B7}").font(.system(size: 16, weight: .bold)).tracking(5).foregroundColor(Forge.ink2)
-            .frame(maxWidth: .infinity, minHeight: 22)
-            .background(DS.tabBar)
+        Text("\u{00B7}\u{00B7}\u{00B7}").font(.system(size: 18, weight: .bold)).tracking(5).foregroundColor(Forge.ink2)
+            .frame(maxWidth: .infinity, minHeight: 30)
             .accessibilityHidden(true)
     }
 }
 
-/** The rows in one rounded card, a hairline between them. */
+/** A board's rows in one white card. */
 struct BoardCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        LazyVStack(spacing: 0) { content() }
-            .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+        LazyVStack(spacing: 2) { content() }
+            .padding(6)
+            .softCard()
     }
 }
 
-/** "Your iPhone 17 Pro · #14 of 86 devices · Top 16%": where this device stands, or one honest line when it isn't listed. */
+/** The note over the list while two runs are picked: what to tap, how many are picked, and Cancel. */
+struct PickingNote: View {
+    let text: String
+    let count: Int
+    let onCancel: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).dsTitle(16).fixedSize(horizontal: false, vertical: true)
+                Text("\(count) of 2 picked").dsBody(15)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Cancel", action: onCancel).buttonStyle(SmallButtonStyle(color: Forge.ink0)).fixedSize()
+        }
+        .dsCard(padding: 16)
+    }
+}
+
+/** The quiet line under a list: what it shows, and how it is ranked. */
+struct BoardFootnote: View {
+    let text: String
+    var body: some View {
+        Text(text).dsBody(14).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 12)
+    }
+}
+
+/** "Your iPhone 17 Pro · #14 of 86 devices · Top 16%" on green: where this device stands, or one honest line when it isn't listed. */
 struct YourRankCard: View {
     let name: String
     let rank: Int?
@@ -252,33 +291,42 @@ struct YourRankCard: View {
         return max(1, Int((Double(rank) / Double(total) * 100).rounded()))
     }
 
+    private var place: some View { Text("#\(rank ?? 0)").font(ThermoFont.display(38, weight: .semibold)).tracking(-1.2) }
+    private var field: some View { Text("of \(total) \(unit)").font(ThermoFont.body(17)) }
+
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Your \(name)").bodyFont(13, weight: .medium).foregroundColor(Forge.ink2).lineLimit(2)
-                if let rank {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("#\(rank)").font(ThermoFont.display(34, weight: .bold)).foregroundColor(DS.teal).lineLimit(1).minimumScaleFactor(0.7)
-                        Text("of \(total) \(unit)").bodyFont(15).foregroundColor(Forge.ink1)
+        if let rank {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your \(name)").font(ThermoFont.display(16, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { place; field }
+                        VStack(alignment: .leading, spacing: 0) { place; field }
                     }
-                } else {
-                    Text("Not in the rankings yet").font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
-                    Text(missing).bodyFont(14).foregroundColor(Forge.ink1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let top = Self.topPercent(rank: rank, total: total) {
+                    Text("Top \(top)%").font(ThermoFont.display(16, weight: .semibold)).foregroundColor(Forge.placeBottom).fixedSize()
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(Capsule().fill(Color.white))
                 }
             }
-            Spacer(minLength: 4)
-            if let rank, let top = Self.topPercent(rank: rank, total: total) {
-                Text("Top \(top)%")
-                    .bodyFont(14, weight: .bold).foregroundColor(DS.teal)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(Capsule().fill(DS.mintTint))
+            .foregroundColor(.white)
+            .padding(DS.pad)
+            .background(
+                RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
+                    .fill(LinearGradient(colors: [Forge.placeTop, Forge.placeBottom], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: Forge.placeBottom.opacity(0.22), radius: 14, y: 10)
+            )
+            .accessibilityElement(children: .combine)
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Your \(name)").dsTitle(17).fixedSize(horizontal: false, vertical: true)
+                Text("Not in the rankings yet. \(missing)").dsBody(15)
             }
+            .dsCard()
+            .accessibilityElement(children: .combine)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(rank != nil ? DS.teal.opacity(0.28) : DS.hair, lineWidth: 1))
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -288,9 +336,12 @@ struct BenchmarkBoardView: View {
     @Binding var sameChip: Bool
     @Binding var search: String
     var filtersOpen = false
-    var onHow: () -> Void = {}
-    /// A run's details or a comparison is open (Rankings hides its header under them).
+    /// Rankings' title and switch, scrolling with the list.
+    var header = AnyView(EmptyView())
+    /// A run's details or a comparison is open (no tab bar over them).
     var onCovering: (Bool) -> Void = { _ in }
+    /// Screenshot tests hand the board over; the app loads it.
+    var preloaded: [BenchmarkDto]? = nil
     @State private var entries: [BenchmarkDto] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -301,7 +352,7 @@ struct BenchmarkBoardView: View {
     @State private var submitNote: String?
     @State private var selected: BenchmarkDto?
     // comparing two runs: tap two rows (A, then B), or start from a run's details
-    @State private var picking = false
+    @State var picking = false                   // not private: screenshot tests start it
     @State private var picked: [PickedRun] = []
     @State private var comparePair: (PickedRun, PickedRun)?
 
@@ -353,56 +404,47 @@ struct BenchmarkBoardView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 14) {
+                header
                 if filtersOpen {
                     RankingsFilterPanel(search: $search, platform: $platform) {
                         if BenchmarkUpload.chipName() != nil {
                             FilterChip(text: "Same chip as mine", on: sameChip) { withAnimation(.easeOut(duration: 0.15)) { sameChip.toggle() } }
                         }
-                        HStack(spacing: 8) {
-                            Button {
-                                withAnimation(.easeOut(duration: 0.2)) { if picking { stopComparing() } else { picking = true; picked = [] } }
-                            } label: {
-                                Label(picking ? "Cancel comparing" : "Compare two devices", systemImage: "scalemass")
-                            }
-                            .buttonStyle(SecondaryButtonStyle(height: 44, color: picking ? DS.teal : Forge.ink0, radius: 14, fontSize: 14))
-                            Button { Task { await load() } } label: { Label("Reload", systemImage: "arrow.clockwise") }
-                                .buttonStyle(SecondaryButtonStyle(height: 44, radius: 14, fontSize: 14))
-                                .disabled(isLoading)
+                        Button(picking ? "Cancel comparing" : "Compare two devices") {
+                            withAnimation(.easeOut(duration: 0.2)) { if picking { stopComparing() } else { picking = true; picked = [] } }
                         }
+                        .buttonStyle(SecondaryButtonStyle(height: 52, fontSize: 16))
+                        Button("Reload the rankings") { Task { await load() } }
+                            .buttonStyle(QuietButtonStyle(height: 44, fontSize: 16))
+                            .disabled(isLoading)
                     }
                     .transition(.opacity)
                 }
                 if picking {
-                    HStack {
-                        Text(picked.first.map { "Now tap the one to compare with \($0.entry.name)" } ?? "Tap two devices to compare them")
-                            .bodyFont(14, weight: .semibold).foregroundColor(Forge.ink0)
-                        Spacer()
-                        Text("\(picked.count)/2").bodyFont(13, weight: .bold).foregroundColor(DS.teal)
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(DS.mintTint))
+                    PickingNote(text: picked.first.map { "Now tap the one to compare with \($0.entry.name)." } ?? "Tap two devices to compare them.",
+                                count: picked.count) { withAnimation(.easeOut(duration: 0.2)) { stopComparing() } }
                 }
                 if !unsubmitted.isEmpty { unsubmittedSection }
-                if isLoading {
-                    ProgressView().tint(DS.teal).padding(40)
+                if isLoading && entries.isEmpty {
+                    ProgressView().tint(DS.mint).padding(40)
                 } else if let errorMessage {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 12) {
                         Text(errorMessage == "Offline" ? "You're offline. The rankings load when you're back online." : errorMessage)
-                            .bodyFont(14).foregroundColor(Forge.ink1).multilineTextAlignment(.center)
-                        Button("Try again") { Task { await load() } }
-                            .buttonStyle(SecondaryButtonStyle(height: 44, radius: 12, fontSize: 14))
-                            .frame(width: 160)
+                            .dsBody(16).multilineTextAlignment(.center)
+                        Button("Try again") { Task { await load() } }.buttonStyle(SmallButtonStyle())
                     }
                     .padding(30)
                 } else if shown.isEmpty {
                     Text(!onPlatform.isEmpty ? (sameChip ? "No other devices with this chip yet." : "No devices match.")
                          : platform == .all ? "No speed tests yet. Be the first." : "No \(platform.name) devices yet.")
-                        .bodyFont(14).foregroundColor(Forge.ink1).padding(30)
+                        .dsBody(16).multilineTextAlignment(.center).padding(30)
                 } else {
                     content
                 }
             }
-            .padding(.horizontal, DS.pad).padding(.vertical, 8)
+            .padding(.horizontal, DS.pad).padding(.bottom, DS.tabBarSpace)
+            .frame(maxWidth: Forge.columnWidth)
+            .frame(maxWidth: .infinity)
         }
         .task(id: networkMonitor.isConnected) { await load() }
         .onChange(of: selected?.id) { _ in onCovering(selected != nil || comparePair != nil) }
@@ -412,8 +454,8 @@ struct BenchmarkBoardView: View {
         .overlay {
             if let e = selected {
                 // no challenge from this device's own runs (the ones it submitted)
-                BenchmarkDetailOverlay(entry: e, onCompare: {
-                    let rank = (onPlatform.firstIndex { $0.id == e.id } ?? -1) + 1
+                let rank = (onPlatform.firstIndex { $0.id == e.id } ?? -1) + 1
+                BenchmarkDetailOverlay(entry: e, rank: rank > 0 ? rank : nil, onCompare: {
                     withAnimation(.spring()) { selected = nil; picking = true; picked = [PickedRun(entry: e, rank: rank)] }
                 }, canChallenge: !history.records.contains { $0.serverId == e.id }) { withAnimation(.spring()) { selected = nil } }
                 .transition(.opacity)
@@ -430,39 +472,34 @@ struct BenchmarkBoardView: View {
     }
 
     @ViewBuilder private var content: some View {
-        let top = max(onPlatform.first?.totalScore ?? 1, 1)
         let mineIdx = onPlatform.firstIndex(where: isMine)
         // a platform other than this device's has no row for it: no card to say it is missing
         if mineIdx != nil || platform == .all || platform.rawValue == LeaderboardService.osPlatform {
             YourRankCard(name: DeviceTitle.shown(myModel).title, rank: mineIdx.map { $0 + 1 }, total: onPlatform.count, unit: "devices")
         }
         BoardCard {
-            let rows = rowsToShow
-            ForEach(Array(rows.enumerated()), id: \.element.1.id) { n, item in
+            ForEach(rowsToShow, id: \.1.id) { item in
                 if item.gap { BoardGap() }
-                if n > 0 && !item.gap { Rectangle().fill(DS.divider).frame(height: 1) }
                 let (rank, e) = (item.0, item.1)
-                BoardRow(rank: rank, name: e.name, value: DS.points(e.totalScore), fraction: Double(e.totalScore) / Double(top), mine: isMine(e),
-                         pick: picking ? (picked.firstIndex { $0.entry.id == e.id } ?? -1) : nil)
-                    .onTapGesture { if picking { pick(e, rank: rank) } else { withAnimation(.spring()) { selected = e } } }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(picking ? "Picks it for comparing" : "Shows its details")
+                Button {
+                    if picking { pick(e, rank: rank) } else { withAnimation(.spring()) { selected = e } }
+                } label: {
+                    BoardRow(rank: rank, name: e.name, value: DS.points(e.totalScore), mine: isMine(e),
+                             pick: picking ? (picked.firstIndex { $0.entry.id == e.id } ?? -1) : nil)
+                }
+                .buttonStyle(BoardRowPress())
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(picking ? "Picks it for comparing" : "Shows its details")
             }
         }
         if case .around = slice {
-            Button("Show the full list (\(shown.count))") { withAnimation(.easeInOut(duration: 0.2)) { showAll = true } }
-                .buttonStyle(SecondaryButtonStyle(height: 48, radius: 16, fontSize: 15))
+            Button("Show all \(shown.count) devices") { withAnimation(.easeInOut(duration: 0.2)) { showAll = true } }
+                .buttonStyle(QuietButtonStyle(height: 48))
         } else if showAll, shown.firstIndex(where: { isMine($0.1) }).map({ $0 >= 6 }) ?? false {
             Button("Show only the top and mine") { withAnimation(.easeInOut(duration: 0.2)) { showAll = false } }
-                .buttonStyle(SecondaryButtonStyle(height: 48, radius: 16, fontSize: 15))
+                .buttonStyle(QuietButtonStyle(height: 48))
         }
-        HStack(spacing: 4) {
-            Text("Only verified runs count.").bodyFont(12).foregroundColor(Forge.ink2)
-            Button("How we rank", action: onHow).bodyFont(12, weight: .semibold).foregroundColor(DS.teal).buttonStyle(.plain)
-                .frame(minHeight: 44)
-            Spacer()
-        }
+        BoardFootnote(text: "Each device's best result. Open one to see its tests.")
     }
 
     /// The rows to draw: every one, or the top five, a gap and this device with its neighbours.
@@ -478,47 +515,45 @@ struct BenchmarkBoardView: View {
     }
 
     private var unsubmittedSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Your runs not in the rankings yet (\(unsubmitted.count))").bodyFont(14, weight: .semibold).foregroundColor(DS.amber)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(unsubmitted) { r in
-                HStack {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Your runs not in the rankings yet").dsTitle(17).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            ForEach(Array(unsubmitted.enumerated()), id: \.element.id) { i, r in
+                if i > 0 { RowDivider(inset: 0) }
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(DS.points(r.score)).font(ThermoFont.display(20, weight: .bold)).foregroundColor(Forge.ink0)
-                        Text(r.timestamp.formatted(date: .abbreviated, time: .shortened)).bodyFont(13).foregroundColor(Forge.ink2)
+                        Text(DS.points(r.score)).font(ThermoFont.number(18, weight: .semibold)).foregroundColor(Forge.ink0)
+                        Text(r.timestamp.formatted(date: .abbreviated, time: .shortened)).dsBody(14)
                     }
-                    Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if submittingId == r.id {
-                        ProgressView().tint(DS.amber)
+                        ProgressView().tint(DS.mint).padding(.horizontal, 20)
                     } else if networkMonitor.isConnected {
-                        Button {
+                        Button("Add") {
                             submittingId = r.id
                             Task {
                                 do {
                                     let res = try await BenchmarkUpload.submitAndRemember(r)
                                     // the board reloads on the submit (onChange); a run that answered a challenge adds the duel's headline
-                                    submitNote = "Submitted · \(DS.points(res.score)) points · rank #\(res.rank)"
+                                    submitNote = "Added · \(DS.points(res.score)) points · rank #\(res.rank)"
                                         + (res.duel.map { " · \($0.headline)" } ?? "")
                                 } catch { submitNote = error.localizedDescription }
                                 submittingId = nil
                             }
-                        } label: {
-                            Text("Add").bodyFont(15, weight: .bold).foregroundColor(DS.onMint)
-                                .padding(.horizontal, 20).frame(minHeight: 44).background(RoundedRectangle(cornerRadius: 14).fill(DS.teal))
                         }
+                        .buttonStyle(SmallButtonStyle()).fixedSize()
                     } else {
-                        Text("Go online\nto add it").bodyFont(13, weight: .semibold).foregroundColor(DS.amber)
-                            .multilineTextAlignment(.trailing)
+                        Text("Go online to add it").dsBody(14, color: DS.amber).multilineTextAlignment(.trailing).frame(maxWidth: 110, alignment: .trailing)
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12).background(RoundedRectangle(cornerRadius: 20).fill(DS.amber.opacity(0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.amber.opacity(0.3), lineWidth: 1))
+                .frame(minHeight: 60)
             }
-            if let submitNote { Text(submitNote).bodyFont(13).foregroundColor(Forge.ink1) }
+            if let submitNote { Text(submitNote).dsBody(15) }
         }
+        .dsCard()
     }
 
     private func load() async {
+        if let preloaded { entries = preloaded.sorted { $0.totalScore > $1.totalScore }; return }
         guard networkMonitor.isConnected else { errorMessage = "Offline"; return }
         isLoading = true
         errorMessage = nil
@@ -531,8 +566,16 @@ struct BenchmarkBoardView: View {
     }
 }
 
+/** A board row's press: a little grey under it. */
+struct BoardRowPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: DS.tileRadius, style: .continuous).fill(configuration.isPressed ? Forge.inset : .clear))
+    }
+}
+
 /** While picking runs to compare: an empty ring, or the A / B the run was picked as. */
-private struct PickMark: View {
+struct PickMark: View {
     let slot: Int
 
     var body: some View {
@@ -540,12 +583,12 @@ private struct PickMark: View {
         ZStack {
             if let color {
                 Circle().fill(color)
-                Text(slot == 0 ? "A" : "B").font(ThermoFont.mono(10, weight: .black)).foregroundColor(Forge.bg)
+                Text(slot == 0 ? "A" : "B").font(ThermoFont.fixed(14, weight: .semibold)).foregroundColor(DS.onTeal)
             } else {
-                Circle().stroke(Forge.ink0.opacity(0.3), lineWidth: 1.5)
+                Circle().strokeBorder(DS.hair2, lineWidth: 2)
             }
         }
-        .frame(width: 22, height: 22)
-        .padding(.leading, 6)
+        .frame(width: 26, height: 26)
+        .accessibilityLabel(slot == 0 ? "Picked as A" : slot == 1 ? "Picked as B" : "Not picked")
     }
 }

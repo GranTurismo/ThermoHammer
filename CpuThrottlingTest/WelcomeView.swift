@@ -2,8 +2,8 @@ import SwiftUI
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WELCOME — what ThermoHammer is and why its numbers can be trusted, on six
-// pages: what it is, its five sections, the same work on every platform,
-// scoring that can't be gamed, Phone Health and the heat test. The pictures
+// pages: what it is, its five sections, the same work on every device, fair
+// scoring, the comparison with the same model and the heat test. The pictures
 // are drawn live (a TimelineView per picture, only for the pages in view);
 // each page plays its entrance as it slides in, and the pictures lag the
 // swipe for depth. Shown on first launch; the "?" in the header opens it again.
@@ -18,32 +18,40 @@ private struct WelcomePage {
 
 struct WelcomeView: View {
     let onDone: () -> Void
+    /// The page it opens at (screenshot tests).
+    var first = 0
 
     @State private var page = 0
     @State private var drag: CGFloat = 0
     @State private var starts: [Int: Date] = [:]  // when each page in view began its entrance (it starts as the page slides in)
     @State private var moves = 0                  // page changes so far: only the latest one tidies up
+    @Environment(\.dynamicTypeSize) private var type
 
-    private let pages: [WelcomePage] = [
-        WelcomePage(kicker: "ThermoHammer", title: "The benchmark that tells the truth",
-                    body: "Five sections, scored on our server, the same test on every phone — and the only one that also tells you when your phone gets too hot to keep up.",
-                    accent: Forge.phaseMeasured, art: 0),
-        WelcomePage(kicker: "1 · Five sections", title: "One honest score",
-                    body: "Processor, memory and storage, 3D graphics with ray tracing, everyday apps and AI image models. Each test is 9,000 points on a Snapdragon 8 Elite.",
-                    accent: DS.teal, art: 1),
-        WelcomePage(kicker: "2 · Same work everywhere", title: "Byte-identical on every platform",
-                    body: "Every device runs the very same C\u{2060}+\u{2060}+, the same 3D scenes and the same AI models, so a score means the same thing wherever it was made.",
-                    accent: Forge.phaseCooldown, art: 2),
-        WelcomePage(kicker: "3 · Can't be gamed", title: "Scored where no one can tune for it",
-                    body: "Phone makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, unplugged, nothing else running — reach the leaderboard.",
-                    accent: Forge.phaseCalibration, art: 3),
-        WelcomePage(kicker: "4 · Phone health", title: "Is your phone as fast as it should be?",
-                    body: "Every run is compared with other units of your model and with your own past runs. If it's slower, you find out why: heat, background apps, full storage or an update.",
-                    accent: DS.amber, art: 4),
-        WelcomePage(kicker: "5 · The heat test", title: "See when it starts to throttle",
-                    body: "The heat test hammers the chip for 5 to 30 minutes and charts every second: when it slows down, how far, and what caused it.",
-                    accent: DS.emberText, art: 5),
-    ]
+    /// "phone", "iPad" or "Mac"; the other Apple devices are never described as anything else (App Store guideline 2.3.10).
+    private static let pages: [WelcomePage] = {
+        let noun = DS.deviceNoun
+        return [
+            WelcomePage(kicker: "Welcome to ThermoHammer", title: "The benchmark that tells the truth",
+                        body: "One test, the same on every device. It shows how fast yours is, and when it gets too hot to keep up.",
+                        accent: Forge.phaseMeasured, art: 0),
+            WelcomePage(kicker: "1 of 5 · Five sections", title: "One honest score",
+                        body: "We test the processor, memory, graphics, everyday apps and AI, and add them up into one number.",
+                        accent: Ramp.at(0.25), art: 1),
+            WelcomePage(kicker: "2 of 5 · Same work everywhere", title: "The same test on every device",
+                        body: "iPhone, iPad and Mac do exactly the same work, so you can compare any two of them.",
+                        accent: Forge.phaseCooldown, art: 2),
+            WelcomePage(kicker: "3 of 5 · Fair scoring", title: "A fair score for every \(noun)",
+                        body: "Every score is worked out on our server. Only fair runs reach the rankings: a cool \(noun), unplugged, with nothing else running.",
+                        accent: Forge.phaseCalibration, art: 3),
+            WelcomePage(kicker: "4 of 5 · Compared with your model", title: "Is your \(noun) as fast as it should be?",
+                        body: "We compare it with others of its model and with your earlier tests. If it's slower, you find out why.",
+                        accent: Ramp.at(0.5), art: 4),
+            WelcomePage(kicker: "5 of 5 · Heat test", title: "See when it starts to slow down",
+                        body: "The heat test works your \(noun) hard for 5 to 30 minutes and shows when it slows down, and by how much.",
+                        accent: Ramp.at(0.68), art: 5),
+        ]
+    }()
+    private var pages: [WelcomePage] { Self.pages }
 
     private var last: Bool { page == pages.count - 1 }
 
@@ -71,22 +79,24 @@ struct WelcomeView: View {
                     .animation(.easeInOut(duration: 0.5), value: page)
                 VStack(spacing: 0) {
                     HStack {
-                        Image("HammerMark").resizable().interpolation(.high).frame(width: 26, height: 26)
-                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                        Image("HammerMark").resizable().interpolation(.high).frame(width: 28, height: 28)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                             .accessibilityHidden(true)
-                        Text("ThermoHammer").font(ThermoFont.display(16, weight: .bold)).foregroundColor(Forge.ink0)
+                        Text("ThermoHammer").dsTitle(17).lineLimit(1).minimumScaleFactor(0.6)
                         Spacer()
                         if !last {
                             Button(action: onDone) {
-                                Text("Skip").font(ThermoFont.display(15, weight: .bold)).foregroundColor(Forge.ink1)
-                                    .padding(.horizontal, 12).frame(minHeight: 44)
+                                Text("Skip").dsTitle(16, color: Forge.ink1).fixedSize()
+                                    .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 20).padding(.top, 6)
+                    .frame(minHeight: 56)
+                    .padding(.leading, DS.pad).padding(.trailing, 8)
                     HStack(spacing: 0) {
                         ForEach(pages.indices, id: \.self) { i in
-                            pageView(i, rel: CGFloat(Double(i) - pos))
+                            pageView(i, rel: CGFloat(Double(i) - pos), short: geo.size.height < 600)
                                 .frame(width: w)
                         }
                     }
@@ -114,18 +124,14 @@ struct WelcomeView: View {
                                 else { go(page) }
                             }
                     )
-                    HStack {
+                    VStack(spacing: 14) {
                         dots(pos: pos)
-                        Spacer()
-                        Button { if last { onDone() } else { go(page + 1) } } label: {
-                            Text(last ? "Get started" : "Next").font(ThermoFont.display(17, weight: .bold))
-                                .foregroundColor(Forge.bg)
-                                .frame(width: last ? 168 : 116, height: 52)
-                                .background(RoundedRectangle(cornerRadius: 16).fill(DS.teal))
-                        }
-                        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: last)
+                            .accessibilityElement()
+                            .accessibilityLabel("Page \(page + 1) of \(pages.count)")
+                        Button(last ? "Get started" : "Next") { if last { onDone() } else { go(page + 1) } }
+                            .buttonStyle(PrimaryButtonStyle())
                     }
-                    .padding(.horizontal, 24).padding(.vertical, 18)
+                    .padding(.horizontal, DS.pad).padding(.top, 8).padding(.bottom, 16)
                 }
                 .frame(width: w)
                 .clipped()
@@ -133,6 +139,7 @@ struct WelcomeView: View {
         }
         .onAppear {
             // simulator checks: `simctl launch … -welcomePage N` opens on page N
+            page = first
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-welcomePage"), i + 1 < args.count, let n = Int(args[i + 1]) {
                 page = max(0, min(pages.count - 1, n))
@@ -146,32 +153,51 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder
-    private func pageView(_ i: Int, rel: CGFloat) -> some View {
-        let p = pages[i]
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                if abs(rel) < 1.2 {                                   // only the pages in view draw
-                    WelcomeArt(kind: p.art, start: starts[i] ?? .distantFuture)
-                        .aspectRatio(1.1, contentMode: .fit)
+    private func pageView(_ i: Int, rel: CGFloat, short: Bool) -> some View {
+        if type.isLarge || short {                         // large text, a very small screen: the page scrolls, the picture keeps its size
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: short ? 8 : 16) {
+                    art(i, rel).frame(height: short ? 180 : 300)
+                    words(i, rel, title: short ? 26 : 32)
                 }
+                .padding(.horizontal, DS.pad)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // a little behind the swipe (less than the page's margin), gone by the time it would reach the next page
-            .offset(x: -rel * 40)
-            .scaleEffect(1 - min(1, abs(rel)) * 0.1)
-            .opacity(1 - min(1, abs(rel)))
-            VStack(alignment: .leading, spacing: 10) {
-                Text(p.kicker).font(ThermoFont.display(13, weight: .bold)).foregroundColor(p.accent)
-                Text(p.title).font(ThermoFont.display(28, weight: .bold)).tracking(-0.6).foregroundColor(Forge.ink0)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(p.body).dsBody(16).lineSpacing(3)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                art(i, rel)
+                words(i, rel)
             }
-            .padding(.bottom, 12)
-            .offset(x: -rel * 24)
-            .opacity(1 - min(1, abs(rel)))
+            .padding(.horizontal, DS.pad)
         }
-        .padding(.horizontal, 24)
+    }
+
+    private func art(_ i: Int, _ rel: CGFloat) -> some View {
+        ZStack {
+            if abs(rel) < 1.2 {                                   // only the pages in view draw
+                WelcomeArt(kind: pages[i].art, start: starts[i] ?? .distantFuture)
+                    .aspectRatio(1.1, contentMode: .fit)
+                    .frame(maxWidth: 440)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // a little behind the swipe (less than the page's margin), gone by the time it would reach the next page
+        .offset(x: -rel * 40)
+        .scaleEffect(1 - min(1, abs(rel)) * 0.1)
+        .opacity(1 - min(1, abs(rel)))
+    }
+
+    private func words(_ i: Int, _ rel: CGFloat, title: CGFloat = 32) -> some View {
+        let p = pages[i]
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(p.kicker).dsTitle(15, color: Ramp.mix(p.accent, Forge.ink0, 0.4)).fixedSize(horizontal: false, vertical: true)
+            ScreenTitle(p.title, size: title)
+            Text(p.body).dsBody(16)
+        }
+        .padding(.bottom, 12)
+        .offset(x: -rel * 24)
+        .opacity(1 - min(1, abs(rel)))
+        .accessibilityHidden(i != page)
     }
 
     private func dots(pos: Double) -> some View {
@@ -200,7 +226,11 @@ private struct WelcomeArt: View {
         TimelineView(.animation) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let a = ease(tl.date.timeIntervalSince(start) / 1.6)
-            Canvas { ctx, size in
+            Canvas { ctx, full in
+                // drawn for a column this wide; in a smaller place the whole drawing shrinks, so its parts never collide
+                let k = min(1, full.width / 354)
+                let size = CGSize(width: full.width / k, height: full.height / k)
+                ctx.scaleBy(x: k, y: k)
                 switch kind {
                 case 0: reactor(&ctx, size, t, a)
                 case 1: sections(&ctx, size, t, a)
@@ -215,7 +245,7 @@ private struct WelcomeArt: View {
 
     private func label(_ ctx: inout GraphicsContext, _ s: String, _ at: CGPoint, _ color: Color, _ size: CGFloat,
                        bold: Bool = false, anchor: UnitPoint = .topLeading) {
-        ctx.draw(Text(s).font(ThermoFont.display(size + 1, weight: bold ? .bold : .medium)).foregroundColor(color),
+        ctx.draw(Text(s).font(ThermoFont.fixed(size, weight: bold ? .bold : .semibold)).foregroundColor(color),
                  at: at, anchor: anchor)
     }
 
@@ -225,10 +255,10 @@ private struct WelcomeArt: View {
         let r = min(size.width, size.height) * 0.36
         let gr = r * 1.1 * (0.95 + 0.05 * sin(t * 1.4))
         ctx.fill(Path(ellipseIn: CGRect(x: c.x - gr, y: c.y - gr, width: gr * 2, height: gr * 2)),
-                 with: .radialGradient(Gradient(colors: [DS.teal.opacity(0.22 * a), DS.teal.opacity(0.05 * a), .clear]),
+                 with: .radialGradient(Gradient(colors: [Forge.glow.opacity(0.30 * a), Forge.glow.opacity(0.08 * a), Forge.glow.opacity(0)]),
                                        center: c, startRadius: 0, endRadius: gr))
         // five sections, one arc each, closing the ring one after another
-        let colors = [BenchColor.cpu, BenchColor.mem, Forge.phaseCalibration, Forge.phaseMeasured, BenchColor.ai]
+        let colors = [SectionTint.cpu, SectionTint.mem, SectionTint.gpu, SectionTint.ux, SectionTint.ai]
         let rr = r * 0.92
         var back = Path(); back.addArc(center: c, radius: rr, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
         ctx.stroke(back, with: .color(Forge.ink0.opacity(0.06 * a)), lineWidth: 8)
@@ -242,7 +272,7 @@ private struct WelcomeArt: View {
         let w = t.truncatingRemainder(dividingBy: 3.2) / 3.2
         let sr = rr * (1 + 0.25 * w)
         ctx.stroke(Path(ellipseIn: CGRect(x: c.x - sr, y: c.y - sr, width: sr * 2, height: sr * 2)),
-                   with: .color(DS.teal.opacity((1 - w) * 0.25 * a)), lineWidth: 1.5)
+                   with: .color(DS.mint.opacity((1 - w) * 0.35 * a)), lineWidth: 1.5)
         let m = r * 0.9 * (0.8 + 0.2 * stage(a, 0, 0.5))
         var inner = ctx
         inner.opacity = a
@@ -253,7 +283,7 @@ private struct WelcomeArt: View {
     /** Five tiles light up one after another, each running its own little workload, the total counting up. */
     private func sections(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ a: Double) {
         let names = ["Processor", "Memory", "Graphics", "Everyday", "AI"]
-        let colors = [BenchColor.cpu, BenchColor.mem, Forge.phaseCalibration, Forge.phaseMeasured, BenchColor.ai]
+        let colors = [SectionTint.cpu, SectionTint.mem, SectionTint.gpu, SectionTint.ux, SectionTint.ai]
         let gap: CGFloat = 10
         let tileW = (size.width - gap * 2) / 3, tileH = (size.height * 0.72 - gap) / 2
         for i in 0..<names.count {
@@ -265,7 +295,7 @@ private struct WelcomeArt: View {
             let rect = CGRect(x: x, y: y, width: tileW, height: tileH)
             ctx.fill(Path(roundedRect: rect, cornerRadius: 14), with: .color(Forge.surface.opacity(p)))
             ctx.stroke(Path(roundedRect: rect, cornerRadius: 14), with: .color(colors[i].opacity(0.55 * p)), lineWidth: 1)
-            label(&ctx, names[i], CGPoint(x: x + 12, y: y + 10), colors[i].opacity(p), 11)
+            label(&ctx, names[i], CGPoint(x: x + 12, y: y + 10), colors[i].opacity(p), 13)
             let bars = 7
             let bw = (tileW - 24) / (CGFloat(bars) * 1.6)
             for b in 0..<bars {
@@ -276,21 +306,20 @@ private struct WelcomeArt: View {
         }
         let total = Int(30026 * stage(a, 0.45, 0.55))
         let ty = size.height * 0.80
-        label(&ctx, "Total", CGPoint(x: 0, y: ty), Forge.ink2, 10)
-        ctx.draw(ThermoNumber.mono(total, size: 30).foregroundColor(Forge.ink0),
-                 at: CGPoint(x: 0, y: ty + 14), anchor: .topLeading)
-        label(&ctx, "five sections, one score", CGPoint(x: size.width * 0.5, y: ty + 26), Forge.ink2, 9)
+        label(&ctx, "Your score", CGPoint(x: 0, y: ty - 3), Forge.ink1, 13)
+        ctx.draw(Text(DS.points(total)).font(ThermoFont.fixed(32, weight: .semibold)).monospacedDigit().foregroundColor(Forge.ink0),
+                 at: CGPoint(x: 0, y: ty + 13), anchor: .topLeading)
     }
 
-    /** The same packets, in the same order, flowing from one seed into an iPhone, an iPad and a Mac
+    /** The same packets, in the same order, flowing from one test into an iPhone, an iPad and a Mac
      *  (no other platforms named in the Apple apps: App Store guideline 2.3.10). */
     private func sameWork(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double, _ a: Double) {
-        let packet = [BenchColor.cpu, BenchColor.mem, Forge.phaseCalibration, Forge.phaseMeasured, BenchColor.ai]
+        let packet = [SectionTint.cpu, SectionTint.mem, SectionTint.gpu, SectionTint.ux, SectionTint.ai]
         let src = CGPoint(x: size.width / 2, y: size.height * 0.12)
         let chip = CGRect(x: src.x - 62, y: src.y - 16, width: 124, height: 32)
         ctx.fill(Path(roundedRect: chip, cornerRadius: 10), with: .color(Forge.surface))
         ctx.stroke(Path(roundedRect: chip, cornerRadius: 10), with: .color(Forge.phaseCooldown.opacity(0.6)), lineWidth: 1)
-        label(&ctx, "One test · one seed", src, Forge.phaseCooldown, 9, anchor: .center)
+        label(&ctx, "One test", src, Forge.phaseCooldown, 13, anchor: .center)
         let devY = size.height * 0.62
         let xs = [size.width * 0.17, size.width * 0.5, size.width * 0.83]
         let names = ["iPhone", "iPad", "Mac"]
@@ -310,12 +339,15 @@ private struct WelcomeArt: View {
                          with: .color(packet[j].opacity(p * (0.4 + 0.6 * sin(u * .pi)))))
             }
             device(&ctx, k, CGPoint(x: x, y: devY), p)
-            label(&ctx, names[k], CGPoint(x: x, y: devY + 70), Forge.ink1.opacity(p), 9, anchor: .center)
-            let shown = String("26f8354e".prefix(Int(8 * stage(a, 0.55 + Double(k) * 0.05, 0.35))))     // all eight by the end
-            label(&ctx, shown, CGPoint(x: x, y: devY), Forge.phaseCooldown.opacity(p), 9, anchor: .center)
+            label(&ctx, names[k], CGPoint(x: x, y: devY + 72), Forge.ink1.opacity(p), 13, anchor: .center)
+            // the same work done on every one: a tick on each screen
+            let done = stage(a, 0.55 + Double(k) * 0.08, 0.35), r = 13 * done
+            let c = CGPoint(x: x, y: devY - (k == 2 ? 6 : 0))
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(DS.mint.opacity(done)))
+            var tick = Path()
+            tick.move(to: CGPoint(x: c.x - 5, y: c.y)); tick.addLine(to: CGPoint(x: c.x - 1, y: c.y + 4)); tick.addLine(to: CGPoint(x: c.x + 6, y: c.y - 4))
+            ctx.stroke(tick, with: .color(Forge.surface.opacity(done)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
         }
-        label(&ctx, "same code · same scenes · same models · same result", CGPoint(x: size.width / 2, y: size.height * 0.97),
-              Forge.ink2.opacity(a), 9, anchor: .center)
     }
 
     /// 0 iPhone, 1 iPad, 2 Mac.
@@ -366,7 +398,7 @@ private struct WelcomeArt: View {
         shackle.addArc(center: CGPoint(x: lc.x, y: lc.y - 4), radius: 7, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
         ctx.stroke(shackle, with: .color(Forge.phaseCalibration.opacity(a)), lineWidth: 2)
         ctx.fill(Path(roundedRect: CGRect(x: lc.x - 10, y: lc.y - 4, width: 20, height: 15), cornerRadius: 3), with: .color(Forge.phaseCalibration.opacity(a)))
-        label(&ctx, "Signed · scored on the server", CGPoint(x: size.width / 2, y: y + 22), Forge.ink2.opacity(a), 9, anchor: .center)
+        label(&ctx, "Scored on our server", CGPoint(x: size.width / 2, y: y + 24), Forge.ink1.opacity(a), 12, anchor: .center)
         let checks = ["Unplugged", "Started cool", "Nothing else running", "No power saving"]
         for (i, text) in checks.enumerated() {
             let p = stage(a, 0.3 + Double(i) * 0.13, 0.3)
@@ -378,9 +410,9 @@ private struct WelcomeArt: View {
             if ok {
                 var tick = Path()
                 tick.move(to: CGPoint(x: x0 + 11, y: cy)); tick.addLine(to: CGPoint(x: x0 + 13.5, y: cy + 2.5)); tick.addLine(to: CGPoint(x: x0 + 17.5, y: cy - 2.5))
-                ctx.stroke(tick, with: .color(Forge.bg), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                ctx.stroke(tick, with: .color(Forge.surface), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
             }
-            label(&ctx, text, CGPoint(x: x0 + 28, y: cy), (ok ? Forge.ink0 : Forge.ink2).opacity(p), 10, anchor: .leading)
+            label(&ctx, text, CGPoint(x: x0 + 28, y: cy), (ok ? Forge.ink0 : Forge.ink2).opacity(p), 12, anchor: .leading)
         }
     }
 
@@ -400,27 +432,27 @@ private struct WelcomeArt: View {
         var area = Path(); area.move(to: CGPoint(x: 0, y: base))
         for k in 0...100 { let x = Double(k) / 100; area.addLine(to: CGPoint(x: x * size.width, y: base - curve(x) * h * grow)) }
         area.addLine(to: CGPoint(x: size.width, y: base)); area.closeSubpath()
-        ctx.fill(area, with: .linearGradient(Gradient(colors: [DS.teal.opacity(0.22), .clear]),
+        ctx.fill(area, with: .linearGradient(Gradient(colors: [DS.mint.opacity(0.26), DS.mint.opacity(0)]),
                                              startPoint: CGPoint(x: 0, y: base - h), endPoint: CGPoint(x: 0, y: base)))
-        ctx.fill(Path(CGRect(x: 0.47 * size.width, y: base - h, width: 0.16 * size.width, height: h)), with: .color(DS.teal.opacity(0.10 * grow)))
+        ctx.fill(Path(CGRect(x: 0.47 * size.width, y: base - h, width: 0.16 * size.width, height: h)), with: .color(DS.mint.opacity(0.12 * grow)))
         var med = Path(); med.move(to: CGPoint(x: 0.55 * size.width, y: base - h * 1.05)); med.addLine(to: CGPoint(x: 0.55 * size.width, y: base))
         ctx.stroke(med, with: .color(Forge.ink0.opacity(0.6 * grow)), lineWidth: 1.5)
-        label(&ctx, "Typical", CGPoint(x: 0.55 * size.width, y: base - h * 1.12), Forge.ink1.opacity(grow), 9, anchor: .center)
+        label(&ctx, "Typical", CGPoint(x: 0.55 * size.width, y: base - h * 1.12), Forge.ink1.opacity(grow), 13, anchor: .center)
         var axis = Path(); axis.move(to: CGPoint(x: 0, y: base)); axis.addLine(to: CGPoint(x: size.width, y: base))
         ctx.stroke(axis, with: .color(Forge.ink2), lineWidth: 1)
         let you = 0.08 + (0.36 - 0.08) * stage(a, 0.45, 0.4) + 0.004 * sin(t * 2)
         let ux = you * size.width
-        let accent = DS.amber
+        let accent = Ramp.at(0.5)
         var stem = Path(); stem.move(to: CGPoint(x: ux, y: base - h * 0.6)); stem.addLine(to: CGPoint(x: ux, y: base))
         ctx.stroke(stem, with: .color(accent), lineWidth: 2)
         ctx.fill(Path(ellipseIn: CGRect(x: ux - 6, y: base - h * 0.6 - 6, width: 12, height: 12)), with: .color(accent))
-        label(&ctx, "You · 86%", CGPoint(x: ux, y: base - h * 0.6 - 16), accent, 10, bold: true, anchor: .center)
+        label(&ctx, "You · 86%", CGPoint(x: ux, y: base - h * 0.6 - 17), DS.amber, 13, bold: true, anchor: .center)
         let r = stage(a, 0.8, 0.25)
         let box = CGRect(x: 0, y: base + 18 + (1 - r) * 12, width: size.width, height: 54)
-        ctx.fill(Path(roundedRect: box, cornerRadius: 10), with: .color(Forge.surface.opacity(r)))
-        ctx.stroke(Path(roundedRect: box, cornerRadius: 10), with: .color(accent.opacity(0.5 * r)), lineWidth: 1)
-        label(&ctx, "Graphics 18% below others of its model", CGPoint(x: 12, y: box.minY + 9), DS.amber.opacity(r), 10, bold: true)
-        label(&ctx, "It throttled. Let it cool and take the case off.", CGPoint(x: 12, y: box.minY + 28), Forge.ink1.opacity(r), 10)
+        ctx.fill(Path(roundedRect: box, cornerRadius: 14), with: .color(Forge.surface.opacity(r)))
+        ctx.stroke(Path(roundedRect: box, cornerRadius: 14), with: .color(accent.opacity(0.5 * r)), lineWidth: 1)
+        label(&ctx, "Graphics 18% slower than others", CGPoint(x: 14, y: box.minY + 8), DS.emberText.opacity(r), 13, bold: true)
+        label(&ctx, "It got too hot. Let it cool down first.", CGPoint(x: 14, y: box.minY + 28), Forge.ink1.opacity(r), 13)
     }
 
     /** Temperature climbs; performance holds, then sags at the onset — drawn as it happens, over and over. */
@@ -449,10 +481,10 @@ private struct WelcomeArt: View {
         if sweep > onset {
             let ox = onset * size.width
             var m = Path(); m.move(to: CGPoint(x: ox, y: top)); m.addLine(to: CGPoint(x: ox, y: bottom))
-            ctx.stroke(m, with: .color(DS.amber.opacity(0.8)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-            label(&ctx, "First slowdown · 4:12", CGPoint(x: ox + 6, y: top + 2), DS.amber, 9, bold: true)
+            ctx.stroke(m, with: .color(DS.ember.opacity(0.8)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            label(&ctx, "Slows down at 4:12", CGPoint(x: ox + 6, y: top + 2), DS.emberText, 13, bold: true)
         }
-        label(&ctx, "Speed", CGPoint(x: 0, y: bottom + 12), Forge.phaseMeasured, 10, bold: true)
-        label(&ctx, "Heat level", CGPoint(x: size.width * 0.5, y: bottom + 12), DS.ember, 10, bold: true)
+        label(&ctx, "Speed", CGPoint(x: 0, y: bottom + 12), Ramp.mix(DS.teal, Forge.ink0, 0.15), 13, bold: true)
+        label(&ctx, "Temperature", CGPoint(x: size.width * 0.5, y: bottom + 12), DS.emberText, 13, bold: true)
     }
 }

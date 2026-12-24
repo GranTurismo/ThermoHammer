@@ -116,7 +116,7 @@ final class MyRunsTests: XCTestCase {
     func testTheStoreKeepsWhatTheScreenPromises() { XCTAssertEqual(MyRuns.kept, 100) }
 
     func testValidityNoteWithoutAKnownReason() {
-        XCTAssertEqual(BenchmarkResultView.validityNote(0), "Unverified.")
-        XCTAssertEqual(BenchmarkResultView.validityNote(BenchFlag.powerEvent), "Unverified: charger connected during the run.")
+        XCTAssertEqual(BenchmarkResultView.validityNote(0), "Not verified.")
+        XCTAssertEqual(BenchmarkResultView.validityNote(BenchFlag.powerEvent), "Not verified: charger connected during the run.")
     }
 }

@@ -132,7 +132,7 @@ enum ResultVerdict {
     static func screenPill(_ v: Verdict) -> String? {
         switch v.state {
         case .normal: return "Running normally"
-        case .fastest: return "Among the fastest"
+        case .fastest: return "Faster than most"
         case .below: return "Slower than usual"
         default: return v.pill
         }

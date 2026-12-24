@@ -11,8 +11,8 @@ import SwiftUI
 
 /**
  Every score on screen goes through here. The locale's grouping stays ("13,800" in English, "13’800" in Swiss German),
- but a space-like separator (fr, ru, ka …) becomes one narrow no-break space, U+202F. Space Grotesk draws that about a
- third of a digit wide; JetBrains Mono has none, so its text draws the gap as a third-size space instead (`mono`).
+ but a space-like separator (fr, ru, ka …) becomes one narrow no-break space, U+202F: about a third of a digit wide beside
+ Geist. JetBrains Mono (the dark stage) has none, so its text draws the gap as a third-size space instead (`mono`).
  */
 enum ThermoNumber {
     static let narrowSpace: Character = "\u{202F}"
@@ -45,7 +45,7 @@ enum ThermoNumber {
         normalized(s).split(separator: narrowSpace, omittingEmptySubsequences: false).map(String.init)
     }
 
-    /// A number in JetBrains Mono: `ThermoNumber.mono(13_800, size: 40)`.
+    /// A number in JetBrains Mono, for the dark stage and the shared picture: `ThermoNumber.mono(13_800, size: 40)`.
     static func mono(_ v: Int, size: CGFloat, weight: Font.Weight = .bold) -> Text {
         mono(grouped(v), size: size, weight: weight)
     }
@@ -118,7 +118,7 @@ struct FittingTitle: View {
     var minSize: CGFloat = 22
 
     private func line(_ size: CGFloat) -> some View {
-        Text(text).font(ThermoFont.display(size, weight: .bold)).tracking(-size * 0.03).foregroundColor(Forge.ink0)
+        Text(text).font(ThermoFont.display(size, weight: .semibold)).tracking(-size * 0.035).foregroundColor(Forge.ink0)
             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
     }
 
@@ -130,7 +130,7 @@ struct FittingTitle: View {
             line(maxSize - 2 * step)
             line(maxSize - 3 * step)
             line(minSize)
-            Text(text).font(ThermoFont.display(minSize, weight: .bold)).tracking(-minSize * 0.03).foregroundColor(Forge.ink0)
+            Text(text).font(ThermoFont.display(minSize, weight: .semibold)).tracking(-minSize * 0.035).foregroundColor(Forge.ink0)
                 .lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
@@ -139,27 +139,23 @@ struct FittingTitle: View {
     }
 }
 
-// MARK: - Dialog (replaces the old overlay card with corner ticks)
+// MARK: - Dialog
 
-/** A modal card over a dimmed screen: a title, a line or two, and its buttons. */
+/** A white card over a dimmed screen: a title, a line or two, and its buttons. */
 struct DSDialog<Content: View>: View {
     let title: String
-    var tint: Color = Forge.ink0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.7).ignoresSafeArea()
+            Forge.ink0.opacity(0.45).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 12) {
-                Text(title).font(ThermoFont.display(20, weight: .bold)).foregroundColor(tint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                ScreenTitle(title, size: 24)
                 content()
             }
-            .padding(20)
-            .frame(maxWidth: 360, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Forge.raised))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
+            .padding(24)
+            .frame(maxWidth: 380, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous).fill(Forge.raised))
             .padding(.horizontal, 24)
         }
         .transition(.opacity)
@@ -168,27 +164,81 @@ struct DSDialog<Content: View>: View {
 
 // MARK: - Stat tile
 
-/** A labelled number in a small card: "Stability / 81% / average ÷ start speed". */
+/** A labelled number in a small card: "Slows from / 2:11". */
 struct StatTile: View {
     let label: String
     let value: String
     var sub: String? = nil
     var color: Color = Forge.ink0
-    var valueSize: CGFloat = 24
-    /// Fill the row's height (tiles side by side stay one height); off, the tile is as tall as its words.
-    var fillsHeight = false
+    var valueSize: CGFloat = 22
+    /// A word beside the value ("31 °C fine").
+    var suffix: String? = nil
+    var suffixColor: Color = DS.teal
+    /// Whose number it is: a side's dot before the value (a comparison).
+    var marker: Color? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).bodyFont(12, weight: .medium).foregroundColor(Forge.ink2)
-            Text(value).font(ThermoFont.display(valueSize, weight: .bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
-            if let sub { Text(sub).bodyFont(12).foregroundColor(Forge.ink2).fixedSize(horizontal: false, vertical: true) }
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).dsCaption(14, color: Forge.ink1).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)            // a neighbour's label may take two lines: the values stay level
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let marker { SectionDot(color: marker, size: 10) }
+                Text(value).font(ThermoFont.display(valueSize, weight: .semibold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
+                if let suffix { Text(suffix).dsTitle(15, color: suffixColor).lineLimit(1).minimumScaleFactor(0.7) }
+            }
+            if let sub { Text(sub).dsBody(14) }
         }
-        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(DS.hair, lineWidth: 1))
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .softCard(radius: DS.tileRadius)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/** Tiles side by side, all as high as the highest; under each other when the text is set large. */
+struct TileRow<Tiles: View>: View {
+    @ViewBuilder let tiles: () -> Tiles
+    @Environment(\.dynamicTypeSize) private var type
+    var body: some View {
+        if type.isLarge { VStack(spacing: 10) { tiles() }.fixedSize(horizontal: false, vertical: true) }
+        else { HStack(spacing: 10) { tiles() }.fixedSize(horizontal: false, vertical: true) }
+    }
+}
+
+// MARK: - Where a run stands with the rankings
+
+/**
+ A finished run's place, as a card's first row: on the rankings, being added, will be added when online, or not added, with the
+ reason under it and, where one tap adds it, "Add it".
+ */
+struct RankStatusRow: View {
+    enum Mark { case done, waiting, off, busy }
+    let mark: Mark
+    let text: String
+    var note: String? = nil
+    var error: String? = nil
+    var enabled = true
+    var onAdd: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
+                if mark == .busy {
+                    ProgressView().tint(DS.mint).frame(width: 40, height: 40).background(Circle().fill(DS.tint(DS.teal)))
+                } else {
+                    IconCircle(systemName: mark == .done ? "checkmark" : mark == .waiting ? "clock" : "minus", color: mark == .done ? DS.teal : Forge.ink1)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(text).dsTitle(17).fixedSize(horizontal: false, vertical: true)
+                    if let note { Text(note).dsBody(15) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let onAdd { Button("Add it", action: onAdd).buttonStyle(SmallButtonStyle()).fixedSize().disabled(!enabled) }
+            }
+            if let error { Text(error).dsBody(15, color: DS.emberText).padding(.leading, 54) }
+        }
+        .padding(.horizontal, DS.pad).padding(.vertical, 12)
+        .frame(minHeight: 68)
     }
 }
 
@@ -219,9 +269,9 @@ struct SpeedSeries {
 }
 
 /**
- The stress chart every view uses: % of start speed (100 % dashed) over the run, one line per series, the x axis in
- minutes over the longest series. Optionally the heat level as a dashed ember step line and a first-slowdown marker.
- `scale` enlarges type and strokes together (the share image, the presentation).
+ A heat test's speed as % of its start speed (100 % dashed) over the run, one line per series, the x axis in minutes over the
+ longest series. Optionally the heat level as a dashed orange step line and a first-slowdown marker. `stage`: on the dark ground
+ of the shared picture and the presentation, where `scale` enlarges type and strokes together.
  */
 struct SpeedChart: View {
     let series: [SpeedSeries]
@@ -229,10 +279,16 @@ struct SpeedChart: View {
     var heat: [(t: Double, level: Int)] = []
     var markerSec: Int? = nil
     var scale: CGFloat = 1
+    var stage = false
 
     private var lowest: Double {
         let m = series.flatMap { $0.points.map(\.pct) }.min() ?? 100
         return Swift.max(0, Swift.min(50, ((m - 5) / 25).rounded(.down) * 25))
+    }
+
+    private var quiet: Color { stage ? ForgeStage.ink2 : Forge.ink1 }
+    private func label(_ s: String, bold: Bool = false) -> Text {
+        Text(s).font(stage ? ThermoFont.mono(9 * scale) : ThermoFont.fixed(13, weight: bold ? .semibold : .medium))
     }
 
     var body: some View {
@@ -240,25 +296,22 @@ struct SpeedChart: View {
         let top: Double = 110, bottom = lowest
         VStack(spacing: 6 * scale) {
             Canvas { ctx, size in
+                let plot = stage ? size.width : size.width - 46      // on white the scale stands beside the lines, not on them
                 func y(_ v: Double) -> CGFloat { CGFloat((top - Swift.max(bottom, Swift.min(top, v))) / (top - bottom)) * size.height }
-                func x(_ t: Double) -> CGFloat { CGFloat(Swift.min(1, Swift.max(0, t / span))) * size.width }
+                func x(_ t: Double) -> CGFloat { CGFloat(Swift.min(1, Swift.max(0, t / span))) * plot }
                 // grid: 100 % dashed, every 25 % below it
                 var g = 100.0
                 while g >= bottom {
-                    var p = Path(); p.move(to: CGPoint(x: 0, y: y(g))); p.addLine(to: CGPoint(x: size.width, y: y(g)))
-                    ctx.stroke(p, with: .color(g == 100 ? Forge.ink2.opacity(0.7) : DS.divider),
+                    let gy = Swift.min(y(g), size.height - 0.5)
+                    var p = Path(); p.move(to: CGPoint(x: 0, y: gy)); p.addLine(to: CGPoint(x: plot, y: gy))
+                    ctx.stroke(p, with: .color(g == 100 ? quiet.opacity(0.6) : stage ? ForgeStage.divider : DS.divider),
                                style: StrokeStyle(lineWidth: Swift.max(1, scale * 0.8), dash: g == 100 ? [4 * scale, 3 * scale] : []))
-                    ctx.draw(Text("\(Int(g))%").font(ThermoFont.mono(9 * scale)).foregroundColor(Forge.ink2),
-                             at: CGPoint(x: 2, y: y(g) - 7 * scale), anchor: .leading)
+                    if stage {
+                        ctx.draw(label("\(Int(g))%").foregroundColor(quiet), at: CGPoint(x: 2, y: gy - 7 * scale), anchor: .leading)
+                    } else {
+                        ctx.draw(label("\(Int(g))%").foregroundColor(quiet), at: CGPoint(x: size.width, y: Swift.min(gy, size.height - 8)), anchor: .trailing)
+                    }
                     g -= 25
-                }
-                if let s = markerSec {
-                    let px = x(Double(s))
-                    var p = Path(); p.move(to: CGPoint(x: px, y: 0)); p.addLine(to: CGPoint(x: px, y: size.height))
-                    ctx.stroke(p, with: .color(DS.amber.opacity(0.8)), style: StrokeStyle(lineWidth: scale, dash: [4 * scale, 3 * scale]))
-                    ctx.draw(Text("first slowdown \(StressCurve.mmss(s))").font(ThermoFont.mono(9 * scale)).foregroundColor(DS.amber),
-                             at: CGPoint(x: Swift.min(px + 4 * scale, size.width - 4), y: size.height - 6 * scale),
-                             anchor: px > size.width * 0.6 ? .trailing : .leading)
                 }
                 if heat.count > 1, heat.contains(where: { $0.level > 0 }) {
                     // cool at the bottom, very hot near the top
@@ -267,7 +320,7 @@ struct SpeedChart: View {
                         let pt = CGPoint(x: x(h.t), y: size.height - CGFloat(h.level) / 3 * size.height * 0.9 - 2)
                         if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
                     }
-                    ctx.stroke(p, with: .color(DS.ember), style: StrokeStyle(lineWidth: 1.5 * scale, dash: [5 * scale, 3 * scale]))
+                    ctx.stroke(p, with: .color(stage ? ForgeStage.ember : DS.ember), style: StrokeStyle(lineWidth: 1.5 * scale, dash: [5 * scale, 3 * scale]))
                 }
                 for s in series where s.points.count > 1 {
                     var p = Path()
@@ -275,16 +328,29 @@ struct SpeedChart: View {
                         let pt = CGPoint(x: x(v.t), y: y(v.pct))
                         if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
                     }
-                    ctx.stroke(p, with: .color(s.color), style: StrokeStyle(lineWidth: 2 * scale, lineCap: .round, lineJoin: .round))
+                    ctx.stroke(p, with: .color(s.color), style: StrokeStyle(lineWidth: (stage ? 2 : 2.5) * scale, lineCap: .round, lineJoin: .round))
+                    if !stage, let end = s.points.last {                 // where this run ended
+                        let c = CGPoint(x: x(end.t), y: y(end.pct))
+                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(s.color))
+                    }
+                }
+                if let s = markerSec {
+                    let px = x(Double(s)), c = stage ? ForgeStage.amber : DS.emberText
+                    var p = Path(); p.move(to: CGPoint(x: px, y: 0)); p.addLine(to: CGPoint(x: px, y: size.height))
+                    ctx.stroke(p, with: .color(c.opacity(0.8)), style: StrokeStyle(lineWidth: Swift.max(1, scale), dash: [4 * scale, 3 * scale]))
+                    ctx.draw(label(stage ? "first slowdown \(StressCurve.mmss(s))" : "Slows from \(StressCurve.mmss(s))", bold: true).foregroundColor(c),
+                             at: CGPoint(x: px > plot * 0.6 ? px - 6 * scale : px + 6 * scale, y: size.height - (stage ? 6 : 10) * scale),
+                             anchor: px > plot * 0.6 ? .trailing : .leading)
                 }
             }
             HStack {
-                Text("0 min")
+                Text(stage ? "0 min" : "Start")
                 Spacer()
                 if span >= 120 { Text(Self.timeLabel(span / 2)); Spacer() }
                 Text(Self.timeLabel(span))
             }
-            .font(ThermoFont.mono(10 * scale)).foregroundColor(Forge.ink2)
+            .font(stage ? ThermoFont.mono(10 * scale) : ThermoFont.fixed(13)).foregroundColor(quiet)
+            .padding(.trailing, stage ? 0 : 46)
         }
     }
 }
@@ -302,13 +368,12 @@ struct LegendItem: View {
     let color: Color
     let label: String
     var dashed = false
-    var scale: CGFloat = 1
     var body: some View {
-        HStack(spacing: 6 * scale) {
-            Path { p in p.move(to: CGPoint(x: 0, y: 4 * scale)); p.addLine(to: CGPoint(x: 16 * scale, y: 4 * scale)) }
-                .stroke(color, style: StrokeStyle(lineWidth: 2 * scale, dash: dashed ? [4 * scale, 3 * scale] : []))
-                .frame(width: 16 * scale, height: 8 * scale)
-            Text(label).font(ThermoFont.mono(11 * scale)).foregroundColor(Forge.ink1).lineLimit(1)
+        HStack(spacing: 8) {
+            Path { p in p.move(to: CGPoint(x: 0, y: 4)); p.addLine(to: CGPoint(x: 18, y: 4)) }
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: dashed ? [4, 4] : []))
+                .frame(width: 18, height: 8)
+            Text(label).dsCaption(14, color: Forge.ink1).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

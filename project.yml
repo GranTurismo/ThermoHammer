@@ -113,14 +113,17 @@ targets:
       INFOPLIST_KEY_CFBundleDisplayName: "ThermoHammer"
       INFOPLIST_KEY_CFBundleName: "ThermoHammer"
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIUserInterfaceStyle: Light          # the launch screen matches the light app when iOS is dark; the test stages ask for dark themselves
       INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
       INFOPLIST_KEY_UIAppFonts:
         - "Fonts/jetbrainsmono_regular.ttf"
         - "Fonts/jetbrainsmono_medium.ttf"
         - "Fonts/jetbrainsmono_bold.ttf"
         - "Fonts/jetbrainsmono_extrabold.ttf"
-        - "Fonts/spacegrotesk_500.ttf"
-        - "Fonts/spacegrotesk_700.ttf"
+        - "Fonts/geist_400.ttf"
+        - "Fonts/geist_500.ttf"
+        - "Fonts/geist_600.ttf"
+        - "Fonts/geist_700.ttf"
       # iPhone: portrait. iPad: every orientation and multitasking — which is also what gives the app a resizable
       # desktop window on a Mac (a full-screen, portrait-only iPad app gets a fixed phone-shaped one there)
       INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone:

@@ -1,20 +1,17 @@
 import SwiftUI
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The stress run's two dialogs: a stopped run, and a submit with no internet.
+// The heat test's two end screens: a stopped run, and a finished one with no internet.
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct AbortOverlay: View {
     let elapsed: TimeInterval
     let onDismiss: () -> Void
     var body: some View {
-        DSDialog(title: "Run stopped", tint: DS.amber) {
-            Text("\(StressCurve.mmss(Int(elapsed))) was recorded. It's kept on this \(DS.deviceNoun), marked as a short run.")
-                .dsBody(15)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("OK", action: onDismiss).buttonStyle(PrimaryButtonStyle(height: 50))
+        MessageScreen(symbol: "stop.fill", color: Forge.ink1, title: "The heat test stopped",
+                      text: "\(StressCurve.mmss(Int(elapsed))) was recorded. It's kept on this \(DS.deviceNoun), marked as a short run.") {
+            Button("OK", action: onDismiss).buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
-                .padding(.top, 4)
         }
     }
 }
@@ -23,15 +20,11 @@ struct ConnectionOverlay: View {
     let onRetry: () -> Void
     let onDismiss: () -> Void
     var body: some View {
-        DSDialog(title: "No internet connection") {
-            Text("Turn on Wi-Fi or mobile data to submit this result. Until then it's saved on this \(DS.deviceNoun): submit it from the rankings when you're online.")
-                .dsBody(15)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button("Later", action: onDismiss).buttonStyle(SecondaryButtonStyle(height: 50, radius: 14))
-                Button("Try again", action: onRetry).buttonStyle(PrimaryButtonStyle(height: 50))
-            }
-            .padding(.top, 4)
+        MessageScreen(symbol: "checkmark", color: DS.teal, title: "Your heat test is done",
+                      text: "You're offline. Turn on Wi-Fi or mobile data now to add it to the rankings, or keep it on this \(DS.deviceNoun) and add it later.") {
+            Button("I turned it on", action: onRetry).buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+            Button("Add it later", action: onDismiss).buttonStyle(QuietButtonStyle())
         }
     }
 }

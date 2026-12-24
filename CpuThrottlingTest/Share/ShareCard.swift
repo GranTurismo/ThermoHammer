@@ -15,16 +15,8 @@ struct SectionScore: Identifiable, Equatable {
     let points: Int
     var id: String { key }
 
-    /// The app's colour for each section (the result screen's).
-    var color: Color {
-        switch key {
-        case "cpu": return BenchColor.cpu
-        case "mem": return BenchColor.mem
-        case "gpu": return Forge.phaseCalibration
-        case "ai": return BenchColor.ai
-        default: return Forge.phaseMeasured
-        }
-    }
+    /// The section's bright colour: the cards are drawn on the dark stage.
+    var color: Color { DS.stageSectionColor(key) }
 
     /// CPU, MEM, GPU, UX, AI — the sections this run has.
     static func of(_ r: BenchmarkResult) -> [SectionScore] {
@@ -97,7 +89,7 @@ struct StressCard {
     /// The curve as a chart series: its points evenly spread over the run.
     var series: SpeedSeries {
         let n = curve.count
-        return SpeedSeries(color: DS.teal, points: curve.enumerated().map { (t: n > 1 ? Double($0.offset) / Double(n - 1) * durationS : 0, pct: $0.element) })
+        return SpeedSeries(color: ForgeStage.teal, points: curve.enumerated().map { (t: n > 1 ? Double($0.offset) / Double(n - 1) * durationS : 0, pct: $0.element) })
     }
     /// What the chart's time axis spans: the test's length ("5 min", not the last sample's 4:59), or more if it ran longer.
     var span: Double { max(durationS, Double(minutes * 60)) }
@@ -152,23 +144,23 @@ struct ShareCardView: View {
             HStack(spacing: 18) {
                 Image("HammerMark").resizable().interpolation(.high).frame(width: 64, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                Text("ThermoHammer").font(ThermoFont.display(40, weight: .bold)).foregroundColor(Forge.ink0)
+                Text("ThermoHammer").font(ThermoFont.display(40, weight: .bold)).foregroundColor(ForgeStage.ink0)
                 Spacer()
                 if card.verified {
                     HStack(spacing: 10) {
                         Image(systemName: "checkmark.seal.fill").font(.system(size: 26, weight: .bold))
                         Text("Verified").font(ThermoFont.display(28, weight: .bold))
                     }
-                    .foregroundColor(DS.teal)
+                    .foregroundColor(ForgeStage.teal)
                     .padding(.horizontal, 22).padding(.vertical, 10)
-                    .background(Capsule().fill(DS.teal.opacity(0.12)))
-                    .overlay(Capsule().stroke(DS.teal.opacity(0.45), lineWidth: 2))
+                    .background(Capsule().fill(ForgeStage.teal.opacity(0.12)))
+                    .overlay(Capsule().stroke(ForgeStage.teal.opacity(0.45), lineWidth: 2))
                 }
             }
-            Text(card.device).font(ThermoFont.display(72, weight: .bold)).tracking(-2).foregroundColor(Forge.ink0)
+            Text(card.device).font(ThermoFont.display(72, weight: .bold)).tracking(-2).foregroundColor(ForgeStage.ink0)
                 .lineLimit(2).minimumScaleFactor(0.6)
                 .padding(.top, 56)
-            Text(card.subline).font(ThermoFont.mono(30)).foregroundColor(Forge.ink1).lineLimit(1).minimumScaleFactor(0.6)
+            Text(card.subline).font(ThermoFont.mono(30)).foregroundColor(ForgeStage.ink1).lineLimit(1).minimumScaleFactor(0.6)
                 .padding(.top, 8)
             switch card {
             case .benchmark(let b): benchmark(b)
@@ -179,13 +171,13 @@ struct ShareCardView: View {
         }
         .padding(72)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(Forge.bg)
+        .background(ForgeStage.bg)
     }
 
     @ViewBuilder private func benchmark(_ b: BenchmarkCard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let line = b.pill ?? b.headline {
-                let c = b.pill == nil ? DS.teal : DS.tone(b.pillTone)
+                let c = b.pill == nil ? ForgeStage.teal : DS.stageTone(b.pillTone)
                 HStack(spacing: 14) {
                     Circle().fill(c).frame(width: 16, height: 16)
                     Text(line).font(ThermoFont.display(34, weight: .bold)).foregroundColor(c).lineLimit(1).minimumScaleFactor(0.6)
@@ -196,8 +188,8 @@ struct ShareCardView: View {
                 .padding(.top, 44)
             }
             HStack(alignment: .lastTextBaseline, spacing: 20) {
-                ThermoNumber.mono(b.total, size: 168).foregroundColor(Forge.ink0).lineLimit(1).minimumScaleFactor(0.5)
-                Text("points").font(ThermoFont.display(44)).foregroundColor(Forge.ink1)
+                ThermoNumber.mono(b.total, size: 168).foregroundColor(ForgeStage.ink0).lineLimit(1).minimumScaleFactor(0.5)
+                Text("points").font(ThermoFont.display(44)).foregroundColor(ForgeStage.ink1)
             }
             .padding(.top, 36)
             SectionBars(sections: b.sections, nameSize: 34, valueSize: 36, barHeight: 18, spacing: 26, nameWidth: 290, valueWidth: 170)
@@ -207,19 +199,19 @@ struct ShareCardView: View {
 
     @ViewBuilder private func stress(_ s: StressCard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(s.headline).font(ThermoFont.display(56, weight: .bold)).tracking(-1.5).foregroundColor(Forge.ink0)
+            Text(s.headline).font(ThermoFont.display(56, weight: .bold)).tracking(-1.5).foregroundColor(ForgeStage.ink0)
                 .lineLimit(2).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 36)
-            SpeedChart(series: [s.series], durationS: s.span, markerSec: s.onsetSec, scale: 2.4)
+            SpeedChart(series: [s.series], durationS: s.span, markerSec: s.onsetSec, scale: 2.4, stage: true)
                 .frame(height: 290)
                 .padding(32)
-                .background(RoundedRectangle(cornerRadius: 36).fill(Forge.surface))
-                .overlay(RoundedRectangle(cornerRadius: 36).stroke(DS.hair, lineWidth: 2))
+                .background(RoundedRectangle(cornerRadius: 36).fill(ForgeStage.surface))
+                .overlay(RoundedRectangle(cornerRadius: 36).stroke(ForgeStage.hair, lineWidth: 2))
                 .padding(.top, 32)
             HStack(spacing: 24) {
-                tile("Stability", "\(Int(s.capacity.rounded()))%", Forge.ink0)
-                tile("First slowdown", s.slowdownText, s.onsetSec == nil ? DS.teal : DS.amber)
-                tile("Length", "\(s.minutes) min", Forge.ink0)
+                tile("Stability", "\(Int(s.capacity.rounded()))%", ForgeStage.ink0)
+                tile("First slowdown", s.slowdownText, s.onsetSec == nil ? ForgeStage.teal : ForgeStage.amber)
+                tile("Length", "\(s.minutes) min", ForgeStage.ink0)
             }
             .padding(.top, 28)
         }
@@ -227,13 +219,13 @@ struct ShareCardView: View {
 
     private func tile(_ label: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label).font(ThermoFont.display(28, weight: .bold)).foregroundColor(Forge.ink1).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(ThermoFont.display(28, weight: .bold)).foregroundColor(ForgeStage.ink1).lineLimit(1).minimumScaleFactor(0.7)
             ThermoNumber.mono(value, size: 56).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(28)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 32).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 32).stroke(DS.hair, lineWidth: 2))
+        .background(RoundedRectangle(cornerRadius: 32).fill(ForgeStage.surface))
+        .overlay(RoundedRectangle(cornerRadius: 32).stroke(ForgeStage.hair, lineWidth: 2))
     }
 
     private var challengeTotal: String? {
@@ -245,8 +237,8 @@ struct ShareCardView: View {
         HStack(alignment: .bottom, spacing: 32) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(ShareLinks.challengeLine(noun: ShareService.noun, total: challengeTotal)).font(ThermoFont.display(42, weight: .bold))
-                    .foregroundColor(Forge.ink0).lineLimit(2).minimumScaleFactor(0.7)
-                Text(ShareLinks.display(card.url)).font(ThermoFont.mono(30, weight: .bold)).foregroundColor(DS.teal)
+                    .foregroundColor(ForgeStage.ink0).lineLimit(2).minimumScaleFactor(0.7)
+                Text(ShareLinks.display(card.url)).font(ThermoFont.mono(30, weight: .bold)).foregroundColor(ForgeStage.teal)
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -257,7 +249,7 @@ struct ShareCardView: View {
             }
         }
         .padding(.top, 28)
-        .overlay(Rectangle().fill(DS.hair).frame(height: 2), alignment: .top)
+        .overlay(Rectangle().fill(ForgeStage.hair).frame(height: 2), alignment: .top)
     }
 }
 
@@ -281,19 +273,19 @@ struct SectionBars: View {
                 HStack(spacing: nameSize * 0.6) {
                     HStack(spacing: nameSize * 0.4) {
                         Circle().fill(s.color).frame(width: nameSize * 0.45, height: nameSize * 0.45)
-                        Text(DS.sectionName(s.key)).font(ThermoFont.display(nameSize, weight: .medium)).foregroundColor(Forge.ink1)
+                        Text(DS.sectionName(s.key)).font(ThermoFont.display(nameSize, weight: .medium)).foregroundColor(ForgeStage.ink1)
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(width: nameWidth, alignment: .leading)
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Forge.ink0.opacity(0.06))
+                            Capsule().fill(ForgeStage.ink0.opacity(0.06))
                             Capsule().fill(s.color)
                                 .frame(width: max(barHeight, g.size.width * CGFloat(min(1, Double(s.points) / top))))
                         }
                     }
                     .frame(height: barHeight)
-                    ThermoNumber.mono(s.points, size: valueSize).foregroundColor(Forge.ink0)
+                    ThermoNumber.mono(s.points, size: valueSize).foregroundColor(ForgeStage.ink0)
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(width: valueWidth, alignment: .trailing)
                 }

@@ -1,10 +1,9 @@
 import SwiftUI
 
 /**
- My phone (MyPhone.dc.html): this device (model, OS and chip, and its cores and RAM), its scores (a sparkline, the best,
- the latest runs, each tappable for its sections), and the switch that shares results with the rankings. Below them what
- the last OS update changed, the heat test before and after an update, the phone check, and the rest of the runs.
- On a Mac or an iPad the title says "My Mac" / "My iPad".
+ My iPhone: this device (model, OS and chip, and its cores and RAM), its scores (a line over time, the best, the latest runs,
+ each tappable for its sections), what the last OS update changed, the heat test before and after an update, the switch that
+ shares results with the rankings and the phone check. On a Mac or an iPad the title says "My Mac" / "My iPad".
  */
 struct MyPhoneScreen<StressUpdate: View>: View {
     let onRunBenchmark: () -> Void
@@ -15,7 +14,7 @@ struct MyPhoneScreen<StressUpdate: View>: View {
     @ObservedObject private var network = NetworkMonitor.shared
     @Environment(\.openURL) private var openURL
     @State private var open: UUID?                  // the run whose sections are showing
-    @State private var showAllRuns = false
+    @State var showAllRuns = false               // not private: screenshot tests open it
     @State private var submittingId: UUID?
     @State private var note: (id: UUID, text: String)?   // what a run's submit answered
 
@@ -28,24 +27,27 @@ struct MyPhoneScreen<StressUpdate: View>: View {
     var body: some View {
         let h = history
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                ScreenTitle("My \(DS.deviceNoun)", size: 32)
-                    .padding(.top, 8)
+            VStack(alignment: .leading, spacing: 12) {
+                ScreenTitle("My \(DS.deviceNoun)", size: 34)
+                    .padding(.top, 14).padding(.leading, 4)
                 deviceCard
                 if h.rows.isEmpty { empty } else { scoresCard(h) }
-                AutoSendSettingRow()
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(MyRuns.footnotes(h, device: DS.deviceNoun), id: \.self) { Text($0).dsBody(14) }
+                }
+                .padding(.horizontal, 4)
                 if !h.rows.isEmpty { updateCard }
                 stressUpdate()
-                MoreRow(symbol: "checkmark.shield.fill", color: DS.ice, title: "Phone check",
-                        sub: "A verified report for a buyer, with a QR code", action: onPhoneCheck)
-                    .padding(.horizontal, 14)
-                    .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(MyRuns.footnotes(h, device: ShareService.noun), id: \.self) { Text($0).dsBody(12, color: Forge.ink2) }
+                VStack(spacing: 0) {
+                    AutoSendSettingRow()
+                    RowDivider()
+                    ListRow(symbol: "checkmark.shield", color: DS.ice, title: DS.checkName,
+                            sub: "A verified report for selling this \(DS.deviceNoun)", action: onPhoneCheck)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+                .softCard()
             }
-            .padding(.horizontal, DS.pad).padding(.bottom, 24)
+            .padding(.horizontal, DS.pad).padding(.bottom, DS.tabBarSpace)
             .frame(maxWidth: Forge.columnWidth)
             .frame(maxWidth: .infinity)
         }
@@ -58,25 +60,20 @@ struct MyPhoneScreen<StressUpdate: View>: View {
         let shown = DeviceTitle.shown(model)
         let os = LeaderboardService.osLabel(LeaderboardService.osPlatform, UIDevice.current.systemVersion)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(shown.title).font(ThermoFont.display(22, weight: .bold)).tracking(-0.2).foregroundColor(Forge.ink0)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text([shown.code, os, BenchmarkUpload.chipName()].compactMap { $0 }.joined(separator: " · "))
-                .bodyFont(14).foregroundColor(Forge.ink1).fixedSize(horizontal: false, vertical: true)
-            HardwareRows(rows: DeviceSpecs.current?.rows ?? []).padding(.top, 8)
+            Text(shown.title).dsH1(24).accessibilityAddTraits(.isHeader)
+            Text([shown.code, os, BenchmarkUpload.chipName()].compactMap { $0 }.joined(separator: " · ")).dsBody(15)
+            HardwareRows(rows: DeviceSpecs.current?.rows ?? []).padding(.top, 10)
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
+        .padding(.horizontal, DS.pad).padding(.top, DS.pad).padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+        .softCard()
     }
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("No scores yet").bodyFont(16, weight: .semibold).foregroundColor(Forge.ink0)
-            Text("Run the speed test and every result lands here, so you can see how this \(DS.deviceNoun) changes over time and after updates.")
-                .dsBody(14)
-            Button("Start the speed test", action: onRunBenchmark).buttonStyle(PrimaryButtonStyle())
+            Text("No speed tests on this \(DS.deviceNoun) yet").dsTitle(17).fixedSize(horizontal: false, vertical: true)
+            Text("Each test is kept here, so you can see how the \(DS.deviceNoun) changes over time and after system updates.").dsBody(15)
+            Button("Start the speed test", action: onRunBenchmark).buttonStyle(PrimaryButtonStyle()).padding(.top, 4)
         }
         .dsCard()
     }
@@ -86,130 +83,137 @@ struct MyPhoneScreen<StressUpdate: View>: View {
     private func scoresCard(_ h: MyRuns.History) -> some View {
         let all = h.rows
         let rows = showAllRuns ? all : Array(all.prefix(latestShown))
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Your scores").bodyFont(15, weight: .semibold).foregroundColor(Forge.ink0)
-                    .accessibilityAddTraits(.isHeader)
+                Text("Your scores").dsTitle(17).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if let best = h.best { Text("Best \(DS.points(best.score))").bodyFont(14, weight: .bold).foregroundColor(DS.teal) }
+                if let best = h.best { Text("Best \(DS.points(best.score))").dsTitle(16, color: DS.teal) }
             }
-            if all.count >= 2 { ScoreSparkline(history: h).padding(.top, 4) }
+            .padding(.bottom, 8)
+            if all.count >= 2 { ScoreSparkline(history: h) }
             ForEach(rows) { runRow($0) }
             if all.count > latestShown {
-                Rectangle().fill(DS.divider).frame(height: 1)
+                RowDivider(inset: 0)
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { showAllRuns.toggle() }
                 } label: {
-                    Text(showAllRuns ? "Show only the latest" : "All \(all.count) runs").bodyFont(14, weight: .semibold).foregroundColor(DS.teal)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Text(showAllRuns ? "Show only the latest" : "All \(all.count) runs").dsTitle(16, color: DS.teal)
+                        .frame(maxWidth: .infinity, minHeight: 52)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 4)
+        .padding(.horizontal, DS.pad).padding(.top, DS.pad).padding(.bottom, all.count > latestShown ? 4 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Forge.surface))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.hair, lineWidth: 1))
+        .softCard()
     }
 
-    /// One run: its date, its score and whether it is in the rankings; a tap shows its sections.
+    /// One run: its date, its score and whether it is in the rankings (or the button that adds it); a tap shows its sections.
     private func runRow(_ row: MyRuns.Row) -> some View {
         let r = row.record
         let isOpen = open == r.id
+        let day = Text(r.timestamp.formatted(.dateTime.month(.abbreviated).day()))
+        let score = Text(DS.points(r.score)).font(ThermoFont.number(18, weight: .semibold)).foregroundColor(Forge.ink0).lineLimit(1).fixedSize()
         return VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(DS.divider).frame(height: 1)
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { open = isOpen ? nil : r.id }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(r.timestamp.formatted(.dateTime.month(.abbreviated).day())).bodyFont(14).foregroundColor(Forge.ink1)
-                        .frame(width: 60, alignment: .leading)
-                    Text(DS.points(r.score)).font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    Spacer(minLength: 4)
-                    switch row.status {
-                    case .submitted: ConditionChip(text: "In the rankings", kind: .good)
-                    case .notSubmitted: ConditionChip(text: r.complete ? "Only on this \(DS.deviceNoun)" : "Incomplete")
-                    case .unverified: ConditionChip(text: "Unverified", kind: .attention)
+            RowDivider(inset: 0)
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { open = isOpen ? nil : r.id }
+                } label: {
+                    ViewThatFits(in: .horizontal) {       // the date over the score when a line is too short for both
+                        HStack(spacing: 8) { day.dsBody(15).lineLimit(1).frame(minWidth: 64, alignment: .leading); score }
+                        VStack(alignment: .leading, spacing: 2) { day.dsBody(15); score }.padding(.vertical, 8)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(isOpen ? "Hides its sections" : "Shows its sections")
+                if row.canSubmit && submittingId == r.id {
+                    ProgressView().tint(DS.mint).padding(.horizontal, 12)
+                } else if row.canSubmit && network.isConnected {
+                    Button("Add to rankings") { submit(r) }.buttonStyle(SmallButtonStyle())
+                } else {
+                    status(row)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(isOpen ? "Hides its sections" : "Shows its sections")
-            if isOpen { details(row).padding(.bottom, 12) }
+            if isOpen { details(row).padding(.bottom, 14) }
+            else if let note, note.id == r.id { Text(note.text).dsBody(14).padding(.bottom, 12) }
+        }
+    }
+
+    @ViewBuilder private func status(_ row: MyRuns.Row) -> some View {
+        switch row.status {
+        case .submitted: ConditionChip(text: "In the rankings", kind: .good)
+        case .notSubmitted: ConditionChip(text: row.record.complete ? "Only on this \(DS.deviceNoun)" : "Incomplete")
+        case .unverified: ConditionChip(text: "Not verified", kind: .attention)
         }
     }
 
     @ViewBuilder private func details(_ row: MyRuns.Row) -> some View {
         let r = row.record
+        let top = max(BenchmarkScore.refPoints * 1.5, Double(r.sectionScores.values.max() ?? 0))
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(DS.sectionKeys, id: \.self) { key in
-                if let p = r.sectionScores[key] { ReferenceRow(key: key, points: p) }
+            VStack(spacing: 0) {
+                ForEach(DS.sectionKeys, id: \.self) { key in
+                    if let p = r.sectionScores[key] { SectionBarRow(key: key, points: p, plain: Double(p) / top) }
+                }
             }
+            .padding(.horizontal, 14).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Forge.inset))
             Text(["\(osName) \(r.osVersion ?? "")".trimmingCharacters(in: .whitespaces), r.osBuild, r.gpuName.isEmpty ? nil : r.gpuName]
                     .compactMap { $0 }.filter { !$0.isEmpty && $0 != osName }.joined(separator: " · "))
-                .bodyFont(12).foregroundColor(Forge.ink2)
+                .dsBody(14)
             if r.validityFlags & BenchFlag.envCapped != 0 { ConditionChip(text: "Low Power Mode", kind: .attention) }
             if r.validityFlags != 0 {
-                Text(BenchmarkResultView.validityNote(r.validityFlags) + " Only verified runs go to the rankings.").dsBody(13, color: DS.amber)
+                Text(BenchmarkResultView.validityNote(r.validityFlags) + " Only verified runs go to the rankings.").dsBody(14, color: DS.amber)
             }
-            if row.canSubmit && submittingId == r.id {
-                ProgressView().tint(DS.teal)
-            } else if row.canSubmit && network.isConnected {
-                Button("Add to the rankings") { submit(r) }
-                    .buttonStyle(SecondaryButtonStyle(height: 44, color: DS.teal, radius: 14, fontSize: 14))
-            } else if row.canSubmit {
-                Text("Not on the rankings yet. Go online to add it.").dsBody(13, color: DS.amber)
-            } else if row.status == .notSubmitted {
+            if row.canSubmit && !network.isConnected {
+                Text("Not in the rankings yet. Go online to add it.").dsBody(14, color: DS.amber)
+            } else if row.status == .notSubmitted && !row.canSubmit {
                 // iOS sends only complete runs (every section ran), as the result screen and the leaderboard do
-                Text("Not every section finished, so this run can't go to the rankings.").dsBody(13)
+                Text("Not every section finished, so this run can't go to the rankings.").dsBody(14)
             } else if r.submitted, let id = r.serverId, let url = URL(string: ShareLinks.run(id)) {
-                Button("Open its page") { openURL(url) }
-                    .buttonStyle(SecondaryButtonStyle(height: 44, color: DS.teal, radius: 14, fontSize: 14))
+                Button("Open its page") { openURL(url) }.buttonStyle(SmallButtonStyle())
             }
-            if let note, note.id == r.id { Text(note.text).dsBody(13) }
+            if let note, note.id == r.id { Text(note.text).dsBody(14) }
         }
     }
 
     /// "What iOS 26.4 changed": the update-impact comparison (before vs after the update), Overall then the sections;
-    /// before there is a run on the new version, the update itself and Re-test. Home's update banner opens this.
+    /// before there is a run on the new version, the update itself and Re-test. The Test tab's update banner opens this.
     @ViewBuilder private var updateCard: some View {
         let insight = BenchmarkUpdateImpact.insight(history: store.records, deviceModel: model,
                                                     osVersion: UIDevice.current.systemVersion, osBuild: StressEngine.osBuild())
         if case .prompt(let p)? = insight {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(p.last.osVersion == p.nowOsVersion
                      ? "\(osName) \(p.nowOsVersion) (\(p.nowOsBuild ?? "new build")) is new since your last test"
                      : "\(osName) \(p.nowOsVersion) is new since your last test")
-                    .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .dsTitle(17).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text("Your last speed test: \(DS.points(p.last.score)) points · \(p.last.timestamp.formatted(.dateTime.day().month(.abbreviated))), on \(osName) \(p.last.osVersion ?? "?")"
                      + (p.last.osVersion == p.nowOsVersion ? p.last.osBuild.map { " (\($0))" } ?? "" : "")
                      + ". Run it again to see what the update changed.")
-                    .dsBody(13)
-                Button("Re-test", action: onRunBenchmark)
-                    .buttonStyle(SecondaryButtonStyle(height: 48, color: DS.amber, radius: 14, fontSize: 15))
+                    .dsBody(15)
+                Button("Re-test", action: onRunBenchmark).buttonStyle(SmallButtonStyle(color: DS.amber)).padding(.top, 2)
             }
-            .dsCard(padding: 18, fill: DS.amber.opacity(0.06), border: DS.amber.opacity(0.35))
+            .dsCard()
         }
         if case .comparison(let c)? = insight {
-            let rows: [(String, String?, Double)] = [("Overall", nil, c.delta)] + c.sections.map { (DS.sectionName($0.key), $0.key, $0.delta) }
-            let scale = Int((rows.map { abs($0.2) }.max() ?? 0.1) * 100)
             VStack(alignment: .leading, spacing: 6) {
                 Text("What \(osName) \(c.after.latest.osVersion ?? UIDevice.current.systemVersion) changed")
-                    .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
+                    .dsTitle(17).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text("Median of \(c.before.runs.count) \(c.before.runs.count == 1 ? "run" : "runs") before the update vs \(c.after.runs.count) after. Under 3% is noise.")
-                    .dsBody(13, color: Forge.ink2).padding(.bottom, 4)
-                ForEach(rows, id: \.0) { label, key, delta in
-                    let pct = Int((delta * 100).rounded())
-                    DivergingRow(label: label, dot: key.map(DS.sectionColor), percent: pct,
-                                 text: pct > 0 ? "+\(pct)%" : pct < 0 ? "\u{2212}\(abs(pct))%" : "0%", scale: scale, bold: key == nil)
+                Text("Based on \(c.before.runs.count) \(c.before.runs.count == 1 ? "run" : "runs") before the update and \(c.after.runs.count) after. Under 3% is normal variation.")
+                    .dsBody(15).padding(.bottom, 4)
+                VStack(spacing: 0) {
+                    SectionBarRow(key: "", points: Int(c.after.median.rounded()), label: "Overall", diff: Int((c.delta * 100).rounded()))
+                    ForEach(c.sections, id: \.key) { s in
+                        SectionBarRow(key: s.key, points: Int(s.after.rounded()), diff: Int((s.delta * 100).rounded()))
+                    }
                 }
             }
             .dsCard()
@@ -248,13 +252,13 @@ private struct ScoreSparkline: View {
                 let n = runs.count
                 let inset: CGFloat = 6
                 func x(_ i: Int) -> CGFloat { n == 1 ? size.width / 2 : inset + CGFloat(i) / CGFloat(n - 1) * (size.width - inset * 2) }
-                func y(_ v: Double) -> CGFloat { 14 + CGFloat((hi - v) / (hi - lo)) * (size.height - 20) }
+                func y(_ v: Double) -> CGFloat { 20 + CGFloat((hi - v) / (hi - lo)) * (size.height - 28) }
                 // where the OS changed
                 for i in 1..<max(1, n) where runs[i].osVersion != nil && runs[i].osVersion != runs[i - 1].osVersion {
                     let mx = (x(i - 1) + x(i)) / 2
-                    var p = Path(); p.move(to: CGPoint(x: mx, y: 10)); p.addLine(to: CGPoint(x: mx, y: size.height))
+                    var p = Path(); p.move(to: CGPoint(x: mx, y: 16)); p.addLine(to: CGPoint(x: mx, y: size.height))
                     ctx.stroke(p, with: .color(DS.amber.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    ctx.draw(Text(runs[i].osVersion ?? "").font(ThermoFont.mono(10)).foregroundColor(DS.amber), at: CGPoint(x: mx, y: 4))
+                    ctx.draw(Text(runs[i].osVersion ?? "").font(ThermoFont.fixed(13)).foregroundColor(DS.amber), at: CGPoint(x: min(max(mx, 18), size.width - 18), y: 6))
                 }
                 var line = Path()
                 for (i, v) in scores.enumerated() {
@@ -262,8 +266,8 @@ private struct ScoreSparkline: View {
                 }
                 var area = line
                 area.addLine(to: CGPoint(x: x(n - 1), y: size.height)); area.addLine(to: CGPoint(x: x(0), y: size.height)); area.closeSubpath()
-                ctx.fill(area, with: .color(DS.teal.opacity(0.10)))
-                ctx.stroke(line, with: .color(DS.teal), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                ctx.fill(area, with: .color(DS.mint.opacity(0.14)))
+                ctx.stroke(line, with: .color(DS.mint), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 for (i, r) in runs.enumerated() {
                     let last = i == n - 1
                     let rad: CGFloat = last ? 5 : 4
@@ -272,11 +276,11 @@ private struct ScoreSparkline: View {
                         ctx.fill(Path(ellipseIn: rect), with: .color(Forge.surface))
                         ctx.stroke(Path(ellipseIn: rect), with: .color(DS.amber), lineWidth: 1.5)
                     } else if last || r.validityFlags != 0 {
-                        ctx.fill(Path(ellipseIn: rect), with: .color(r.validityFlags == 0 ? DS.teal : Forge.ink1))
+                        ctx.fill(Path(ellipseIn: rect), with: .color(r.validityFlags == 0 ? DS.mint : Forge.ink1))
                     }
                 }
             }
-            .frame(height: 64)
+            .frame(height: 84)
             .accessibilityElement()
             .accessibilityLabel("Scores of \(runs.count) runs, from \(runs.first?.score ?? 0) to \(runs.last?.score ?? 0); best \(history.best?.score ?? 0).")
             HStack {
@@ -285,7 +289,7 @@ private struct ScoreSparkline: View {
                 if runs.count >= 3 { Text(runs[runs.count / 2].timestamp.formatted(.dateTime.month(.abbreviated).day())); Spacer() }
                 Text(runs.last?.timestamp.formatted(.dateTime.month(.abbreviated).day()) ?? "")
             }
-            .bodyFont(12).foregroundColor(Forge.ink2)
+            .dsBody(14)
             .accessibilityHidden(true)
         }
         .padding(.bottom, 8)

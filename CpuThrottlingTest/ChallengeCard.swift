@@ -14,33 +14,29 @@ struct ChallengeCard: View {
     @State private var expanded = false
 
     var body: some View {
-        let accent = CompareColor.b     // the challenger's colour, as in the duel
         if !expanded {
-            HomeBanner(symbol: "flag.2.crossed", color: accent,
-                       title: challenge.opponent.map { "\($0.deviceModel) scored \(DS.points($0.totalScore))" } ?? "A friend challenged you",
-                       sub: challenge.opponent == nil ? "Take the speed test to answer" : "Can your \(ShareService.noun) beat it?",
+            HomeBanner(symbol: "flag.2.crossed", color: DS.teal,
+                       title: "A friend challenged you",
+                       sub: challenge.opponent.map { "\($0.deviceModel) · \(DS.points($0.totalScore)) points" } ?? "Take the speed test to answer",
                        actionTitle: "Take it", onAction: onTake, onDismiss: onDismiss,
                        openHint: "Shows the whole challenge") {
                 withAnimation(.easeOut(duration: 0.2)) { expanded = true }
             }
         } else {
-        ChallengeShell(accent: accent) {
-            HStack(spacing: 8) {
-                ShowLess(title: "Challenge", color: accent) { withAnimation(.easeOut(duration: 0.2)) { expanded = false } }
-                Spacer()
-                Button("Not now", action: onDismiss)
-                    .font(ThermoFont.display(13, weight: .bold)).foregroundColor(Forge.ink1)
-                    .frame(minHeight: 44)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    ShowLess(title: "Challenge") { withAnimation(.easeOut(duration: 0.2)) { expanded = false } }
+                    Spacer()
+                    TextLink("Not now", color: Forge.ink1, chevron: false, action: onDismiss)
+                }
+                .padding(.vertical, -10)
+                Text(challenge.opponent.map { Challenge.cardText(opponent: $0.deviceModel, total: DS.points($0.totalScore), noun: DS.deviceNoun) }
+                     ?? Challenge.friendText)
+                    .dsTitle(18).fixedSize(horizontal: false, vertical: true)
+                Text("Only a run you finish from now on answers it.").dsBody(15)
+                Button("Take the challenge", action: onTake).buttonStyle(SecondaryButtonStyle()).padding(.top, 4)
             }
-            .padding(.vertical, -10)
-            Text(challenge.opponent.map { Challenge.cardText(opponent: $0.deviceModel, total: DS.points($0.totalScore), noun: ShareService.noun) }
-                 ?? Challenge.friendText)
-                .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Only a run you finish from now on answers it.").dsBody(13, color: Forge.ink2)
-            Button("Take the challenge", action: onTake)
-                .buttonStyle(SecondaryButtonStyle(height: 48, color: accent, radius: 14, fontSize: 15))
-        }
+            .dsCard()
         }
     }
 }
@@ -57,9 +53,8 @@ struct ChallengeAnsweredCard: View {
     }
 
     var body: some View {
-        let accent = Forge.phaseMeasured
         if !expanded {
-            HomeBanner(symbol: "flag.checkered", color: accent,
+            HomeBanner(symbol: "flag.checkered", color: DS.teal,
                        title: more > 0 ? "Challenge answered · +\(more) more" : "Challenge answered",
                        sub: answer.text,
                        actionTitle: "See duel", onAction: seeDuel, dismissLabel: "Dismiss", onDismiss: onOK,
@@ -67,53 +62,39 @@ struct ChallengeAnsweredCard: View {
                 withAnimation(.easeOut(duration: 0.2)) { expanded = true }
             }
         } else {
-        ChallengeShell(accent: accent) {
-            HStack(spacing: 8) {
-                ShowLess(title: "Challenge answered", color: accent) { withAnimation(.easeOut(duration: 0.2)) { expanded = false } }
-                Spacer()
-                if more > 0 { Text("+\(more) more").font(ThermoFont.mono(11, weight: .medium)).foregroundColor(Forge.ink1) }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    ShowLess(title: "Challenge answered") { withAnimation(.easeOut(duration: 0.2)) { expanded = false } }
+                    Spacer()
+                    if more > 0 { ConditionChip(text: "+\(more) more") }
+                }
+                .padding(.vertical, -10)
+                Text(answer.text).dsTitle(18).fixedSize(horizontal: false, vertical: true)
+                ButtonPair {
+                    Button("OK", action: onOK).buttonStyle(SecondaryButtonStyle(fills: true))
+                } second: {
+                    Button("See the duel", action: seeDuel).buttonStyle(SecondaryButtonStyle(color: DS.teal, fills: true))
+                }
+                .padding(.top, 4)
             }
-            .padding(.vertical, -10)
-            Text(answer.text)
-                .font(ThermoFont.display(17, weight: .bold)).foregroundColor(Forge.ink0)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button("See the duel", action: seeDuel)
-                    .buttonStyle(SecondaryButtonStyle(height: 48, color: accent, radius: 14, fontSize: 15))
-                Button("OK", action: onOK)
-                    .buttonStyle(SecondaryButtonStyle(height: 48, radius: 14, fontSize: 15))
-                    .frame(width: 96)
-            }
-        }
+            .dsCard()
         }
     }
 }
 
-/** The full card's eyebrow, which folds it back into its banner. */
+/** The full card's small label, which folds it back into its banner. */
 private struct ShowLess: View {
     let title: String
-    let color: Color
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Eyebrow(title, color: color)
-                Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundColor(color)
+                Eyebrow(title, color: DS.teal)
+                Image(systemName: "chevron.up").font(.system(size: 11, weight: .semibold)).foregroundColor(DS.teal)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), show less")
-    }
-}
-
-/** The cards on Home: surface, radius 18, a tinted outline in the card's colour. */
-private struct ChallengeShell<Content: View>: View {
-    let accent: Color
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10, content: content)
-            .dsCard(padding: 18, fill: accent.opacity(0.05), border: accent.opacity(0.35))
     }
 }
