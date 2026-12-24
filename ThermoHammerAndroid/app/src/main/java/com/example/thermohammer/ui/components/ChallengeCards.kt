@@ -26,6 +26,7 @@ import com.example.thermohammer.network.DuelSectionDto
 import com.example.thermohammer.network.HighlightDto
 import com.example.thermohammer.ui.kit.Eyebrow
 import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.KitCard
 import com.example.thermohammer.ui.kit.KitIcon
 import com.example.thermohammer.ui.kit.KitIcons
 import com.example.thermohammer.ui.kit.PrimaryAction
@@ -60,7 +61,7 @@ fun HighlightLines(highlights: List<HighlightDto>, centered: Boolean, firstSize:
         for (line in lines.drop(1)) Row(verticalAlignment = Alignment.CenterVertically) {
             KitIcon(KitIcons.arrow, Forge.teal, 18.dp)
             Spacer(Modifier.width(10.dp))
-            Text(line, style = Kit.body(13f), textAlign = align)
+            Text(line, style = Kit.body(15f), textAlign = align)
         }
     }
 }
@@ -72,11 +73,7 @@ fun HighlightLines(highlights: List<HighlightDto>, centered: Boolean, firstSize:
 @Composable
 fun DuelBlock(duel: DuelDto, onSendBack: () -> Unit) {
     val opponent = duel.opponent?.deviceModel?.trim().orEmpty().ifEmpty { "Their phone" }
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(Forge.surface).border(1.dp, Forge.hairline, shape).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    KitCard(gap = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Eyebrow("Challenge", Modifier.weight(1f))
             val (word, tint) = when (duel.won) {
@@ -84,15 +81,10 @@ fun DuelBlock(duel: DuelDto, onSendBack: () -> Unit) {
                 false -> "They won" to Forge.amber
                 null -> "A tie" to Forge.ink1
             }
-            Row(Modifier.clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
-                Spacer(Modifier.width(6.dp))
-                Text(word, style = Kit.title(12f, tint))
-            }
+            com.example.thermohammer.ui.kit.StatusPill(word, tint)
         }
-        duel.headline?.let { Text(it, style = Kit.title(17f)) }
-        duel.detail?.let { Text(it, style = Kit.body(13f)) }
+        duel.headline?.let { Text(it, style = Kit.h1(22f)) }
+        duel.detail?.let { Text(it, style = Kit.body(15f)) }
         val sections = duel.sections.orEmpty()
         if (sections.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -102,7 +94,7 @@ fun DuelBlock(duel: DuelDto, onSendBack: () -> Unit) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { for (s in sections) DuelRow(s, opponent) }
         }
-        PrimaryAction("Send it back", onSendBack, height = 52.dp)
+        PrimaryAction("Send it back", onSendBack)
     }
 }
 
@@ -113,23 +105,23 @@ private fun DuelRow(s: DuelSectionDto, opponent: String) {
     Row(verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 3.dp)
             .semantics { contentDescription = "$name: you ${"%,d".fmt(s.mine)}, $opponent ${"%,d".fmt(s.theirs)}" }) {
-        Text(name, style = Kit.title(13f, Forge.ink0).copy(fontWeight = FontWeight.Medium),
-            modifier = Modifier.width(76.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, style = Kit.title(15f),
+            modifier = Modifier.width(90.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Bar(s.mine / top, YouColor)
             Bar(s.theirs / top, ThemColor)
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 52.dp)) {
-            Text("%,d".fmt(s.mine), style = Kit.mono(12f, Forge.ink0, FontWeight.Bold), maxLines = 1)
-            Text("%,d".fmt(s.theirs), style = Kit.mono(12f, Forge.ink1), maxLines = 1)
+            Text("%,d".fmt(s.mine), style = Kit.mono(14f, Forge.ink0, FontWeight.SemiBold), maxLines = 1)
+            Text("%,d".fmt(s.theirs), style = Kit.mono(14f, Forge.ink1), maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun Bar(fraction: Float, color: Color) {
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.08f))) {
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Forge.track)) {
         if (fraction > 0f) Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).fillMaxHeight()
             .clip(RoundedCornerShape(3.dp)).background(color))
     }

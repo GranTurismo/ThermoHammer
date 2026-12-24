@@ -24,6 +24,7 @@ import com.example.thermohammer.engine.ClusterTopology
 import com.example.thermohammer.engine.CpuCoreFreq
 import com.example.thermohammer.ui.kit.Eyebrow
 import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.softCard
 import com.example.thermohammer.ui.theme.*
 import kotlin.math.min
 
@@ -46,9 +47,7 @@ fun CoreStatusView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Forge.surface)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
+            .softCard()
             .padding(16.dp)
     ) {
         Eyebrow("Processor cores")
@@ -131,8 +130,7 @@ private fun ClusterCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Forge.raised)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(14.dp))
+            .background(Forge.inset)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,8 +226,7 @@ fun WorkerGauge(index: Int, impact: Float, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Forge.raised)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(14.dp))
+            .background(Forge.inset)
             .padding(vertical = 10.dp)
             .semantics { contentDescription = description }
     ) {

@@ -739,11 +739,12 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
     val benchMinutes = RunFacts.minutes(RunFacts.benchmarkSeconds(benchPlan))
 
     // ─────────────────────────────── the tabs ───────────────────────────────
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
+    var rankingsPushed by remember { mutableStateOf(false) }     // a run or a comparison is open inside Rankings
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             when {
                 state.isRunning && !state.gpuActive -> RunningScreen(state, engine.topology, benchMinutes, onStop = { engine.stopTest() })
-                tab == 1 -> LeaderboardScreen(isNetworkConnected, board, onBoardChange = { board = it })
+                tab == 1 -> LeaderboardScreen(isNetworkConnected, board, onBoardChange = { board = it }, onPushed = { rankingsPushed = it })
                 tab == 2 -> MyPhoneScreen(
                     model = deviceName,
                     specs = phoneSpecs,
@@ -780,14 +781,13 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                         deviceName = homeTitle.title,
                         deviceCode = homeTitle.code,
                         ready = ready,
-                        lastCheck = {
-                            if (latest != null) LastCheckCard(latest, modelStats, modelStats?.deviceModel?.ifBlank { null } ?: deviceName,
+                        lastCheck = if (latest == null) null else ({
+                            LastCheckRow(latest, modelStats, modelStats?.deviceModel?.ifBlank { null } ?: deviceName,
                                 benchOutcome?.takeIf { it.recordId == latest.id }?.highlights?.firstOrNull()?.text,
                                 onDetails = { openRecordId = latest.id },
                                 updateLine = updatePrompt?.let { "Android ${BenchmarkUpdateImpact.osLabel(it.now, it.before)} is new. Test again to compare." },
                                 onDismissUpdate = updatePrompt?.let { p -> { benchStore.dismiss(p.dismissKey); benchUpdateTick++ } })
-                            else IntroCard()
-                        },
+                        }),
                         cards = {
                             // what applies now: what a re-test after an OS update found, then a challenge (the spec's order)
                             benchUpdate?.takeIf { it is BenchmarkUpdateImpact.Insight.Result }?.let { insight ->
@@ -848,11 +848,12 @@ private fun AppHost(engine: StressEngine, isNetworkConnected: Boolean, challenge
                 }
             }
         }
-        AnimatedVisibility(
-            // away while a pushed screen covers the tabs: its own background then runs to the bottom edge, no band under it
-            visible = !state.isRunning && !anyOverlay,
-            enter = fadeIn(tween(300)) + expandVertically(tween(300), clip = false),
-            exit = fadeOut(tween(200)) + shrinkVertically(tween(200), clip = false)
+        // floats over the tab; away while a test runs or a pushed screen covers the tabs
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !state.isRunning && !anyOverlay && !(tab == 1 && rankingsPushed),
+            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
+            enter = fadeIn(tween(260)) + slideInVertically(tween(300)) { it / 3 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 }
         ) {
             KitTabBar(tab, { tab = it })
         }

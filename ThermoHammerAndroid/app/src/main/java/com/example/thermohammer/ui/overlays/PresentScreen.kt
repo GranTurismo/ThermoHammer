@@ -64,9 +64,9 @@ import com.example.thermohammer.ui.share.CardFonts
 import com.example.thermohammer.ui.share.RunCard
 import com.example.thermohammer.ui.share.RunCardArt
 import com.example.thermohammer.ui.share.RunQr
-import com.example.thermohammer.ui.share.sectionColor
+import com.example.thermohammer.ui.share.stageSectionColor
 import com.example.thermohammer.ui.theme.DisplayFont
-import com.example.thermohammer.ui.theme.Forge
+import com.example.thermohammer.ui.theme.ForgeStage as Forge   // a stage of its own: dark, for a camera
 import kotlinx.coroutines.delay
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -128,7 +128,7 @@ fun PresentContent(card: RunCard, onClose: () -> Unit) {
         }
         AnimatedVisibility(closeShown, Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(8.dp),
             enter = fadeIn(tween(200)), exit = fadeOut(tween(600))) {
-            IconAction(KitIcons.close, "Close", onClose, Modifier.clip(CircleShape).background(Forge.ink0.copy(alpha = 0.10f)))
+            IconAction(KitIcons.close, "Close", onClose, Modifier.clip(CircleShape).background(Forge.ink0.copy(alpha = 0.10f)), tint = Forge.ink0)
         }
     }
 }
@@ -139,7 +139,7 @@ fun PresentContent(card: RunCard, onClose: () -> Unit) {
 private fun BenchmarkPortrait(card: RunCard.Benchmark, h: Dp) = Column(Modifier.fillMaxSize()) {
     Brand()
     Spacer(Modifier.height(24.dp))
-    FittedH1(card.device, Modifier.semantics { heading() }, size = 44f, minSize = 30f)
+    FittedH1(card.device, Modifier.semantics { heading() }, size = 44f, minSize = 30f, color = Forge.ink0)
     card.pill?.let { Spacer(Modifier.height(14.dp)); BigPill(it, card.pillTone) }
     Spacer(Modifier.weight(0.6f))
     Score(card.total, (h * 0.15f).coerceAtMost(150.dp))
@@ -155,7 +155,7 @@ private fun BenchmarkLandscape(card: RunCard.Benchmark, h: Dp) = Row(Modifier.fi
     Column(Modifier.weight(0.46f).fillMaxHeight()) {
         Brand()
         Spacer(Modifier.height(14.dp))
-        FittedH1(card.device, Modifier.semantics { heading() }, size = 34f, minSize = 24f)
+        FittedH1(card.device, Modifier.semantics { heading() }, size = 34f, minSize = 24f, color = Forge.ink0)
         card.pill?.let { Spacer(Modifier.height(10.dp)); BigPill(it, card.pillTone) }
         Spacer(Modifier.weight(1f))
         Score(card.total, (h * 0.28f).coerceAtMost(130.dp))
@@ -188,7 +188,7 @@ private fun Score(total: Int, heightCap: Dp) = BoxWithConstraints(Modifier.fillM
     }
 }
 
-/** Space Grotesk 700 with tabular figures: the big scores (the thin group gap comes from [Fmt]). */
+/** Geist 700 with tabular figures: the big scores (the thin group gap comes from [Fmt]). */
 private fun scoreStyle(sizeSp: Float) = TextStyle(
     color = Forge.ink0, fontSize = sizeSp.sp,
     lineHeight = 1.02.em, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em,
@@ -198,11 +198,11 @@ private fun scoreStyle(sizeSp: Float) = TextStyle(
 @Composable
 private fun SectionRows(card: RunCard.Benchmark, rowH: Dp, textSize: Float) = Column {
     for (s in card.sections) Row(Modifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
-        SectionDot(sectionColor(s.name), 10.dp)
+        SectionDot(stageSectionColor(s.name), 10.dp)
         Spacer(Modifier.width(10.dp))
         Text(s.label, style = Kit.title(textSize, Forge.ink0).copy(fontWeight = FontWeight.Medium), maxLines = 1,
             modifier = Modifier.width((textSize * 5.4f).dp))
-        val color = sectionColor(s.name)
+        val color = stageSectionColor(s.name)
         val frac = (s.points.toFloat() / card.barMax).coerceIn(0.02f, 1f)
         Canvas(Modifier.weight(1f).height(10.dp)) {
             val r = CornerRadius(this.size.height / 2)
@@ -222,7 +222,7 @@ private fun StressPortrait(card: RunCard.Stress, h: Dp) = Column(Modifier.fillMa
     Spacer(Modifier.height(24.dp))
     FittedH1(card.device, Modifier.semantics { heading() }, size = 30f, minSize = 24f, color = Forge.ink1)
     Spacer(Modifier.height(8.dp))
-    Text(card.headline, style = Kit.h1(if (h < 640.dp) 34f else 42f))
+    Text(card.headline, style = Kit.h1(if (h < 640.dp) 34f else 42f, Forge.ink0))
     Spacer(Modifier.height(20.dp))
     Curve(card, Modifier.fillMaxWidth().weight(1f))
     Spacer(Modifier.height(8.dp))
@@ -241,7 +241,7 @@ private fun StressLandscape(card: RunCard.Stress, h: Dp) = Row(Modifier.fillMaxS
         Spacer(Modifier.height(12.dp))
         FittedH1(card.device, Modifier.semantics { heading() }, size = 24f, minSize = 20f, color = Forge.ink1)
         Spacer(Modifier.height(6.dp))
-        Text(card.headline, style = Kit.h1(if (h < 360.dp) 26f else 32f))
+        Text(card.headline, style = Kit.h1(if (h < 360.dp) 26f else 32f, Forge.ink0))
         Spacer(Modifier.weight(1f))
         Tiles(card, 20f, compact = true)
         Spacer(Modifier.height(12.dp))
@@ -271,10 +271,10 @@ private fun Curve(card: RunCard.Stress, modifier: Modifier) {
 @Composable
 private fun Legend(card: RunCard.Stress) = Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionDot(Forge.teal); Spacer(Modifier.width(6.dp)); Text("Speed, start = 100%", style = Kit.body(13f))
+        SectionDot(Forge.teal); Spacer(Modifier.width(6.dp)); Text("Speed, start = 100%", style = Kit.body(13f, Forge.ink1))
     }
     if (card.slowdownAt != null) Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionDot(Forge.amber); Spacer(Modifier.width(6.dp)); Text("First slowdown", style = Kit.body(13f))
+        SectionDot(Forge.amber); Spacer(Modifier.width(6.dp)); Text("First slowdown", style = Kit.body(13f, Forge.ink1))
     }
 }
 
@@ -291,10 +291,10 @@ private fun Tiles(card: RunCard.Stress, valueSize: Float, compact: Boolean = fal
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (compact) Text(t.label.uppercase(java.util.Locale.getDefault()),
-            style = Kit.eyebrow().copy(fontSize = 10.sp, letterSpacing = 0.06.em))
-        else Eyebrow(t.label)
+            style = Kit.eyebrow(Forge.ink2).copy(fontSize = 10.sp, letterSpacing = 0.06.em))
+        else Eyebrow(t.label, color = Forge.ink2)
         Text(t.value, style = Kit.mono(valueSize, if (t.heat) Forge.emberText else Forge.ink0, FontWeight.Bold), maxLines = 1, softWrap = false)
-        t.caption?.let { Text(it, style = Kit.body(12f), maxLines = 3) }
+        t.caption?.let { Text(it, style = Kit.body(12f, Forge.ink1), maxLines = 3) }
     }
 }
 
@@ -314,7 +314,7 @@ private fun Brand() = Row(Modifier.height(32.dp), verticalAlignment = Alignment.
 /** The verdict pill at presentation size. */
 @Composable
 private fun BigPill(text: String, tone: Verdict.Tone?) {
-    val c = Kit.toneColor(tone)
+    val c = when (tone) { Verdict.Tone.TEAL -> Forge.teal; Verdict.Tone.AMBER -> Forge.amber; else -> Forge.ink1 }
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.10f)).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically

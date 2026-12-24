@@ -118,7 +118,7 @@ fun SpeedCheckOverlay(busy: Boolean, health: SpeedCheck.HealthNote?, onClose: ()
         title = title, onClose = onClose, closeIcon = KitIcons.close, closeLabel = "Close",
         bottom = {
             when (phase) {
-                SpeedPhase.INTRO -> PrimaryAction("Start 30-second check", { start(false) }, sub = "Keep the app open", enabled = !busy)
+                SpeedPhase.INTRO -> PrimaryAction("Start 30-second check", { start(false) }, enabled = !busy)
                 SpeedPhase.RUNNING -> SecondaryAction("Stop", { job?.cancel() })
                 SpeedPhase.DIAGNOSIS -> if (diagnosis == null || diagnosis.causes.all { it.kind == SpeedCheck.Kind.NO_LOST_SPEED }) {
                     // nothing is holding it back: no setting to change — Done leads, Check again is a fresh first check
@@ -157,29 +157,33 @@ private fun sentence(s: String): String = s.lowercase(Locale.getDefault()).repla
 
 @Composable
 private fun Intro(busy: Boolean, error: String?) {
-    H1("Find my lost speed", modifier = Modifier.semantics { heading() })
-    Text("A 30-second check of how fast your phone really runs, then what's slowing it down.", style = Kit.body())
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        IconCircle(KitIcons.bolt, Forge.amber, 72.dp)
+        Spacer(Modifier.height(4.dp))
+        H1("Find my lost speed", modifier = Modifier.semantics { heading() })
+        Text("See how fast your phone really runs, and what is slowing it down.", style = Kit.body(16f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
     KitCard(padding = 0.dp, gap = 0.dp) {
-        Eyebrow("What it can find", Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp))
+        Eyebrow("What it can find", Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp), Forge.ink1)
         FindRow(KitIcons.battery, Forge.amber, "Battery saver", "It caps the processor's speed")
         RowDivider()
         FindRow(KitIcons.bolt, Forge.amber, "A power setting", "Some phones slow down after a short burst, even when cool")
         RowDivider()
         FindRow(KitIcons.thermometer, Forge.emberText, "Heat", "A hot phone slows itself down to cool off")
     }
-    Text(listOf("30 seconds", "Every core flat out", "Keep the app open").joinToString("  ·  "), style = Kit.mono(12f, Forge.ink1))
+    Text("Takes 30 seconds. Keep the app open.", style = Kit.body(15f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Notices(busy, error)
 }
 
 @Composable
 private fun FindRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        KitIcon(icon, tint, 22.dp)
-        Spacer(Modifier.width(12.dp))
+        IconCircle(icon, tint)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = Kit.title(15f))
-            Text(sub, style = Kit.body(13f))
+            Text(title, style = Kit.title(17f))
+            Text(sub, style = Kit.body(15f))
         }
     }
 }
@@ -189,15 +193,15 @@ private fun Running(again: Boolean, progress: Float, rateNow: Double, windows: L
     val second = (progress * SpeedCheck.SECONDS).toInt().coerceAtMost(SpeedCheck.SECONDS)
     Eyebrow(if (again) "Second check · after your change" else "First check")
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(if (rateNow > 0) "%,.0f".fmt(rateNow) else "—", style = Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+        Text(if (rateNow > 0) "%,.0f".fmt(rateNow) else "—", style = Kit.display(52f, tracking = -0.03f, lineHeight = 1.05f))
         Spacer(Modifier.width(8.dp))
-        Text("work units a second", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
+        Text("work units a second", style = Kit.body(16f), modifier = Modifier.padding(bottom = 8.dp))
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionProgressBar(listOf(Forge.teal), listOf(progress.coerceIn(0f, 1f)))
+        SectionProgressBar(listOf(Forge.mint), listOf(progress.coerceIn(0f, 1f)))
         Text("Second %d of %d".format(second, SpeedCheck.SECONDS), style = Kit.mono(12f, Forge.ink1))
     }
-    KitCard(padding = 14.dp, gap = 8.dp) {
+    KitCard(padding = 20.dp, gap = 10.dp) {
         Sparkline(windows, Modifier.fillMaxWidth().height(90.dp))
         Text("Burst: seconds 1–5. Sustained: seconds 11–30.", style = Kit.body(12f))
     }
@@ -214,11 +218,11 @@ private fun Diagnosis(m: SpeedMeasurement, d: SpeedCheck.Diagnosis, busy: Boolea
         SpeedCheck.Kind.HEAT -> "It slowed down from heat"
         SpeedCheck.Kind.NO_LOST_SPEED -> "No lost speed found"
     }, modifier = Modifier.semantics { heading() })
-    KitCard(padding = 16.dp, gap = 10.dp) {
+    KitCard(padding = 20.dp, gap = 10.dp) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("$kept%", style = Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+            Text("$kept%", style = Kit.display(52f, tracking = -0.03f, lineHeight = 1.05f))
             Spacer(Modifier.width(8.dp))
-            Text("of its burst speed kept", style = Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
+            Text("of its burst speed kept", style = Kit.body(16f), modifier = Modifier.padding(bottom = 8.dp))
         }
         Sparkline(m.perSecond, Modifier.fillMaxWidth().height(64.dp))
         Text("Burst %,.0f a second · sustained %,.0f a second".fmt(m.burst, m.sustained), style = Kit.mono(12f, Forge.ink1))
@@ -251,8 +255,7 @@ private fun Comparison(a: SpeedMeasurement, b: SpeedMeasurement) {
 @Composable
 private fun RunBars(title: String, m: SpeedMeasurement, top: Double, accent: Color, modifier: Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Forge.surface).border(1.dp, Forge.hairline, RoundedCornerShape(16.dp))
-            .padding(14.dp)
+        modifier.softCard(Kit.tileShape).padding(16.dp)
             .semantics { contentDescription = "$title: burst %,.0f, sustained %,.0f work units a second".fmt(m.burst, m.sustained) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -268,7 +271,7 @@ private fun RunBars(title: String, m: SpeedMeasurement, top: Double, accent: Col
                         .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
                         .background(if (label == "Burst") accent.copy(alpha = 0.45f) else accent))
                     Spacer(Modifier.height(4.dp))
-                    Text(label, style = Kit.mono(10f, Forge.ink2), maxLines = 1)
+                    Text(label, style = Kit.mono(13f, Forge.ink1), maxLines = 1)
                 }
             }
         }
@@ -283,16 +286,16 @@ private fun CauseCard(c: SpeedCheck.Cause, onOpenSettings: (() -> Unit)?) {
         SpeedCheck.Kind.HEAT -> Forge.emberText to KitIcons.thermometer
         SpeedCheck.Kind.NO_LOST_SPEED -> Forge.teal to KitIcons.check
     }
-    KitCard(border = accent.copy(alpha = 0.40f), background = accent.copy(alpha = 0.05f), padding = 16.dp, gap = 8.dp) {
+    KitCard(padding = 20.dp, gap = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            KitIcon(icon, accent, 22.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(sentence(c.title), style = Kit.title(15f), modifier = Modifier.weight(1f))
+            IconCircle(icon, accent)
+            Spacer(Modifier.width(14.dp))
+            Text(sentence(c.title), style = Kit.title(17f), modifier = Modifier.weight(1f))
         }
-        Text(c.text, style = Kit.body(14f))
+        Text(c.text, style = Kit.body(15f))
         for (step in c.steps) Row {
             Text("›", style = Kit.title(14f, accent), modifier = Modifier.width(14.dp))
-            Text(step, style = Kit.body(13f))
+            Text(step, style = Kit.body(15f))
         }
         if (onOpenSettings != null) SmallAction("Open battery settings", onOpenSettings, accent)
     }
@@ -310,15 +313,15 @@ private fun Notices(busy: Boolean, error: String?) {
 private fun Sparkline(values: List<Double>, modifier: Modifier) {
     val description = if (values.isEmpty()) "Work per second: no samples yet"
         else "Work per second over %d seconds, from %,.0f to %,.0f".fmt(values.size, values.first(), values.last())
-    Canvas(modifier.clip(RoundedCornerShape(10.dp)).background(Forge.raised).semantics { contentDescription = description }) {
+    Canvas(modifier.clip(RoundedCornerShape(14.dp)).background(Forge.inset).semantics { contentDescription = description }) {
         if (values.size < 2) return@Canvas
         val top = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.1
         val stepX = size.width / (SpeedCheck.SECONDS - 1)
         fun pt(i: Int) = Offset(i * stepX, (size.height - (values[i] / top).toFloat() * size.height))
         val line = Path().apply { moveTo(pt(0).x, pt(0).y); for (i in 1 until values.size) lineTo(pt(i).x, pt(i).y) }
         val area = Path().apply { addPath(line); lineTo(pt(values.size - 1).x, size.height); lineTo(0f, size.height); close() }
-        drawPath(area, Brush.verticalGradient(listOf(Forge.teal.copy(alpha = 0.3f), Color.Transparent)))
-        drawPath(line, Forge.teal, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(area, Brush.verticalGradient(listOf(Forge.mint.copy(alpha = 0.25f), Forge.mint.copy(alpha = 0f))))
+        drawPath(line, Forge.mint, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
     }
 }
 

@@ -1,7 +1,6 @@
 package com.example.thermohammer.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,13 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -34,115 +37,115 @@ import com.example.thermohammer.ui.kit.*
 import com.example.thermohammer.ui.theme.Forge
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The pieces of Rankings (Rankings.dc.html): rows with a score bar inside one rounded card, the "your phone" card, the
-// "···" gap, and the quiet filter panel.
+// The pieces of Rankings (look A): plain rows (place, name, score) inside one white card, the green "your place" card, the
+// three-dot gap, and the filter panel.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * One row of a list that is drawn as a single card even though a lazy list lays it out row by row: a hairline between rows,
- * the card's border down both sides, rounded at the top of the first row and the bottom of the last.
+ * One row of a list that is drawn as a single white card even though a lazy list lays it out row by row: rounded at the top
+ * of the first row and the bottom of the last, 6 dp of air inside, and each row paints its own slice of the card's shadow.
  */
-fun Modifier.cardListRow(first: Boolean, last: Boolean, fill: Color = Color.Transparent): Modifier = this
-    .clip(RoundedCornerShape(topStart = if (first) 20.dp else 0.dp, topEnd = if (first) 20.dp else 0.dp,
-        bottomStart = if (last) 20.dp else 0.dp, bottomEnd = if (last) 20.dp else 0.dp))
-    .background(Forge.surface)
-    .background(fill)
-    .drawBehind {
-        val r = 20.dp.toPx(); val sw = 1.dp.toPx(); val half = sw / 2
-        val line = Forge.hairline
-        val corner = CornerRadius(r - half)
-        when {
-            first && last -> drawRoundRect(line, Offset(half, half), Size(size.width - sw, size.height - sw), corner, Stroke(sw))
-            first -> clipRect(0f, 0f, size.width, size.height) {
-                drawRoundRect(line, Offset(half, half), Size(size.width - sw, size.height + 2 * r), corner, Stroke(sw))
-            }
-            last -> clipRect(0f, 0f, size.width, size.height) {
-                drawRoundRect(line, Offset(half, -2 * r), Size(size.width - sw, size.height + 2 * r - half), corner, Stroke(sw))
-            }
-            else -> {
-                drawLine(line, Offset(half, 0f), Offset(half, size.height), sw)
-                drawLine(line, Offset(size.width - half, 0f), Offset(size.width - half, size.height), sw)
+@Composable
+fun Modifier.cardListRow(first: Boolean, last: Boolean): Modifier {
+    val r = 28.dp
+    val shape = RoundedCornerShape(topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
+        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp)
+    val graphics = LocalGraphicsContext.current
+    val shadow = remember(graphics) { graphics.shadowContext.createDropShadowPainter(RoundedCornerShape(r),
+        Shadow(radius = 30.dp, color = Forge.ink0.copy(alpha = 0.06f), offset = DpOffset(0.dp, 10.dp))) }
+    return this
+        .drawBehind {
+            // the shadow of a card that goes on above and below this row, cut to the row (and free at the card's own ends)
+            val on = 90.dp.toPx(); val out = 44.dp.toPx()
+            val top = if (first) 0f else -on
+            val bottom = size.height + if (last) 0f else on
+            clipRect(-out, if (first) -out else 0f, size.width + out, size.height + if (last) out else 0f) {
+                translate(0f, top) { with(shadow) { draw(Size(size.width, bottom - top)) } }
             }
         }
-        if (!first) drawLine(Color.White.copy(alpha = 0.06f), Offset(sw, half), Offset(size.width - sw, half), sw)
-    }
+        .background(Forge.surface, shape)
+        .padding(start = 6.dp, end = 6.dp, top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp)
+}
 
-/** The "···" between the top of the list and the user's own row. */
+/** The three dots between the top of the list and the user's own row. */
 @Composable
 fun GapRow(first: Boolean = false, last: Boolean = false) {
-    Box(Modifier.fillMaxWidth().cardListRow(first, last, Forge.tabBar).heightIn(min = 22.dp).semantics { contentDescription = "Rows left out" },
-        contentAlignment = Alignment.Center) {
-        Text("···", style = Kit.body(16f, Forge.ink2).copy(letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), textAlign = TextAlign.Center)
+    Row(Modifier.fillMaxWidth().cardListRow(first, last).height(22.dp).semantics { contentDescription = "Rows left out" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { Box(Modifier.size(4.dp).clip(CircleShape).background(Forge.ink2)) }
     }
 }
 
 /**
- * A ranking row: rank, the name with a thin score bar under it, the value on the right in a column of fixed width so the
- * bars line up. [fill] is the share of the bar (0…1). The user's own row is mint. [extra] is the compare mark or toggle.
+ * A ranking row: the place, the name, the value on the right. The user's own row sits on a green tint and is bolder.
+ * [trailing] is the compare mark or toggle.
  */
 @Composable
 fun RankingRow(
-    rank: Int, name: String, nameNote: String?, value: String, fill: Float, mine: Boolean,
+    rank: Int, name: String, nameNote: String?, value: String, mine: Boolean,
     first: Boolean, last: Boolean, onClick: () -> Unit,
-    leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, selectedBorder: Color? = null
+    leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null
 ) {
-    val valueWidth = 76.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     Row(
-        Modifier.fillMaxWidth().cardListRow(first, last, if (mine) Forge.teal.copy(alpha = 0.10f) else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(start = 14.dp, end = 16.dp),
+        Modifier.fillMaxWidth().cardListRow(first, last).clip(RoundedCornerShape(22.dp))
+            .background(if (mine) Forge.mint.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) { leading(); Spacer(Modifier.width(8.dp)) }
-        Text("$rank", style = Kit.display(16f, if (mine) Forge.teal else Forge.ink2, tracking = 0f), maxLines = 1,
-            modifier = Modifier.widthIn(min = 38.dp).padding(end = 4.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp).padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val title: AnnotatedString = buildAnnotatedString {
-                append(name)
-                if (nameNote != null) withStyle(SpanStyle(color = Forge.ink2, fontWeight = FontWeight.Normal, fontSize = 13.sp)) { append("  $nameNote") }
-            }
-            Text(title, style = Kit.body(16f, Forge.ink0).copy(fontWeight = if (mine) FontWeight.Bold else FontWeight.Medium),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.08f))) {
-                Box(Modifier.fillMaxWidth(fill.coerceIn(0.02f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp))
-                    .background(if (mine) Forge.teal else Forge.ink1.copy(alpha = 0.5f)))
-            }
+        Text("$rank", style = Kit.title(16f, if (mine) Forge.ink0 else Forge.ink1).copy(fontFeatureSettings = "tnum"), maxLines = 1,
+            modifier = Modifier.widthIn(min = 28.dp))
+        Spacer(Modifier.width(8.dp))
+        val title: AnnotatedString = buildAnnotatedString {
+            append(name)
+            if (nameNote != null) withStyle(SpanStyle(color = Forge.ink1, fontWeight = FontWeight.Normal, fontSize = 14.sp)) { append("  $nameNote") }
         }
-        Text(value, style = Kit.display(17f, if (mine) Forge.teal else Forge.ink0, tracking = 0f), textAlign = TextAlign.End, maxLines = 1,
-            modifier = Modifier.width(valueWidth))
-        if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
+        Text(title, style = Kit.title(17f).copy(fontWeight = if (mine) FontWeight.SemiBold else FontWeight.Medium),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        Text(value, style = Kit.title(17f).copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End, maxLines = 1,
+            modifier = Modifier.widthIn(min = 56.dp))
+        if (trailing != null) trailing()
     }
 }
 
 /**
- * "Your Galaxy A55 5G · #14 of 86 phones · Top 16%": only drawn when the loaded board holds this phone; [rank] null draws
- * the honest short line instead ([missing]).
+ * "Your Galaxy A55 5G · #14 of 86 phones · Top 16%", white on green: only drawn when the loaded board holds this phone;
+ * [rank] null draws the honest short line instead ([missing]), on a white card.
  */
 @Composable
 fun YourRankCard(name: String, rank: Int?, total: Int, unit: String, missing: String) {
-    val shape = Kit.cardShape
+    if (rank == null) {
+        KitCard(gap = 2.dp) {
+            Text("Your $name", style = Kit.title(17f), maxLines = 2)
+            Text(missing, style = Kit.body(15f))
+        }
+        return
+    }
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(Forge.surface).border(1.dp, Forge.teal.copy(alpha = 0.28f), shape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().dropShadow(Kit.cardShape, Shadow(radius = 28.dp, color = Forge.startBottom.copy(alpha = 0.22f), offset = DpOffset(0.dp, 12.dp)))
+            .clip(Kit.cardShape).background(Brush.linearGradient(listOf(Forge.placeTop, Forge.placeBottom)))
+            .heightIn(min = 92.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Your $name", style = Kit.caption(13f), maxLines = 2)
-            if (rank != null) @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(Modifier.weight(1f)) {
+            Text("Your $name", style = Kit.caption(15f, Forge.onTeal), maxLines = 2)
+            @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
                 itemVerticalAlignment = Alignment.Bottom) {
-                Text("#$rank", style = Kit.display(34f, Forge.teal, tracking = 0f))
-                Text("of ${"%,d".format(total)} $unit", style = Kit.body(15f), modifier = Modifier.padding(bottom = 4.dp))
-            } else Text(missing, style = Kit.body(14f, Forge.ink1))
+                Text("#$rank", style = Kit.display(38f, Forge.onTeal, tracking = -0.03f))
+                Text("of ${"%,d".format(total)} $unit", style = Kit.caption(16f, Forge.onTeal), modifier = Modifier.padding(bottom = 6.dp))
+            }
         }
-        if (rank != null && total >= 5) {
+        if (total >= 5) {
             Spacer(Modifier.width(12.dp))
             // the loaded list's own share, never an estimate: rank ÷ the number of rows, rounded
             val top = (rank * 100.0 / total).let { Math.round(it).toInt().coerceIn(1, 100) }
-            Text("Top $top%", style = Kit.title(14f, Forge.teal).copy(fontWeight = FontWeight.Bold), maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Forge.teal.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 7.dp))
+            Text("Top $top%", style = Kit.title(15f, Forge.placeBottom), maxLines = 1,
+                modifier = Modifier.clip(Kit.pill).background(Forge.surface).padding(horizontal = 15.dp, vertical = 9.dp))
         }
     }
 }
 
 /** The quiet "Filter" panel: search, then whatever narrows the board, in one card. */
 @Composable
-fun FilterPanel(content: @Composable ColumnScope.() -> Unit) = KitCard(gap = 12.dp, padding = 14.dp, content = content)
+fun FilterPanel(content: @Composable ColumnScope.() -> Unit) = KitCard(gap = 12.dp, padding = 16.dp, content = content)

@@ -68,19 +68,19 @@ internal fun BenchmarkTestDetails(result: BenchmarkResult) {
 @Composable
 private fun DetailCard(section: String, label: String, title: String, points: Int?, sub: String? = null,
                        content: @Composable ColumnScope.() -> Unit) {
-    KitCard(padding = 16.dp, gap = 10.dp) {
+    KitCard(padding = 20.dp, gap = 10.dp) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionDot(com.example.thermohammer.ui.share.sectionColor(section))
                     Spacer(Modifier.width(8.dp))
-                    Text(label, style = Kit.mono(11f, Forge.ink2), maxLines = 1)
+                    Text(label, style = Kit.caption(14f, Forge.ink1), maxLines = 1)
                 }
-                Text(title, style = Kit.title(16f))
+                Text(title, style = Kit.title(17f))
                 sub?.let { Text(it, style = Kit.mono(11f, Forge.ink2)) }
             }
             if (points != null) Row(verticalAlignment = Alignment.Bottom) {
-                Text("%,d".fmt(points), style = Kit.mono(17f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+                Text("%,d".fmt(points), style = Kit.title(18f), maxLines = 1)
                 Spacer(Modifier.width(4.dp))
                 Text("pts", style = Kit.body(12f, Forge.ink2), modifier = Modifier.padding(bottom = 1.dp))
             }

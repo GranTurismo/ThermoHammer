@@ -8,7 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -65,9 +67,9 @@ class BenchmarkDetailRenderTest {
                 }
             }
         }
-        rule.onNodeWithText("CPU").performClick()
-        rule.onNodeWithText("MEMORY").performClick()
-        rule.onNodeWithText("GPU").performClick()
+        rule.onAllNodesWithText("Processor").onLast().performScrollTo().performClick()       // the row under "Every number"
+        rule.onAllNodesWithText("Memory").onLast().performScrollTo().performClick()
+        rule.onAllNodesWithText("Graphics").onLast().performScrollTo().performClick()
         val bmp: Bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         FileOutputStream(File(app.getExternalFilesDir(null), "benchmark_detail.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

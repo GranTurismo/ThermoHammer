@@ -1,5 +1,8 @@
 package com.example.thermohammer.ui.overlays
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -34,15 +37,15 @@ private fun EndScreen(
     busy: Boolean = false
 ) {
     Column(Modifier.fillMaxSize().background(Forge.bg).padding(horizontal = Kit.screenPadding).systemBarsPadding()) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(28.dp), color = tint, strokeWidth = 3.dp)
-                else if (icon != null) KitIcon(icon, tint, 28.dp)
-            }
-            Spacer(Modifier.height(20.dp))
-            H1(title, modifier = Modifier.semantics { heading() })
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (busy) Box(Modifier.size(96.dp).clip(CircleShape).background(tintOf(tint)), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(44.dp), color = Forge.mint, strokeWidth = 4.dp)
+            } else if (icon != null) IconCircle(icon, tint, 96.dp)
+            Spacer(Modifier.height(24.dp))
+            Text(title, style = Kit.h1(30f), textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(10.dp))
-            Text(body, style = Kit.body())
+            Text(body, style = Kit.body(17f), textAlign = TextAlign.Center)
         }
         if (actions != null) Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
             content = actions)
@@ -80,8 +83,8 @@ fun ServerErrorOverlay(errorMessage: String, onCancel: () -> Unit, onRunOffline:
         "You can run the test offline, but an offline run can't go to the rankings.",
     actions = {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryAction("Cancel", onCancel, Modifier.weight(1f))
-            PrimaryAction("Run offline", onRunOffline, Modifier.weight(1f), height = 56.dp)
+            SecondaryAction("Cancel", onCancel, Modifier.weight(1f), height = 60.dp)
+            PrimaryAction("Run offline", onRunOffline, Modifier.weight(1f))
         }
     }
 )
@@ -93,7 +96,7 @@ fun ConnectionRequestOverlay(onTurnedOn: () -> Unit, onSubmitLater: () -> Unit) 
     "You're offline. Turn on Wi-Fi or mobile data now to send it to the rankings, or keep it on this phone and send it later.",
     actions = {
         PrimaryAction("I turned it on", onTurnedOn)
-        SecondaryAction("Send it later", onSubmitLater)
+        QuietAction("Send it later", onSubmitLater)
     }
 )
 

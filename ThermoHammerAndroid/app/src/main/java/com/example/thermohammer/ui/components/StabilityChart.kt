@@ -31,6 +31,7 @@ import com.example.thermohammer.engine.ThermalEvent
 import com.example.thermohammer.engine.ThermalState
 import com.example.thermohammer.ui.kit.Eyebrow
 import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.softCard
 import com.example.thermohammer.ui.theme.*
 import java.util.Locale
 
@@ -143,9 +144,7 @@ fun StabilityChart(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Forge.surface)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
+            .softCard()
             .padding(16.dp)
     ) {
         // Header
@@ -161,7 +160,7 @@ fun StabilityChart(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Forge.raised)
+                        .background(Forge.inset)
                         .border(1.dp, Forge.hair2, RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -436,7 +435,7 @@ fun StabilityChart(
             LegendItem(Ramp.forCapacity(lastPoint?.score ?: 100f), "Speed")
             LegendItem(Forge.ink1, "Starting speed (100%)", dashed = true)
             if (gpuBaselineFps > 0 && stamps.any { it.gpuFps >= 0 }) LegendItem(Forge.phaseCalibration, "Graphics", dashed = true)
-            if (preRunIps.size > 1) LegendItem(Forge.phaseCalibration, "Measuring the starting speed")
+            if (preRunIps.size > 1) LegendItem(Forge.phaseCalibration, "Starting speed")
             if (onsetIdx != null) LegendItem(Ramp.at(0.68f), "First slowdown · " + clock(points[onsetIdx].time.toInt()), diamond = true)
         }
         if (nowWhy != null && nowWhy != Attribution.NONE) {

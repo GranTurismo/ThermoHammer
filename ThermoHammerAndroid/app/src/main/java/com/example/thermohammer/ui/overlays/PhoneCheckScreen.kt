@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.thermohammer.data.ShareLinks
@@ -67,22 +68,22 @@ fun PhoneCheckScreen(
 
     KitScreen(
         title = "Phone check", onClose = onDismiss,
-        action = { if (url != null) IconAction(KitIcons.share, "Share report", { onShareLink(url) }) else Spacer(Modifier.size(44.dp)) },
+        action = { if (url != null) RoundAction(KitIcons.share, "Share report", { onShareLink(url) }) else Spacer(Modifier.size(48.dp)) },
         bottom = if (url != null) ({ PrimaryAction("Share report", { onShareLink(url) }) }) else null
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Eyebrow("Sold as")
-            H1(device, size = 26f)
-            Text("Android $osVersion · Checked $date", style = Kit.mono(12f, Forge.ink1))
+            H1(device, size = 30f)
+            Text("Android $osVersion · Checked $date", style = Kit.body(15f))
         }
 
         // the verdict
         val good = state == Verdict.State.FASTEST || state == Verdict.State.NORMAL
         val tint = if (state == Verdict.State.BELOW) Forge.amber else if (good) Forge.teal else Forge.ink1
-        KitCard(border = tint.copy(alpha = 0.45f)) {
+        KitCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                KitIcon(if (state == Verdict.State.BELOW) KitIcons.alert else KitIcons.shield, tint, 26.dp)
-                Spacer(Modifier.width(12.dp))
+                IconCircle(if (state == Verdict.State.BELOW) KitIcons.alert else KitIcons.shield, tint, 48.dp)
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(when {
                             statsLoading -> "Comparing with other ${model}s…"
@@ -94,30 +95,30 @@ fun PhoneCheckScreen(
                             Verdict.State.FIRST -> if (serverId != null) "First of its model on the board" else "No others of this model yet"
                             else -> if (others == 1) "Compared with 1 other test of this model"
                                 else "Compared with %,d other tests of this model".fmt(others)
-                        }, style = Kit.body(13f))
+                        }, style = Kit.body(15f))
                 }
             }
         }
 
         // what the run measured
-        KitCard(padding = 16.dp, gap = 10.dp) {
+        KitCard(padding = 20.dp, gap = 9.dp) {
             CheckLine("Total score", "%,d points".fmt(total), null)
             facts?.sections?.let { list ->
                 val medians = stats?.sections.orEmpty()
                 val compare = state != Verdict.State.FIRST && state != Verdict.State.NONE && medians.isNotEmpty()
                 for ((name, score) in list) {
                     val diff = if (compare) Verdict.sectionDiff(score, medians[name.lowercase()]) else null
-                    RowDivider()
-                    CheckLine(name, "%,d".fmt(score), diff?.let { "${Verdict.diffText(it)} vs typical" }, sectionColor(name),
+                    RowDivider(0.dp)
+                    CheckLine(sectionLabel(name), "%,d".fmt(score), diff?.let { if (it == 0) "typical" else diffWords(it) + " than typical" }, sectionColor(name),
                         warn = diff != null && diff < -10)
                 }
             }
             if (facts?.storageReadMbs != null && facts.storageReadMbs > 0) {
-                RowDivider()
+                RowDivider(0.dp)
                 CheckLine("Storage", "read %,.0f MB/s · write %,.0f MB/s".fmt(facts.storageReadMbs, facts.storageWriteMbs ?: 0.0), "measured")
             }
             facts?.sustained?.let { (kept, minutes) ->
-                RowDivider()
+                RowDivider(0.dp)
                 CheckLine("Sustained speed", "keeps %.0f%% after %d min".format(kept, minutes), "heat test")
             }
         }
@@ -141,15 +142,15 @@ fun PhoneCheckScreen(
                     QrCode(url, Modifier.size(132.dp).semantics { contentDescription = "QR code of ${ShareLinks.display(url)}" })
                     Spacer(Modifier.width(14.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Verified run #$serverId", style = Kit.title(15f))
-                        Text(ShareLinks.display(url), style = Kit.mono(11f, Forge.teal))
+                        Text("Verified run #$serverId", style = Kit.title(17f))
+                        Text(ShareLinks.display(url), style = Kit.caption(14f, Forge.teal))
                         Text("The buyer scans it to see the server's copy. The report can't be edited.", style = Kit.body(13f))
                     }
                 }
             }
         }
         Text("A below-typical result can also mean wear or heat, so this report says “below typical”, never “fake”.",
-            style = Kit.body(12f, Forge.ink2), textAlign = TextAlign.Start)
+            style = Kit.body(14f, Forge.ink1), textAlign = TextAlign.Start)
     }
 }
 
@@ -157,10 +158,10 @@ fun PhoneCheckScreen(
 private fun CheckLine(name: String, value: String, note: String?, dot: androidx.compose.ui.graphics.Color? = null, warn: Boolean = false) {
     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
         if (dot != null) { SectionDot(dot); Spacer(Modifier.width(8.dp)) }
-        Text(name, style = Kit.title(14f), modifier = Modifier.weight(1f))
+        Text(name, style = Kit.title(16f), modifier = Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.End) {
-            Text(value, style = Kit.mono(13f, Forge.ink0))
-            if (note != null) Text(note, style = Kit.mono(11f, if (warn) Forge.amber else Forge.ink2))
+            Text(value, style = Kit.mono(15f, Forge.ink0, FontWeight.SemiBold), textAlign = TextAlign.End)
+            if (note != null) Text(note, style = Kit.body(14f, if (warn) Forge.amber else Forge.ink1))
         }
     }
 }
@@ -169,12 +170,16 @@ private fun CheckLine(name: String, value: String, note: String?, dot: androidx.
 @Composable
 fun PhoneCheckEmpty(device: String, hasRuns: Boolean, onRunBenchmark: () -> Unit, onDismiss: () -> Unit) {
     KitScreen(title = "Phone check", onClose = onDismiss, bottom = { PrimaryAction("Start the speed test", onRunBenchmark) }) {
-        H1("Before you buy or sell", size = 26f)
-        Text("The phone check is a report of one full speed test of this $device, compared with other units of the " +
-            "same model. A buyer scans its QR code to see the server's copy.", style = Kit.body())
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconCircle(KitIcons.shield, Forge.ice, 72.dp)
+            Spacer(Modifier.height(4.dp))
+            H1("Before you buy or sell", size = 30f)
+            Text("A report of one full speed test of this $device, compared with others of the same model. The buyer scans its " +
+                "QR code to check it.", style = Kit.body(16f), textAlign = TextAlign.Center)
+        }
         KitCard {
             Text(if (hasRuns) "None of the runs on this phone is complete and verified yet" else "No speed test on this phone yet",
-                style = Kit.title(15f))
+                style = Kit.title(17f))
             Text("Run the speed test with the phone unplugged, battery saver off and nothing else open. It takes a few minutes.",
                 style = Kit.body(14f))
         }

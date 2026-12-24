@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.thermohammer.engine.AiTest
 import com.example.thermohammer.engine.ai.AiVisual
-import com.example.thermohammer.ui.theme.Forge
+import com.example.thermohammer.ui.theme.ForgeStage as Forge
 import com.example.thermohammer.ui.theme.InstrumentMono
 import kotlin.math.min
 

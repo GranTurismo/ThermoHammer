@@ -23,7 +23,8 @@ import com.example.thermohammer.R
 import com.example.thermohammer.data.Fmt
 import com.example.thermohammer.data.ShareLinks
 import com.example.thermohammer.ui.kit.Kit
-import com.example.thermohammer.ui.theme.Forge
+import com.example.thermohammer.ui.theme.ForgeStage as Forge   // the picture is dark, like Present
+import com.example.thermohammer.ui.theme.SectionTint
 import com.example.thermohammer.ui.theme.aiColor
 import com.example.thermohammer.ui.theme.cpuColor
 import com.example.thermohammer.ui.theme.memColor
@@ -40,19 +41,29 @@ import java.util.Locale
 //   shared with Present, which draws it at its own scale (`u` = pixels per dp).
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The bundled fonts as Typefaces for a plain Canvas (JetBrains Mono, Space Grotesk). */
+/** The bundled fonts as Typefaces for a plain Canvas (JetBrains Mono, Geist). */
 class CardFonts(context: Context) {
     val mono: Typeface = font(context, R.font.jetbrainsmono_regular, Typeface.MONOSPACE)
     val monoBold: Typeface = font(context, R.font.jetbrainsmono_bold, Typeface.MONOSPACE)
-    val display: Typeface = font(context, R.font.spacegrotesk_700, Typeface.DEFAULT_BOLD)
-    val displayMedium: Typeface = font(context, R.font.spacegrotesk_500, Typeface.DEFAULT)
+    val display: Typeface = font(context, R.font.geist_700, Typeface.DEFAULT_BOLD)
+    val displayMedium: Typeface = font(context, R.font.geist_500, Typeface.DEFAULT)
 
     private fun font(context: Context, id: Int, fallback: Typeface): Typeface =
         try { ResourcesCompat.getFont(context, id) ?: fallback } catch (_: Exception) { fallback }
 }
 
-/** Each section's accent, as on the result screen. */
+/** Each section's accent on the app's light screens. */
 fun sectionColor(name: String): Color = when (name) {
+    "CPU" -> SectionTint.cpu
+    "MEM" -> SectionTint.mem
+    "GPU" -> SectionTint.gpu
+    "UX" -> SectionTint.ux
+    "AI" -> SectionTint.ai
+    else -> com.example.thermohammer.ui.theme.Forge.ink1
+}
+
+/** The same five, bright, for the dark share picture and Present. */
+fun stageSectionColor(name: String): Color = when (name) {
     "CPU" -> cpuColor()
     "MEM" -> memColor()
     "GPU" -> Forge.phaseCalibration
@@ -170,7 +181,7 @@ object RunCardArt {
         val track = fill(Color.White.copy(alpha = 0.08f))
         for ((i, s) in card.sections.withIndex()) {
             val cy = r.top + rowH * (i + 0.5f)
-            val col = sectionColor(s.name)
+            val col = stageSectionColor(s.name)
             c.drawCircle(r.left + 10f, cy, 10f, fill(col))
             c.drawText(s.label, r.left + 38f, capBaseline(name, cy), name)
             val bar = RectF(r.left + nameW, cy - barH / 2, r.right - valueW, cy + barH / 2)

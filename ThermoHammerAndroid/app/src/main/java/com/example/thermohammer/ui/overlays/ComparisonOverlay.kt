@@ -157,11 +157,11 @@ fun ComparisonOverlay(
     KitScreen(
         title = "Compare heat tests", onClose = onDismiss, closeIcon = KitIcons.close, closeLabel = "Close",
         action = if (allComparableRuns.size > 1) ({
-            IconAction(KitIcons.compare, "Swap the two runs", { val t = selectedIndexA; selectedIndexA = selectedIndexB; selectedIndexB = t })
+            RoundAction(KitIcons.compare, "Swap the two runs", { val t = selectedIndexA; selectedIndexA = selectedIndexB; selectedIndexB = t })
         }) else null
     ) {
         if (allComparableRuns.isEmpty()) {
-            H1("Nothing to compare yet", size = 26f)
+            H1("Nothing to compare yet")
             Text(
                 "There are no matching heat tests to compare. A one-core test compares only with one-core tests, and an " +
                     "all-core test with all-core tests.",
@@ -245,8 +245,8 @@ private fun TwoCurves(a: StressSide, b: StressSide) {
     val description = "Speed over time, each run against its own start. " + listOf("A" to a, "B" to b).joinToString(" ") { (l, s) ->
         "Run $l, ${s.name}: ${clockText(s.lengthSec)} long, ends at ${s.curve.lastOrNull()?.pct?.roundToInt() ?: 0}%."
     }
-    KitCard(padding = 16.dp, gap = 10.dp) {
-        Text("Speed over time", style = Kit.title(15f))
+    KitCard(padding = 20.dp, gap = 10.dp) {
+        Text("Speed over time", style = Kit.title(17f))
         Text("Each run against its own start = 100%", style = Kit.body(13f))
         Row(Modifier.fillMaxWidth()) {
             Canvas(
@@ -272,7 +272,7 @@ private fun TwoCurves(a: StressSide, b: StressSide) {
                     if (pts.isEmpty()) continue
                     val path = Path()
                     pts.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p.min), y(p.pct)) else path.lineTo(x(p.min), y(p.pct)) }
-                    drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(path, color, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     val end = pts.last()
                     drawCircle(color, 3.5.dp.toPx(), Offset(x(end.min), y(end.pct)))      // where this run ended
                 }
@@ -281,23 +281,23 @@ private fun TwoCurves(a: StressSide, b: StressSide) {
                     drawLine(Forge.ink1.copy(alpha = 0.6f), Offset(cx, 0f), Offset(cx, size.height), 1.dp.toPx())
                     for ((side, color) in listOf(a to CompareA, b to CompareB)) nearest(side, f * totalMin)?.let { p ->
                         drawCircle(color, 5.dp.toPx(), Offset(x(p.min), y(p.pct)))
-                        drawCircle(Forge.bg, 2.dp.toPx(), Offset(x(p.min), y(p.pct)))
+                        drawCircle(Forge.surface, 2.dp.toPx(), Offset(x(p.min), y(p.pct)))
                     }
                 }
             }
             // the scale, level with its gridlines
-            Box(Modifier.height(chartH).width(40.dp)) {
-                for (g in listOf(100, 50)) Text("$g%", style = Kit.mono(10f, Forge.ink2),
-                    modifier = Modifier.offset(y = chartH * (1 - g / yMax) - 7.dp).padding(start = 6.dp))
+            Box(Modifier.height(chartH).width(46.dp)) {
+                for (g in listOf(100, 50)) Text("$g%", style = Kit.mono(13f, Forge.ink1),
+                    modifier = Modifier.offset(y = chartH * (1 - g / yMax) - 9.dp).padding(start = 6.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(end = 40.dp)) {
-            Text("0", style = Kit.mono(10f, Forge.ink2), modifier = Modifier.weight(1f))
-            Text(if (totalSec < 120) "$totalSec s" else "${ceil(totalMin).toInt()} min", style = Kit.mono(10f, Forge.ink2))
+        Row(Modifier.fillMaxWidth().padding(end = 46.dp)) {
+            Text("0", style = Kit.mono(13f, Forge.ink1), modifier = Modifier.weight(1f))
+            Text(if (totalSec < 120) "$totalSec s" else "${ceil(totalMin).toInt()} min", style = Kit.mono(13f, Forge.ink1))
         }
         val f = touch
         if (f != null) Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Forge.raised).padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.inset).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(clockText((f * totalSec).roundToInt()), style = Kit.mono(12f, Forge.ink1), modifier = Modifier.weight(1f))
@@ -310,8 +310,8 @@ private fun TwoCurves(a: StressSide, b: StressSide) {
             for ((side, color) in listOf(a to CompareA, b to CompareB)) Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionDot(color)
                 Spacer(Modifier.width(8.dp))
-                Text(side.name, style = Kit.title(13f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(" · ${clockText(side.lengthSec)}", style = Kit.mono(12f, Forge.ink2), maxLines = 1)
+                Text(side.name, style = Kit.title(15f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(" · ${clockText(side.lengthSec)}", style = Kit.mono(14f, Forge.ink1), maxLines = 1)
             }
         }
     }
@@ -370,14 +370,11 @@ private fun RunPicker(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val currentRun = runs.getOrNull(selectedIndex) ?: runs.firstOrNull()
-    val shape = RoundedCornerShape(16.dp)
-
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(shape).background(Forge.surface)
-                .border(1.dp, accentColor.copy(alpha = 0.35f), shape)
+            Modifier.fillMaxWidth().heightIn(min = 68.dp).softCard(Kit.tileShape)
                 .clickable(role = Role.Button, onClickLabel = "Choose $label") { expanded = true }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SectionDot(accentColor, 10.dp)
@@ -385,10 +382,10 @@ private fun RunPicker(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     currentRun?.let { deviceDisplayName(it.deviceManufacturer, it.deviceModel) } ?: "Choose a run",
-                    style = Kit.title(15f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                    style = Kit.title(17f), maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 currentRun?.let {
-                    Text("$label · ${runSource(it)} · kept ${it.finalStability.roundToInt()}%", style = Kit.mono(11f, Forge.ink2),
+                    Text("$label · ${runSource(it)} · kept ${it.finalStability.roundToInt()}%", style = Kit.body(14f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

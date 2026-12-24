@@ -34,9 +34,9 @@ import com.example.thermohammer.engine.cpu.CpuTest
 import com.example.thermohammer.ui.kit.Kit
 import com.example.thermohammer.ui.kit.SectionDot
 import com.example.thermohammer.ui.kit.SectionProgressBar
-import com.example.thermohammer.ui.share.sectionColor
-import com.example.thermohammer.ui.theme.Forge
-import com.example.thermohammer.ui.theme.Ramp
+import com.example.thermohammer.ui.theme.Forge as Light
+import com.example.thermohammer.ui.theme.ForgeStage as Forge
+import com.example.thermohammer.ui.theme.RampStage as Ramp
 import kotlin.math.ceil
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -126,7 +126,7 @@ fun stressProgress(state: StressState): Pair<Float, Int> {
 fun stressPhaseWords(state: StressState): String = when (state.phase) {
     RunPhase.COOLDOWN -> if (state.busyWait) "Waiting for the phone to settle" else "Cooling down first"
     RunPhase.WARMUP -> "Warming up"
-    RunPhase.CALIBRATION -> "Measuring the starting speed"
+    RunPhase.CALIBRATION -> "Starting speed"
     RunPhase.MEASURED -> "Under load"
     RunPhase.IDLE -> "Getting ready"
 }
@@ -164,13 +164,15 @@ fun TestingStrip(state: StressState, onStop: () -> Unit, modifier: Modifier = Mo
     val shown = fill.map { animateFloatAsState(it, tween(400, easing = LinearEasing), label = "strip").value }
 
     Column(
-        modifier.fillMaxWidth().background(Forge.bg.copy(alpha = 0.8f)).padding(horizontal = 16.dp, vertical = 8.dp),
+        // the ground runs to the screen's edges, behind the camera cutout; only the words keep clear of it
+        modifier.fillMaxWidth().background(Forge.bg.copy(alpha = 0.8f)).statusBarsPadding().displayCutoutPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionDot(dot, 10.dp)
             Spacer(Modifier.width(8.dp))
-            Text(name, style = Kit.title(15f), maxLines = 1)
+            Text(name, style = Kit.title(15f, Forge.ink0), maxLines = 1)
             Spacer(Modifier.width(8.dp))
             Text(detail, style = Kit.mono(12f, Forge.ink1), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
@@ -189,7 +191,7 @@ fun TestingStrip(state: StressState, onStop: () -> Unit, modifier: Modifier = Mo
                 Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Forge.hair2, RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button) { confirm = true }.padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center
-            ) { Text("Cancel", style = Kit.title(14f)) }
+            ) { Text("Cancel", style = Kit.title(14f, Forge.ink0)) }
         }
         SectionProgressBar(colors, shown)
     }
@@ -201,9 +203,9 @@ fun TestingStrip(state: StressState, onStop: () -> Unit, modifier: Modifier = Mo
 @Composable
 fun CancelTestDialog(bench: Boolean, onKeepGoing: () -> Unit, onCancel: () -> Unit) = AlertDialog(
     onDismissRequest = onKeepGoing,
-    containerColor = Forge.raised,
+    containerColor = Light.raised,
     title = { Text(if (bench) "Cancel the speed test?" else "Cancel the heat test?", style = Kit.title(18f)) },
     text = { Text(if (bench) "The test ends here and isn't scored." else "The test ends here and isn't saved.", style = Kit.body(14f)) },
-    confirmButton = { TextButton(onClick = onCancel) { Text("Cancel the test", style = Kit.title(15f, Forge.amber)) } },
-    dismissButton = { TextButton(onClick = onKeepGoing) { Text("Keep going", style = Kit.title(15f, Forge.teal)) } }
+    confirmButton = { TextButton(onClick = onCancel) { Text("Cancel the test", style = Kit.title(15f, Light.amber)) } },
+    dismissButton = { TextButton(onClick = onKeepGoing) { Text("Keep going", style = Kit.title(15f, Light.teal)) } }
 )

@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.example.thermohammer.engine.MemTest
 import com.example.thermohammer.engine.StressState
 import com.example.thermohammer.engine.mem.MemAccess
-import com.example.thermohammer.ui.theme.Forge
+import com.example.thermohammer.ui.theme.ForgeStage as Forge
 import com.example.thermohammer.ui.theme.InstrumentMono
 import com.example.thermohammer.ui.theme.memColor
 import kotlin.math.exp

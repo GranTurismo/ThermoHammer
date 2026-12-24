@@ -30,6 +30,7 @@ import com.example.thermohammer.ui.kit.Eyebrow
 import com.example.thermohammer.ui.kit.Kit
 import com.example.thermohammer.ui.kit.KitIcon
 import com.example.thermohammer.ui.kit.KitIcons
+import com.example.thermohammer.ui.kit.softCard
 import com.example.thermohammer.ui.theme.*
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -65,9 +66,7 @@ fun ThermalMonitoringPanel(state: StressState, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Forge.surface)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
+            .softCard()
             .padding(16.dp)
     ) {
         // ── Header ────────────────────────────────────────────────────────────
@@ -251,8 +250,7 @@ private fun ZoneCell(name: String, tempC: Float, modifier: Modifier = Modifier) 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Forge.raised)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(10.dp))
+            .background(Forge.inset)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -274,8 +272,7 @@ private fun TelemetryChip(label: String, value: String, modifier: Modifier = Mod
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Forge.raised)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(12.dp))
+            .background(Forge.inset)
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         Text(label, style = Kit.body(11f, Forge.ink2), maxLines = 1, overflow = TextOverflow.Ellipsis)

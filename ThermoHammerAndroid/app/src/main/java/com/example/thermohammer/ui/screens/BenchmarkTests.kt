@@ -32,8 +32,8 @@ private fun SectionHead(key: String, name: String, count: Int) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SectionDot(sectionColor(key))
         Spacer(Modifier.width(8.dp))
-        Text("$key · $name", style = Kit.title(15f), modifier = Modifier.weight(1f))
-        Text(if (count == 1) "1 test" else "$count tests", style = Kit.mono(11f, Forge.ink2))
+        Text(name, style = Kit.title(17f), modifier = Modifier.weight(1f))
+        Text(if (count == 1) "1 test" else "$count tests", style = Kit.body(14f))
     }
 }
 
@@ -41,11 +41,11 @@ private fun SectionHead(key: String, name: String, count: Int) {
 private fun TestRow(title: String, what: String, seconds: String, muted: Boolean = false, attention: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = Kit.title(14f, if (muted) Forge.ink2 else Forge.ink0))
+            Text(title, style = Kit.title(15f, if (muted) Forge.ink2 else Forge.ink0))
             Text(what, style = Kit.body(13f, if (attention) Forge.amber else Forge.ink1))
         }
         Spacer(Modifier.width(10.dp))
-        Text(seconds, style = Kit.mono(12f, Forge.ink1))
+        Text(seconds, style = Kit.mono(14f, Forge.ink1))
     }
 }
 
@@ -54,14 +54,14 @@ private fun TestRow(title: String, what: String, seconds: String, muted: Boolean
 internal fun BenchmarkTestRows(rayTracingProblem: String?, rayTracingChecked: Boolean) {
     SectionHead("CPU", "Processor", CpuTest.entries.size)
     for (t in CpuTest.entries) TestRow(testName(t), cpuWhat(t), "${t.seconds} s")
-    RowDivider()
+    RowDivider(0.dp)
     SectionHead("MEM", "Memory and storage", MemTest.entries.size)
     for (t in MemTest.entries) TestRow(testName(t), when (t) {
         MemTest.RAM -> "Read, write and copy on every core · random-access latency"
         MemTest.STORAGE -> "Sequential and random 4 KB reads and writes · a temporary file, deleted after"
         MemTest.DATABASE -> "SQLite like a messaging app · save, mark read, open chats"
     }, "${t.seconds} s")
-    RowDivider()
+    RowDivider(0.dp)
     SectionHead("GPU", "Graphics", BenchmarkTest.entries.size)
     for (t in BenchmarkTest.entries) {
         val skipped = t.rayTracing && rayTracingChecked && rayTracingProblem != null
@@ -74,7 +74,7 @@ internal fun BenchmarkTestRows(rayTracingProblem: String?, rayTracingChecked: Bo
                 else "Neon City with ray-traced reflections and shadows · Vulkan"
         }, if (skipped) "—" else "${t.seconds} s", muted = skipped, attention = skipped)
     }
-    RowDivider()
+    RowDivider(0.dp)
     SectionHead("UX", "Everyday apps", UxTest.entries.size)
     for (t in UxTest.entries) TestRow(testName(t), when (t) {
         UxTest.WEB -> "WebView · page layout, Canvas, CSS and SVG animation, JavaScript"
@@ -85,7 +85,7 @@ internal fun BenchmarkTestRows(rayTracingProblem: String?, rayTracingChecked: Bo
         UxTest.EXPORT -> "A 4K edit exported to H.264, HEVC, AV1 (+ 8K HEVC) · quality checked"
         UxTest.QR -> "32 camera frames · ZXing scored, Google ML Kit reported"
     }, "${t.seconds} s")
-    RowDivider()
+    RowDivider(0.dp)
     SectionHead("AI", "AI", AiTest.entries.size)
     for (t in AiTest.entries) TestRow(testName(t), "${t.model} · CPU and GPU", "${t.seconds} s")
     Text("AI runs open 8-bit models through LiteRT on the CPU and the GPU, half each. The NPU isn't scored: no NPU " +

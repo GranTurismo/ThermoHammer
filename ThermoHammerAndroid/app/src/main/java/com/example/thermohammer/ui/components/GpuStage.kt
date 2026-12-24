@@ -44,6 +44,8 @@ import com.example.thermohammer.engine.StressEngine
 import com.example.thermohammer.engine.StressState
 import com.example.thermohammer.engine.UxTest
 import com.example.thermohammer.ui.theme.*
+import com.example.thermohammer.ui.theme.ForgeStage as Forge
+import com.example.thermohammer.ui.theme.RampStage as Ramp
 import java.util.Date
 import kotlin.math.ceil
 
@@ -123,7 +125,7 @@ fun GpuStage(
         }
 
         // ── the testing strip: section, "{i} of 5", the five-segment bar, temperature and Stop (redesign) ──
-        TestingStrip(state, onStop, Modifier.align(Alignment.TopCenter).statusBarsPadding().displayCutoutPadding())
+        TestingStrip(state, onStop, Modifier.align(Alignment.TopCenter))
     }
 }
 

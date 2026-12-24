@@ -71,23 +71,20 @@ fun RunningScreen(
 
     Column(Modifier.fillMaxSize()) {
         // header: the test's name and Cancel (asks first)
-        Row(Modifier.fillMaxWidth().padding(start = Kit.screenPadding, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (bench) "Speed test" else "Heat test", style = Kit.display(22f, tracking = -0.01f), modifier = Modifier.weight(1f)
+        Row(Modifier.fillMaxWidth().padding(horizontal = Kit.screenPadding).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (bench) "Speed test" else "Heat test", style = Kit.h1(26f), modifier = Modifier.weight(1f)
                 .semantics { heading() })
-            Box(Modifier.heightIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button) { confirm = true }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                Text("Cancel", style = Kit.title(17f, Forge.ink1))
-            }
+            SmallAction("Cancel", { confirm = true }, Forge.ink0)
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Kit.screenPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Spacer(Modifier.height(2.dp))
-            ProgressRing(progress, description = description) {
+            Spacer(Modifier.height(4.dp))
+            ProgressRing(progress, Modifier.mintGlow(220.dp, 120.dp, 0.18f), description = description) {
                 val fs = LocalDensity.current.fontScale.coerceAtLeast(1f)
-                Text(centre, style = Kit.display(if (centre.endsWith("%")) 56f / fs else 26f / fs, tracking = -0.02f), maxLines = 2,
+                Text(centre, style = Kit.display(if (centre.endsWith("%")) 60f / fs else 26f / fs, tracking = -0.03f), maxLines = 2,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Text(sub, style = Kit.body(16f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -95,8 +92,8 @@ fun RunningScreen(
             // the steps: where the run is, in plain words
             val steps: List<Pair<String, StepState>> = if (bench) {
                 val idx = benchPosition(state).index
-                // the run's order: processor, memory, graphics, smoothness (everyday apps), AI features
-                listOf("Processor", "Memory", "Graphics", "Smoothness", "AI features").mapIndexed { i, name ->
+                // the run's order: processor, memory, graphics, everyday apps, AI
+                listOf("Processor", "Memory", "Graphics", "Everyday apps", "AI").mapIndexed { i, name ->
                     name to when {
                         idx == null -> if (i == 0) StepState.NEXT else StepState.WAITING
                         i + 1 < idx -> StepState.DONE
@@ -108,20 +105,20 @@ fun RunningScreen(
             } else {
                 val order = listOf(RunPhase.COOLDOWN, RunPhase.WARMUP, RunPhase.CALIBRATION, RunPhase.MEASURED)
                 val at = order.indexOf(state.phase).coerceAtLeast(0)
-                listOf("Cooling down", "Warming up", "Measuring the starting speed", "Under full load").mapIndexed { i, name ->
+                listOf("Cooling down", "Warming up", "Starting speed", "Under full load").mapIndexed { i, name ->
                     name to when { i < at -> StepState.DONE; i == at -> StepState.NOW; i == at + 1 -> StepState.NEXT; else -> StepState.WAITING }
                 }
             }
             KitCard(padding = 8.dp, gap = 0.dp, modifier = Modifier.fillMaxWidth()) {
-                steps.forEach { (name, st) -> StepRow(name, st) }
+                steps.forEachIndexed { i, (name, st) -> if (i > 0) RowDivider(12.dp); StepRow(name, st) }
             }
 
             // the phone: its temperature and its battery, as they are now
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Temperature", temp?.let { "%.0f °C".format(it) } ?: "—", Modifier.weight(1f),
-                    suffix = temp?.let { tempWord(it) }, suffixColor = temp?.let { tempColor(it) } ?: Forge.ink1)
-                if (state.currentBatteryLevel > 0) StatTile("Battery", "${state.currentBatteryLevel}%", Modifier.weight(1f))
-            }
+            TileRow(buildList {
+                add { m -> StatTile("Temperature", temp?.let { "%.0f °C".format(it) } ?: "—", m,
+                    suffix = temp?.let { tempWord(it) }, suffixColor = temp?.let { tempColor(it) } ?: Forge.ink1) }
+                if (state.currentBatteryLevel > 0) add { m -> StatTile("Battery", "${state.currentBatteryLevel}%", m) }
+            })
 
             // one calm line
             Text(when {
@@ -155,28 +152,28 @@ private enum class StepState { DONE, NOW, NEXT, WAITING }
 @Composable
 private fun StepRow(name: String, st: StepState) {
     val label = when (st) { StepState.DONE -> "Done"; StepState.NOW -> "Testing now"; StepState.NEXT -> "Next"; StepState.WAITING -> "Waiting" }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 10.dp).semantics(mergeDescendants = true) {},
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 12.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(26.dp)) {
             val c = Offset(size.width / 2, size.height / 2)
             when (st) {
                 StepState.DONE -> {
-                    drawCircle(Forge.teal, size.minDimension / 2)
+                    drawCircle(Forge.mint, size.minDimension / 2)
                     val p = androidx.compose.ui.graphics.Path().apply {
                         moveTo(size.width * 0.29f, size.height * 0.52f); lineTo(size.width * 0.44f, size.height * 0.67f); lineTo(size.width * 0.72f, size.height * 0.36f)
                     }
                     drawPath(p, Forge.onTeal, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
                 }
                 StepState.NOW -> {
-                    drawCircle(Forge.teal.copy(alpha = 0.6f), size.minDimension / 2 - 1.dp.toPx(), c, style = Stroke(2.dp.toPx()))
-                    drawCircle(Forge.teal.copy(alpha = 0.7f), 5.dp.toPx(), c)
+                    drawCircle(Forge.mint.copy(alpha = 0.18f), size.minDimension / 2, c)
+                    drawCircle(Forge.mint, 6.dp.toPx(), c)
                 }
                 else -> drawCircle(Forge.hair2, size.minDimension / 2 - 1.dp.toPx(), c, style = Stroke(2.dp.toPx()))
             }
         }
         Spacer(Modifier.width(14.dp))
-        Text(name, style = Kit.display(19f, if (st == StepState.NOW || st == StepState.DONE) Forge.ink0 else Forge.ink1, tracking = -0.01f)
-            .copy(fontWeight = if (st == StepState.NOW) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium),
+        Text(name, style = Kit.title(17f, if (st == StepState.NOW || st == StepState.DONE) Forge.ink0 else Forge.ink1)
+            .copy(fontWeight = if (st == StepState.NOW) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
             modifier = Modifier.weight(1f))
         Text(label, style = Kit.title(15f, if (st == StepState.NOW) Forge.teal else Forge.ink2).copy(
             fontWeight = if (st == StepState.NOW) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal))

@@ -42,13 +42,11 @@ import com.example.thermohammer.ui.share.sectionColor
 import com.example.thermohammer.ui.theme.Forge
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RESULT (Result.dc.html / ResultBelow.dc.html) — verdict first. The pill and
-// headline come from Verdict (data/Verdict.kt, the rules every platform
-// shares) over the model's verified runs (GET benchmark/model); then the
-// typical-range bar, the score with what the run recorded about itself, the
-// server's highlights, the sections against a typical unit, the duel when the
-// run answered a challenge, and the actions. A below-typical run says why from
-// the app's own diagnosis (flags, Phone Health, the lost-speed check).
+// RESULT (look A) — verdict first. The score sits inside an arc that places it between the slower and the faster runs of the
+// same model; under it the verdict and one line, from Verdict (data/Verdict.kt, the rules every platform shares) over the
+// model's verified runs (GET benchmark/model). Then the sections against a typical unit, the server's other highlights, the
+// duel when the run answered a challenge, what happened to the run, and the actions. A below-typical run says why from the
+// app's own diagnosis (flags, Phone Health, the lost-speed check).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** The run on the result screen: a finished one (with its full [result]) or a saved one (its [record] only). */
@@ -146,84 +144,84 @@ fun BenchmarkResultOverlay(
     var showMore by remember { mutableStateOf(false) }
     var showTests by remember { mutableStateOf(false) }
 
+    // the one line under the verdict: the server's words or the median line; the longer sentence when there's no fair comparison
+    val failed = isNetworkConnected && answer?.isFailure == true
+    val line = when {
+        failed -> "Couldn't reach our server to compare with other ${model}s."
+        verdict.state in listOf(Verdict.State.NORMAL, Verdict.State.FASTEST, Verdict.State.BELOW) &&
+            verdict.headline != com.example.thermohammer.data.Fmt.points(run.total) -> verdict.headline
+        else -> resultSentence(verdict, model)
+    }
+
     Column(Modifier.fillMaxSize().background(Forge.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
-        Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
             PushedHeader("Your result", onDismiss, KitIcons.back, "Back")
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Kit.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // ── the verdict: a pill, the score, one sentence, and where the run sits among the same model ──
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when {
-                    loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(14.dp), color = Forge.ink2, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Comparing with other ${model}s…", style = Kit.body(13f))
-                    }
-                    verdict.pill != null -> VerdictPill(resultPill(verdict), verdict.tone)
-                }
+            // ── the verdict: the score inside its arc (where the run sits among the same model), the words, one line ──
+            Column(Modifier.fillMaxWidth().mintGlow(250.dp, 130.dp, if (below) 0.07f else 0.20f), horizontalAlignment = Alignment.CenterHorizontally) {
                 // the score never grows with the font scale: it is already the biggest thing on the screen
-                val scoreSize = 80f / LocalDensity.current.fontScale.coerceAtLeast(1f)
-                Text("%,d".fmt(run.total), style = Kit.display(scoreSize, tracking = -0.04f, lineHeight = 1.0f),
-                    maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { heading(); contentDescription = "%,d points".fmt(run.total) })
-                Text("points", style = Kit.body(16f), modifier = Modifier.offset(y = (-10).dp))
-                // the headline already is the score (no comparison yet, no highlight): don't say it twice
-                if (!loading && verdict.headline != com.example.thermohammer.data.Fmt.points(run.total))
-                    Text(mintPercent(verdict.headline, Forge.ink0, if (below) Forge.amber else Forge.teal), style = Kit.display(24f, tracking = -0.02f, lineHeight = 1.2f),
-                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                val fs = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val score: @Composable ColumnScope.() -> Unit = {
+                    Text("%,d".fmt(run.total), style = Kit.display(62f / fs, tracking = -0.03f, lineHeight = 1.0f),
+                        maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading(); contentDescription = "%,d points".fmt(run.total) })
+                    Text("points", style = Kit.caption(16f, Forge.ink1))
+                }
                 val spread = stats?.total
+                Spacer(Modifier.height(10.dp))
                 if (spread != null && spread.median > 0 && verdict.others >= 1) {
                     val band = verdict.others >= Verdict.MIN_OTHERS
                     val scale = Verdict.scale(run.total, if (band) spread.p25 else spread.median, if (band) spread.best else maxOf(spread.median, run.total))
-                    SpeedMeter(Verdict.position(run.total, scale), Verdict.position(spread.median, scale), Modifier.padding(top = 6.dp),
-                        description = "This run %,d points; typical for this model %,d".fmt(run.total, spread.median))
+                    SpeedGauge(Verdict.position(run.total, scale), Verdict.position(spread.median, scale), below = below,
+                        description = "This run %,d points; typical for this model %,d".fmt(run.total, spread.median), content = score)
+                    Spacer(Modifier.height(16.dp))
+                } else Column(Modifier.padding(top = 44.dp, bottom = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, content = score)
+                if (loading) Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Forge.mint, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Comparing with other ${model}s…", style = Kit.body(17f))
+                } else {
+                    if (verdict.pill != null) Text(resultPill(verdict), style = Kit.h1(30f), textAlign = TextAlign.Center)
+                    Text(mintPercent(line, Forge.ink1, if (below) Forge.amber else Forge.teal), style = Kit.body(17f), textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 5.dp, start = 4.dp, end = 4.dp))
                 }
-            }
-
-            // ── one sentence, the conditions in one quiet line, and what happened to the run ──
-            KitCard(padding = 0.dp, gap = 0.dp) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (isNetworkConnected && answer?.isFailure == true) "Couldn't reach our server to compare with other ${model}s."
-                        else resultSentence(verdict, model), style = Kit.title(20f))
-                    Text(conditionLine(run), style = Kit.body(14f, Forge.ink2))
-                }
-                RowDivider()
-                RankStatus(run, below, isNetworkConnected, isSubmitting, onBoard, submitError, autoSend, onSubmit, onChangeSharing)
-            }
-            if (onTurnOnUpdateNotice != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Get a heads-up after system updates", style = Kit.body(14f), modifier = Modifier.weight(1f))
-                SmallAction("Turn on", onTurnOnUpdateNotice)
+                // what the run recorded about itself is up here only when it hurt the score; else it is under "More about this run"
+                if (conditionChips(run).any { it.second != ChipTone.PLAIN }) Text(conditionLine(run), style = Kit.body(15f, Forge.ink1),
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(10.dp))
             }
 
             // ── below typical: why ──
             if (below) WhySlower(run, health, onRetest, onFindLostSpeed)
 
-            // ── the server's other highlights (the first is the headline) ──
-            val more = if (below || verdict.headline != shownHighlights.firstOrNull()?.text) shownHighlights.take(2)
-                else shownHighlights.drop(1).take(2)
-            if (more.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ── the sections against a typical unit (or the 9,000 reference when nothing compares) ──
+            Sections(run, stats, verdict, model)
+
+            // ── the server's other highlights (one of them may already be the line above) ──
+            val more = shownHighlights.filter { it.text?.trim() != line }.take(2)
+            if (more.isNotEmpty()) KitCard(gap = 12.dp) {
                 more.forEachIndexed { i, h ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        KitIcon(if (i == 0) KitIcons.star else KitIcons.arrow, Forge.teal, 18.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(h.text.orEmpty(), style = Kit.body(14f, Forge.ink0))
+                        IconCircle(if (i == 0) KitIcons.star else KitIcons.arrow, Forge.teal)
+                        Spacer(Modifier.width(14.dp))
+                        Text(h.text.orEmpty(), style = Kit.caption(16f, Forge.ink0), modifier = Modifier.weight(1f))
                     }
                 }
             }
 
-            // ── below the first screen: the sections against a typical unit (or the 9,000 reference when nothing compares) ──
-            Sections(run, stats, verdict, model)
-
             // ── the challenge it answered ──
             if (duel != null && onSendBack != null) com.example.thermohammer.ui.components.DuelBlock(duel, onSendBack)
 
-            // ── everything else this run offers ──
+            // ── what happened to the run, and everything else it offers ──
             KitCard(padding = 0.dp, gap = 0.dp) {
-                ListRow(KitIcons.list, Forge.ink1, "More about this run", if (showMore) null else "Every test, report, phone check",
-                    onClick = { showMore = !showMore })
+                RankStatus(run, isNetworkConnected, isSubmitting, onBoard, submitError, autoSend, onSubmit, onChangeSharing)
+                RowDivider()
+                ListRow(KitIcons.more, Forge.ink1, "More about this run", "Every test, report, phone check",
+                    onClick = { showMore = !showMore }, chevron = if (showMore) KitIcons.up else KitIcons.down)
                 AnimatedVisibility(showMore) {
                     Column {
                         if (result != null) {
@@ -239,23 +237,32 @@ fun BenchmarkResultOverlay(
                         if (onFindLostSpeed != null) { RowDivider(); ListRow(KitIcons.bolt, Forge.amber, "Find my lost speed", "30-second check of what slows it down", onClick = onFindLostSpeed) }
                         if (onOpenPage != null) { RowDivider(); ListRow(KitIcons.arrow, Forge.ink1, "Open its page", "The run on thermohammer.gtgroup.dev", onClick = onOpenPage) }
                         RowDivider()
-                        Text("Scoring version ${run.version}", style = Kit.caption(12f), modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                            Text(conditionLine(run), style = Kit.body(14f))
+                            Text("Scoring version ${run.version}", style = Kit.body(14f))
+                        }
                     }
                 }
             }
             if (showTests && result != null) BenchmarkTestDetails(result)
-            Spacer(Modifier.height(4.dp))
-        }
+            if (onTurnOnUpdateNotice != null) KitCard(padding = 20.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle(KitIcons.update, Forge.ink1)
+                    Spacer(Modifier.width(14.dp))
+                    Text("Get a heads-up after system updates", style = Kit.title(16f), modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(10.dp))
+                    SmallAction("Turn on", onTurnOnUpdateNotice)
+                }
+            }
 
-        // ── actions: one primary, See rankings; the second is the friend challenge (or the way to fix a slow run) ──
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrimaryAction("See rankings", { onSeeRankings?.invoke() ?: onDismiss() }, Modifier.fillMaxWidth(), height = 56.dp)
-            when {
-                below -> SecondaryAction("Fix and re-test", { onRetest?.invoke() ?: onDismiss() }, Modifier.fillMaxWidth())
-                onShare != null -> SecondaryAction(if (onBoard && challengeable) "Challenge a friend" else "Share result",
-                    { if (onBoard && challengeable) AppTelemetry.logChallengeSent("result"); onShare() }, Modifier.fillMaxWidth(),
-                    icon = KitIcons.share)
+            // ── actions: one primary, See rankings; the second is the friend challenge (or the way to fix a slow run) ──
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PrimaryAction("See rankings", { onSeeRankings?.invoke() ?: onDismiss() })
+                when {
+                    below -> QuietAction("Fix and re-test", { onRetest?.invoke() ?: onDismiss() })
+                    onShare != null -> QuietAction(if (onBoard && challengeable) "Challenge a friend" else "Share result",
+                        { if (onBoard && challengeable) AppTelemetry.logChallengeSent("result"); onShare() })
+                }
             }
         }
     }
@@ -298,50 +305,40 @@ private fun conditionLine(run: ResultRun): androidx.compose.ui.text.AnnotatedStr
  * connection, or not added, with a button to add this one run.
  */
 @Composable
-private fun RankStatus(run: ResultRun, below: Boolean, online: Boolean, submitting: Boolean, onBoard: Boolean, error: String?,
+private fun RankStatus(run: ResultRun, online: Boolean, submitting: Boolean, onBoard: Boolean, error: String?,
                        autoSend: Boolean, onSubmit: () -> Unit, onChange: (() -> Unit)?) {
     val eligible = run.verified && run.version == BenchmarkScore.VERSION
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            when {
-                onBoard -> {
-                    KitIcon(KitIcons.checkCircle, Forge.teal, 24.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Added to the rankings", style = Kit.title(16f), modifier = Modifier.weight(1f))
-                    if (onChange != null) TextLink("Change", onChange)
-                }
-                submitting -> {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Forge.teal, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Adding to the rankings…", style = Kit.title(16f), modifier = Modifier.weight(1f))
-                }
-                !eligible -> {
-                    KitIcon(KitIcons.alert, Forge.amber, 24.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Only on this phone", style = Kit.title(16f), modifier = Modifier.weight(1f))
-                }
-                !online -> {
-                    KitIcon(KitIcons.cloud, Forge.ink1, 24.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(if (autoSend) "Will be added when you are online" else "Not in the rankings: you are offline",
-                        style = Kit.title(16f), modifier = Modifier.weight(1f))
-                }
-                else -> {
-                    Text("Not in the rankings", style = Kit.title(16f), modifier = Modifier.weight(1f))
-                    SmallAction(if (error != null) "Try again" else "Add it", onSubmit)
-                }
+    // why a run isn't going to the rankings
+    val note = when {
+        onBoard -> null
+        !run.verified -> validityNote(run.validityFlags) + " Only tests run under normal conditions go to the rankings; this one stays on your phone."
+        run.version != BenchmarkScore.VERSION -> "An older version of the speed test: it can't go to the rankings."
+        else -> null
+    }
+    if (onBoard && onChange != null) {
+        ListRow(KitIcons.check, Forge.teal, "Added to the rankings", "Tap to change", onChange)
+        return
+    }
+    @Composable
+    fun Line(icon: ImageVector?, tint: androidx.compose.ui.graphics.Color, title: String, sub: String? = null, end: (@Composable () -> Unit)? = null) =
+        Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) IconCircle(icon, tint)
+            else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Forge.mint, strokeWidth = 2.5.dp) }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = Kit.title(17f))
+                if (sub != null) Text(sub, style = Kit.body(15f))
             }
+            if (end != null) { Spacer(Modifier.width(10.dp)); end() }
         }
-        // why a run isn't going to the rankings, or what went wrong, under the row
-        val note = when {
-            onBoard -> null
-            !run.verified -> validityNote(run.validityFlags) + " Only tests run under normal conditions go to the rankings; this one stays on your phone."
-            run.version != BenchmarkScore.VERSION -> "An older version of the speed test: it can't go to the rankings."
-            else -> null
+    when {
+        onBoard -> Line(KitIcons.check, Forge.teal, "Added to the rankings")
+        submitting -> Line(null, Forge.teal, "Adding to the rankings…")
+        !eligible -> Line(KitIcons.alert, Forge.amber, "Only on this phone", note)
+        !online -> Line(KitIcons.cloud, Forge.ink1, if (autoSend) "Will be added when you are online" else "Not in the rankings: you are offline")
+        else -> Line(KitIcons.rankings, Forge.ink1, "Not in the rankings", error?.let { "Couldn't add it: $it" }) {
+            SmallAction(if (error != null) "Try again" else "Add it", onSubmit)
         }
-        if (note != null) Text(note, style = Kit.body(13f), modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
-        if (error != null && !onBoard) Text("Couldn't add it: $error", style = Kit.body(13f, Forge.amber),
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
     }
 }
 
@@ -364,12 +361,13 @@ private fun Sections(run: ResultRun, stats: ModelStatsDto?, verdict: Verdict.Ans
     val medians = stats?.sections.orEmpty()
     val compare = verdict.state != Verdict.State.FIRST && verdict.state != Verdict.State.NONE && medians.isNotEmpty()
     val top = maxOf(BenchmarkScore.REF_POINTS, names.maxOf { it.second })
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-            Eyebrow(if (compare) "Vs a typical $model" else "Sections", Modifier.weight(1f))
-            Eyebrow(if (compare) "Score" else "Reference phone %,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS))
+    KitCard(padding = 20.dp, gap = 0.dp) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (compare) "Next to a typical $model" else "Each part", style = Kit.caption(15f, Forge.ink1), modifier = Modifier.weight(1f))
+            if (!compare) Text("Full bar %,d".fmt(top), style = Kit.caption(15f, Forge.ink1))
         }
-        for ((name, score) in names) {
+        names.forEachIndexed { i, (name, score) ->
+            if (i > 0) RowDivider(0.dp)
             val diff = if (compare) Verdict.sectionDiff(score, medians[name.lowercase()]) else null
             SectionBarRow(name, sectionColor(name), score, diff, plain = if (diff == null) score.toFloat() / top else null)
         }
@@ -399,14 +397,14 @@ private fun WhySlower(run: ResultRun, health: PhoneHealth.Report?, onRetest: (()
             add(Cause(KitIcons.alert, title, detail, null, null))
         }
     }
-    KitCard(border = Forge.amber.copy(alpha = 0.35f), background = Forge.amber.copy(alpha = 0.05f)) {
-        Text("Why it's slower", style = Kit.title(15f))
+    KitCard(padding = 20.dp) {
+        Text("Why it's slower", style = Kit.caption(15f, Forge.ink1))
         if (causes.isEmpty()) {
             CauseRow(Cause(KitIcons.alert, "We couldn't spot a cause.", "Heat, a busy background app or wear can all slow a phone.",
                 "Re-test", onRetest))
-        } else causes.forEachIndexed { i, c -> if (i > 0) RowDivider(); CauseRow(c) }
+        } else causes.forEachIndexed { i, c -> if (i > 0) RowDivider(0.dp); CauseRow(c) }
         if (onFindLostSpeed != null && f and ValidityFlag.ENV_CAPPED == 0) {
-            RowDivider()
+            RowDivider(0.dp)
             CauseRow(Cause(KitIcons.bolt, "Check the power settings", "A 30-second check finds what holds the processor back.",
                 "Check", onFindLostSpeed))
         }
@@ -416,11 +414,11 @@ private fun WhySlower(run: ResultRun, health: PhoneHealth.Report?, onRetest: (()
 @Composable
 private fun CauseRow(c: Cause) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        KitIcon(c.icon, Forge.amber, 22.dp)
-        Spacer(Modifier.width(12.dp))
+        IconCircle(c.icon, Forge.amber)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(c.title, style = Kit.title(14f))
-            if (c.detail.isNotBlank()) Text(c.detail, style = Kit.body(13f))
+            Text(c.title, style = Kit.title(16f))
+            if (c.detail.isNotBlank()) Text(c.detail, style = Kit.body(15f))
         }
         if (c.fix != null && c.onFix != null) { Spacer(Modifier.width(10.dp)); SmallAction(c.fix, c.onFix, Forge.amber) }
     }

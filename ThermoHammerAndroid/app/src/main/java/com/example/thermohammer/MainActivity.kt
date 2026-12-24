@@ -7,7 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,10 +36,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // a dark app: light status and navigation bar icons whatever the phone's own light or dark mode is
+        // a light app: dark status and navigation bar icons whatever the phone's own light or dark mode is
+        // (the scrim is only for Android versions that can't draw dark icons)
+        val scrim = android.graphics.Color.argb(0x66, 0, 0, 0)
         enableEdgeToEdge(
-            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, scrim),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, scrim)
         )
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
@@ -152,10 +154,12 @@ fun ThermoHammerTheme(content: @Composable () -> Unit) {
     val navInset = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     androidx.compose.runtime.CompositionLocalProvider(com.example.thermohammer.ui.theme.LocalNavBarInset provides navInset) {
         MaterialTheme(
-            colorScheme = darkColorScheme(
+            colorScheme = lightColorScheme(
                 background = com.example.thermohammer.ui.theme.Forge.bg,
                 surface = com.example.thermohammer.ui.theme.Forge.surface,
-                primary = com.example.thermohammer.ui.theme.Forge.phaseMeasured
+                onBackground = com.example.thermohammer.ui.theme.Forge.ink0,
+                onSurface = com.example.thermohammer.ui.theme.Forge.ink0,
+                primary = com.example.thermohammer.ui.theme.Forge.teal
             ),
             content = {
                 androidx.compose.foundation.layout.Box(

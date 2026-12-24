@@ -58,13 +58,16 @@ fun PreflightScreen(
         title = "", onClose = onCancel, closeIcon = KitIcons.back, closeLabel = "Back",
         bottom = {
             if (report != null && !report.canRun && !checking) {
-                Text("Fix the rows marked “Needed” to start.", style = Kit.body(13f, Forge.amber))
+                Text("Fix the rows marked “Needed” to start.", style = Kit.caption(15f, Forge.amber), textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
             PrimaryAction(if (benchmark) "Start the speed test" else "Start the heat test", onProceed, enabled = enabled)
         }
     ) {
-        H1("Before we start")
-        Text("A fair result needs a cool phone on its normal settings. Here is what we see.", style = Kit.body())
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            H1("Before we start", size = 32f)
+            Text("A fair result needs a cool phone.", style = Kit.body(16f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         KitCard(padding = 0.dp, gap = 0.dp) {
             if (rows == null) {
                 repeat(5) { i -> SkeletonRow(i); if (i < 4) RowDivider() }
@@ -82,8 +85,8 @@ fun PreflightScreen(
         }
         if (sections != null) SectionPicker(sections, onSectionsChange)
         // what the run costs: its time, and the two things the old advisory rows asked for
-        Text(listOf(if (benchmark) "About $minutes min" else "About $minutes min", "Keep the app open", "Case off is best")
-            .joinToString("  ·  "), style = Kit.mono(12f, Forge.ink1))
+        Text("Takes about $minutes minutes. Keep the app open.\nIt's best without a case.", style = Kit.body(15f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -96,28 +99,25 @@ private fun CheckRow(row: PreflightCopy.Row, onFix: (() -> Unit)?) {
     }
     Row(
         Modifier.fillMaxWidth().background(if (row.status == PreflightCopy.Status.PASSED) Color.Transparent else color.copy(alpha = 0.06f))
-            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            KitIcon(icon, color, 16.dp)
-        }
-        Spacer(Modifier.width(12.dp))
+        IconCircle(icon, color, 36.dp)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(row.title, style = Kit.title(15f, if (row.status == PreflightCopy.Status.PASSED) Forge.ink0 else color),
+                Text(row.title, style = Kit.title(17f, if (row.status == PreflightCopy.Status.PASSED) Forge.ink0 else color),
                     modifier = Modifier.weight(1f, fill = false))
                 if (row.status == PreflightCopy.Status.BLOCKING) {
                     Spacer(Modifier.width(8.dp))
-                    Text("Needed", style = Kit.mono(11f, color), modifier = Modifier.clip(RoundedCornerShape(50))
-                        .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+                    Text("Needed", style = Kit.caption(13f, color), modifier = Modifier.clip(Kit.pill)
+                        .background(tintOf(color)).padding(horizontal = 9.dp, vertical = 2.dp))
                 }
             }
-            Text(row.reason, style = Kit.body(13f))
-        }
-        if (onFix != null) {
-            Spacer(Modifier.width(10.dp))
-            SmallAction(if (row.fix == PreflightCopy.Fix.BATTERY_SAVER) "Turn off" else "Settings", onFix, color)
+            Text(row.reason, style = Kit.body(15f))
+            // under the words, so the words keep the row's width
+            if (onFix != null) SmallAction(if (row.fix == PreflightCopy.Fix.BATTERY_SAVER) "Turn it off" else "Open settings", onFix, color,
+                Modifier.padding(top = 8.dp, bottom = 2.dp))
         }
     }
 }
@@ -126,8 +126,8 @@ private fun CheckRow(row: PreflightCopy.Row, onFix: (() -> Unit)?) {
 private fun SkeletonRow(i: Int) {
     val a by rememberInfiniteTransition(label = "sk$i").animateFloat(0.3f, 0.7f,
         infiniteRepeatable(tween(900, delayMillis = i * 120), RepeatMode.Reverse), label = "skf$i")
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(Forge.ink1.copy(alpha = a * 0.25f)))
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Forge.ink1.copy(alpha = a * 0.25f)))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth(0.5f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(Forge.ink1.copy(alpha = a * 0.35f)))

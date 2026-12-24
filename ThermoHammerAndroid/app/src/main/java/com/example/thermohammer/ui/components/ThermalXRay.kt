@@ -41,6 +41,7 @@ import com.example.thermohammer.engine.StressState
 import com.example.thermohammer.engine.ThermalState
 import com.example.thermohammer.ui.kit.Eyebrow
 import com.example.thermohammer.ui.kit.Kit
+import com.example.thermohammer.ui.kit.softCard
 import com.example.thermohammer.ui.theme.*
 import com.example.thermohammer.ui.xray.XRayFrame
 import com.example.thermohammer.ui.xray.XRayMapper
@@ -172,9 +173,7 @@ fun ThermalXRayCard(state: StressState, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Forge.surface)
-            .border(1.dp, Forge.hairline, RoundedCornerShape(18.dp))
+            .softCard()
             .padding(16.dp)
     ) {
         // ── Header ────────────────────────────────────────────────────────────
@@ -283,12 +282,6 @@ private fun XRayCallout(
                     style = tight(Kit.mono(13f, Forge.ink0, FontWeight.Bold)), maxLines = 1
                 )
             }
-            Text(
-                reading.sensorName.take(16) + if (reading.sensorCount > 1) " ×${reading.sensorCount}" else "",
-                style = tight(Kit.mono(9f, Forge.ink2)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         } else {
             Text(
                 "No sensor",

@@ -83,25 +83,20 @@ fun WelcomeScreen(onDone: () -> Unit) {
     val pages = remember {
         listOf(
             Page("Welcome to ThermoHammer", "The benchmark that tells the truth",
-                "Five sections, scored on our server, the same test on every phone — and the only one that also tells you " +
-                    "when your phone gets too hot to keep up.", Forge.phaseMeasured) { t, a -> ReactorArt(t, a) },
+                "One test, the same on every phone. It shows how fast yours is, and when it gets too hot to keep up.", Forge.phaseMeasured) { t, a -> ReactorArt(t, a) },
             Page("1 of 5 · Five sections", "One honest score",
-                "Processor, memory and storage, 3D graphics with ray tracing, everyday apps, and AI image models running " +
-                    "right on your phone. Each section is ${"%,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS)} points on a Snapdragon 8 Elite.",
+                "We test the processor, memory, graphics, everyday apps and AI, and add them up into one number.",
                 Ramp.at(0.25f)) { t, a -> SectionsArt(t, a) },
             Page("2 of 5 · Same work everywhere", "The same test on every device",
-                "Android, iPhone and Mac run the very same C++, the same 3D scenes and the same AI models. A score means " +
-                    "the same thing on every device.", Forge.phaseCooldown) { t, a -> SameWorkArt(t, a) },
-            Page("3 of 5 · Fair scoring", "Scored where no one can tune for it",
-                "Phone makers have been caught boosting known benchmarks. Your raw results are signed and scored on our " +
-                    "server, and only clean runs — cool, unplugged, nothing else running — reach the leaderboard.",
+                "Android, iPhone and Mac do exactly the same work, so you can compare any two of them.", Forge.phaseCooldown) { t, a -> SameWorkArt(t, a) },
+            Page("3 of 5 · Fair scoring", "A fair score for every phone",
+                "Every score is worked out on our server. Only fair runs reach the rankings: a cool phone, unplugged, with " +
+                    "nothing else running.",
                 Forge.phaseCalibration) { t, a -> ServerArt(t, a) },
             Page("4 of 5 · Compared with your model", "Is your phone as fast as it should be?",
-                "Every run is compared with other units of your model and with your own past runs. If it's slower, you " +
-                    "find out why: heat, background apps, full storage or an update.", Ramp.at(0.5f)) { t, a -> HealthArt(t, a) },
-            Page("5 of 5 · Stress test", "See when it starts to slow down",
-                "The stress test runs the chip flat out for 5 to 30 minutes and charts every second: when it slows down, " +
-                    "how far, and what caused it.", Ramp.at(0.68f)) { t, a -> HeatArt(t, a) },
+                "We compare it with other phones of your model and with your earlier tests. If it's slower, you find out why.", Ramp.at(0.5f)) { t, a -> HealthArt(t, a) },
+            Page("5 of 5 · Heat test", "See when it starts to slow down",
+                "The heat test works your phone hard for 5 to 30 minutes and shows when it slows down, and by how much.", Ramp.at(0.68f)) { t, a -> HeatArt(t, a) },
         )
     }
     val pager = rememberPagerState { pages.size }
@@ -117,13 +112,16 @@ fun WelcomeScreen(onDone: () -> Unit) {
             val from = pages[pos.toInt()].accent
             val to = pages[(pos.toInt() + 1).coerceAtMost(pages.lastIndex)].accent
             val wash = lerpColor(from, to, pos - pos.toInt())
-            drawRect(Brush.radialGradient(listOf(wash.copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(size.width / 2, size.height * 0.32f), radius = size.width * 0.95f))
+            val over = 120.dp.toPx()                    // past the padded area, under the status and navigation bars
+            val top = Offset(0f, -over); val full = Size(size.width, size.height + 2 * over)
+            drawRect(Forge.bg, top, full)
+            drawRect(Brush.radialGradient(listOf(wash.copy(alpha = 0.16f), wash.copy(alpha = 0f)),
+                center = Offset(size.width / 2, size.height * 0.32f), radius = size.width * 0.95f), top, full)
         }
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             // top bar: the app's mark and name (as on Home), Skip until the last page
             Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF0D0F14))) {
+                Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF0D0F14))) {
                     Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = 1.5f, scaleY = 1.5f))
                 }
@@ -133,7 +131,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
                     Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onDone)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
-                ) { Text("Skip", style = Kit.title(15f, Forge.ink1)) }
+                ) { Text("Skip", style = Kit.title(16f, Forge.ink1)) }
             }
             HorizontalPager(pager, Modifier.weight(1f)) { i ->
                 PageView(pages[i], i, pager, time)
@@ -192,11 +190,11 @@ private fun PageView(page: Page, index: Int, pager: PagerState, time: State<Floa
             translationX = o * 24.dp.toPx()
             alpha = 1f - abs(o).coerceAtMost(1f)
         }) {
-            Eyebrow(page.kicker, color = page.accent)
+            Eyebrow(page.kicker, color = lerpColor(page.accent, Forge.ink0, 0.4f))        // dark enough to read
             Spacer(Modifier.height(10.dp))
-            H1(page.title, size = 28f, modifier = Modifier.semantics { heading() })
+            H1(page.title, size = 32f, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(10.dp))
-            Text(page.body, style = Kit.body(15f))
+            Text(page.body, style = Kit.body(16f))
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -275,8 +273,8 @@ private fun ReactorArt(time: State<Float>, entrance: State<Float>) {
 @Composable
 private fun SectionsArt(time: State<Float>, entrance: State<Float>) {
     val tm = rememberTextMeasurer()
-    val names = listOf("CPU", "MEM", "GPU", "UX", "AI")
-    val colors = listOf(cpuColor(), memColor(), Forge.phaseCalibration, Forge.phaseMeasured, aiColor())
+    val names = listOf("Processor", "Memory", "Graphics", "Everyday", "AI")
+    val colors = listOf(SectionTint.cpu, SectionTint.mem, SectionTint.gpu, SectionTint.ux, SectionTint.ai)
     Canvas(ArtModifier) {
         val appear = entrance.value
         val t = time.value
@@ -292,7 +290,7 @@ private fun SectionsArt(time: State<Float>, entrance: State<Float>) {
             drawRoundRect(Forge.surface.copy(alpha = p), Offset(x, y), Size(tileW, tileH), CornerRadius(14.dp.toPx()))
             drawRoundRect(color.copy(alpha = 0.55f * p), Offset(x, y), Size(tileW, tileH), CornerRadius(14.dp.toPx()),
                 style = Stroke(1.dp.toPx()))
-            drawLabel(tm, names[i], Offset(x + 12.dp.toPx(), y + 10.dp.toPx()), color.copy(alpha = p), 11f)
+            drawLabel(tm, names[i], Offset(x + 12.dp.toPx(), y + 10.dp.toPx()), color.copy(alpha = p), 13f)
             // its workload: bars that never stop
             val bars = 7
             val bw = (tileW - 24.dp.toPx()) / (bars * 1.6f)
@@ -305,9 +303,8 @@ private fun SectionsArt(time: State<Float>, entrance: State<Float>) {
         // the total
         val total = (30026 * stage(appear, 0.45f, 0.55f)).toInt()
         val totalY = size.height * 0.80f
-        drawLabel(tm, "Total", Offset(0f, totalY), Forge.ink2, 10f)
+        drawLabel(tm, "Your score", Offset(0f, totalY - 3.dp.toPx()), Forge.ink1, 12f)
         drawLabel(tm, "%,d".fmt(total), Offset(0f, totalY + 14.dp.toPx()), Forge.ink0, 30f, bold = true)
-        drawLabel(tm, "CPU + MEM + GPU + UX + AI", Offset(size.width * 0.42f, totalY + 26.dp.toPx()), Forge.ink2, 9f)
     }
 }
 
@@ -315,7 +312,7 @@ private fun SectionsArt(time: State<Float>, entrance: State<Float>) {
 @Composable
 private fun SameWorkArt(time: State<Float>, entrance: State<Float>) {
     val tm = rememberTextMeasurer()
-    val packet = listOf(cpuColor(), memColor(), Forge.phaseCalibration, Forge.phaseMeasured, aiColor())
+    val packet = listOf(SectionTint.cpu, SectionTint.mem, SectionTint.gpu, SectionTint.ux, SectionTint.ai)
     Canvas(ArtModifier) {
         val appear = entrance.value
         val t = time.value
@@ -326,7 +323,7 @@ private fun SameWorkArt(time: State<Float>, entrance: State<Float>) {
             CornerRadius(10.dp.toPx()))
         drawRoundRect(Forge.phaseCooldown.copy(alpha = 0.6f), Offset(src.x - 62.dp.toPx(), src.y - 16.dp.toPx()),
             Size(124.dp.toPx(), 32.dp.toPx()), CornerRadius(10.dp.toPx()), style = Stroke(1.dp.toPx()))
-        drawLabelCentered(tm, "One test · one seed", src, Forge.phaseCooldown, 9f)
+        drawLabelCentered(tm, "One test", src, Forge.phaseCooldown, 13f)
         val devY = size.height * 0.62f
         val xs = listOf(size.width * 0.17f, size.width * 0.5f, size.width * 0.83f)
         val labels = listOf("Android", "iPhone", "Mac")
@@ -349,13 +346,16 @@ private fun SameWorkArt(time: State<Float>, entrance: State<Float>) {
             }
             // the device
             drawDevice(k, Offset(x, devY), p)
-            drawLabelCentered(tm, labels[k], Offset(x, devY + 70.dp.toPx()), Forge.ink1.copy(alpha = p), 9f)
-            // the same fingerprint on every screen
-            val shown = "26f8354e".take((8 * stage(appear, 0.55f + k * 0.05f, 0.35f)).toInt())     // all eight by the end
-            drawLabelCentered(tm, shown, Offset(x, devY), Forge.phaseCooldown.copy(alpha = p), 9f)
+            drawLabelCentered(tm, labels[k], Offset(x, devY + 72.dp.toPx()), Forge.ink1.copy(alpha = p), 13f)
+            // the same work done on every one: a tick on each screen
+            val tick = stage(appear, 0.55f + k * 0.08f, 0.35f)
+            val tc = Offset(x, devY - (if (k == 2) 6.dp.toPx() else 0f))
+            drawCircle(Forge.mint.copy(alpha = tick), 13.dp.toPx() * tick, tc)
+            val mark = Path().apply {
+                moveTo(tc.x - 5.dp.toPx(), tc.y); lineTo(tc.x - 1.dp.toPx(), tc.y + 4.dp.toPx()); lineTo(tc.x + 6.dp.toPx(), tc.y - 4.dp.toPx())
+            }
+            drawPath(mark, Forge.surface.copy(alpha = tick), style = Stroke(2.2f.dp.toPx(), cap = StrokeCap.Round))
         }
-        drawLabelCentered(tm, "same code · same scenes · same models · same result", Offset(size.width / 2, size.height * 0.97f),
-            Forge.ink2.copy(alpha = a), 9f)
     }
 }
 
@@ -422,7 +422,7 @@ private fun ServerArt(time: State<Float>, entrance: State<Float>) {
             Size(14.dp.toPx(), 16.dp.toPx()), style = Stroke(2.dp.toPx()))
         drawRoundRect(Forge.phaseCalibration.copy(alpha = a), Offset(lc.x - 10.dp.toPx(), lc.y - 4.dp.toPx()),
             Size(20.dp.toPx(), 15.dp.toPx()), CornerRadius(3.dp.toPx()))
-        drawLabelCentered(tm, "Signed · scored on our server", Offset(size.width / 2, y + 22.dp.toPx()), Forge.ink2.copy(alpha = a), 9f)
+        drawLabelCentered(tm, "Scored on our server", Offset(size.width / 2, y + 24.dp.toPx()), Forge.ink1.copy(alpha = a), 12f)
         // the checks, ticking green one by one
         val checks = listOf("Unplugged", "Started cool", "Nothing else running", "No power saving")
         for ((i, label) in checks.withIndex()) {
@@ -439,7 +439,7 @@ private fun ServerArt(time: State<Float>, entrance: State<Float>) {
                 }
                 drawPath(tick, Forge.bg, style = Stroke(1.6f.dp.toPx(), cap = StrokeCap.Round))
             }
-            drawLabel(tm, label, Offset(x0 + 28.dp.toPx(), cy - 7.dp.toPx()), (if (ok) Forge.ink0 else Forge.ink2).copy(alpha = p), 10f)
+            drawLabel(tm, label, Offset(x0 + 28.dp.toPx(), cy - 8.dp.toPx()), (if (ok) Forge.ink0 else Forge.ink2).copy(alpha = p), 12f)
         }
     }
 }
@@ -474,7 +474,7 @@ private fun HealthArt(time: State<Float>, entrance: State<Float>) {
         val p25 = 0.47f; val p75 = 0.63f
         drawRect(Ramp.at(0.25f).copy(alpha = 0.12f * grow), Offset(p25 * size.width, base - h), Size((p75 - p25) * size.width, h))
         drawLine(Forge.ink0.copy(alpha = 0.6f * grow), Offset(0.55f * size.width, base - h * 1.05f), Offset(0.55f * size.width, base), 1.5f.dp.toPx())
-        drawLabelCentered(tm, "Typical", Offset(0.55f * size.width, base - h * 1.12f), Forge.ink1.copy(alpha = grow), 9f)
+        drawLabelCentered(tm, "Typical", Offset(0.55f * size.width, base - h * 1.12f), Forge.ink1.copy(alpha = grow), 12f)
         drawLine(Forge.ink2, Offset(0f, base), Offset(size.width, base), 1.dp.toPx())
         // you: sliding in from the left
         val you = 0.08f + (0.36f - 0.08f) * stage(appear, 0.45f, 0.4f) + 0.004f * sin(t * 2f)
@@ -482,16 +482,16 @@ private fun HealthArt(time: State<Float>, entrance: State<Float>) {
         val accent = Ramp.at(0.5f)
         drawLine(accent, Offset(ux, base - h * 0.6f), Offset(ux, base), 2.dp.toPx())
         drawCircle(accent, 6.dp.toPx(), Offset(ux, base - h * 0.6f))
-        drawLabelCentered(tm, "You · 86%", Offset(ux, base - h * 0.6f - 16.dp.toPx()), accent, 10f, bold = true)
+        drawLabelCentered(tm, "You · 86%", Offset(ux, base - h * 0.6f - 16.dp.toPx()), Forge.amber, 13f, bold = true)
         // the reason
         val r = stage(appear, 0.8f, 0.25f)
         val boxY = base + 18.dp.toPx() + (1 - r) * 12.dp.toPx()
         drawRoundRect(Forge.surface.copy(alpha = r), Offset(0f, boxY), Size(size.width, 54.dp.toPx()), CornerRadius(10.dp.toPx()))
         drawRoundRect(accent.copy(alpha = 0.5f * r), Offset(0f, boxY), Size(size.width, 54.dp.toPx()), CornerRadius(10.dp.toPx()),
             style = Stroke(1.dp.toPx()))
-        drawLabel(tm, "GPU 18% below other units", Offset(12.dp.toPx(), boxY + 9.dp.toPx()), Ramp.at(0.85f).copy(alpha = r), 10f, bold = true)
-        drawLabel(tm, "It throttled. Let it cool and take the case off.", Offset(12.dp.toPx(), boxY + 28.dp.toPx()),
-            Forge.ink1.copy(alpha = r), 10f)
+        drawLabel(tm, "Graphics 18% slower than others", Offset(14.dp.toPx(), boxY + 7.dp.toPx()), Forge.emberText.copy(alpha = r), 13f, bold = true)
+        drawLabel(tm, "It got too hot. Let it cool down first.", Offset(14.dp.toPx(), boxY + 27.dp.toPx()),
+            Forge.ink1.copy(alpha = r), 13f)
     }
 }
 
@@ -528,24 +528,24 @@ private fun HeatArt(time: State<Float>, entrance: State<Float>) {
             val ox = left + onset * (right - left)
             drawLine(Ramp.at(0.85f).copy(alpha = 0.8f), Offset(ox, top), Offset(ox, bottom), 1.5f.dp.toPx(),
                 pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
-            drawLabel(tm, "Slows down at 4:12", Offset(ox + 6.dp.toPx(), top + 2.dp.toPx()), Ramp.at(0.85f), 9f, bold = true)
+            drawLabel(tm, "Slows down at 4:12", Offset(ox + 6.dp.toPx(), top + 2.dp.toPx()), Forge.emberText, 13f, bold = true)
         }
-        drawLabel(tm, "Speed", Offset(left, bottom + 12.dp.toPx()), Forge.phaseMeasured, 10f, bold = true)
-        drawLabel(tm, "Temperature", Offset(size.width * 0.5f, bottom + 12.dp.toPx()), Ramp.at(0.6f), 10f, bold = true)
+        drawLabel(tm, "Speed", Offset(left, bottom + 12.dp.toPx()), Forge.teal, 13f, bold = true)
+        drawLabel(tm, "Temperature", Offset(size.width * 0.5f, bottom + 12.dp.toPx()), Forge.emberText, 13f, bold = true)
     }
 }
 
 // ── text on a canvas ─────────────────────────────────────────────────────────
 
 private fun DrawScope.drawLabel(tm: TextMeasurer, text: String, at: Offset, color: Color, size: Float, bold: Boolean = false) {
-    val layout = tm.measure(text, TextStyle(color = color, fontSize = size.sp, fontFamily = InstrumentMono,
-        fontWeight = if (bold) FontWeight.Black else FontWeight.Bold, letterSpacing = (size * 0.06f).sp))
+    val layout = tm.measure(text, TextStyle(color = color, fontSize = size.sp, fontFamily = UiFont,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, letterSpacing = 0.sp))
     drawText(layout, topLeft = at)
 }
 
 private fun DrawScope.drawLabelCentered(tm: TextMeasurer, text: String, at: Offset, color: Color, size: Float, bold: Boolean = false) {
-    val style = TextStyle(color = color, fontSize = size.sp, fontFamily = InstrumentMono,
-        fontWeight = if (bold) FontWeight.Black else FontWeight.Bold, letterSpacing = (size * 0.06f).sp, textAlign = TextAlign.Center)
+    val style = TextStyle(color = color, fontSize = size.sp, fontFamily = UiFont,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold, letterSpacing = 0.sp, textAlign = TextAlign.Center)
     val layout = tm.measure(text, style)
     drawText(layout, topLeft = Offset(at.x - layout.size.width / 2f, at.y - layout.size.height / 2f))
 }

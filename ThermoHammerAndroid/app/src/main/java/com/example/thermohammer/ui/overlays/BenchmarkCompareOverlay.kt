@@ -101,8 +101,8 @@ fun BenchmarkCompareOverlay(a: BenchmarkDto, rankA: Int, b: BenchmarkDto, rankB:
         title = "Compare", onClose = onDismiss, closeIcon = KitIcons.close, closeLabel = "Close",
         bottom = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryAction("Swap", { swapped = !swapped }, Modifier.weight(1f))
-                PrimaryAction("Close", onDismiss, Modifier.weight(1f), height = 56.dp)
+                SecondaryAction("Swap", { swapped = !swapped }, Modifier.weight(1f), height = 60.dp)
+                PrimaryAction("Close", onDismiss, Modifier.weight(1f))
             }
         }
     ) {
@@ -114,8 +114,8 @@ fun BenchmarkCompareOverlay(a: BenchmarkDto, rankA: Int, b: BenchmarkDto, rankB:
 
         when {
             comparison != null -> {
-                Text(comparison.overall(nameA, nameB), style = Kit.h1(24f), modifier = Modifier.semantics { heading() })
-                KitCard(padding = 16.dp, gap = 0.dp) {
+                Text(comparison.overall(nameA, nameB), style = Kit.h1(26f), modifier = Modifier.semantics { heading() })
+                KitCard(padding = 20.dp, gap = 0.dp) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Eyebrow("By section", Modifier.weight(1f))
                         val all = comparison.sections.map { it.key }.toSet()
@@ -123,7 +123,7 @@ fun BenchmarkCompareOverlay(a: BenchmarkDto, rankA: Int, b: BenchmarkDto, rankB:
                             { open = if (open.containsAll(all)) emptySet() else all })
                     }
                     comparison.sections.forEachIndexed { i, s ->
-                        if (i > 0) RowDivider()
+                        if (i > 0) RowDivider(0.dp)
                         SectionRow(s, wordA, wordB, s.key in open) { open = if (s.key in open) open - s.key else open + s.key }
                     }
                 }
@@ -137,7 +137,7 @@ fun BenchmarkCompareOverlay(a: BenchmarkDto, rankA: Int, b: BenchmarkDto, rankB:
             }
             else -> Row(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = Forge.teal, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(20.dp), color = Forge.mint, strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
                 Text("Loading both runs…", style = Kit.body(14f))
             }
@@ -155,25 +155,24 @@ private fun SideCard(e: BenchmarkDto, rank: Int, d: BenchmarkDetailDto?, color: 
     val os = platformLabel(d?.os ?: e.os, d?.osVersion ?: e.osVersion)
     val total = d?.totalScore ?: e.totalScore
     Column(
-        modifier.clip(Kit.cardShape).background(Forge.surface).border(1.dp, color.copy(alpha = 0.35f), Kit.cardShape)
-            .padding(14.dp).semantics(mergeDescendants = true) {},
+        modifier.softCard().padding(16.dp).semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionDot(color, 10.dp)
             Spacer(Modifier.width(8.dp))
-            Text("Run $letter", style = Kit.mono(11f, Forge.ink2))
+            Text("Run $letter", style = Kit.caption(14f, Forge.ink1))
         }
-        Text(name, style = Kit.title(16f))
-        Text(listOfNotNull(os, if (rank > 0) "#$rank" else null).joinToString(" · "), style = Kit.mono(12f, Forge.ink1))
+        Text(name, style = Kit.title(17f))
+        Text(listOfNotNull(os, if (rank > 0) "#$rank" else null).joinToString(" · "), style = Kit.body(14f))
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.height(8.dp))
-        Text(Fmt.int(total), style = Kit.mono(26f, Forge.ink0, FontWeight.Bold), maxLines = 1)
+        Text(Fmt.int(total), style = Kit.display(30f, tracking = -0.03f), maxLines = 1)
         Text("points", style = Kit.body(12f))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
             KitIcon(KitIcons.check, Forge.teal, 14.dp)
             Spacer(Modifier.width(4.dp))
-            Text("Verified", style = Kit.mono(12f, Forge.teal))
+            Text("Verified", style = Kit.caption(14f, Forge.teal))
         }
     }
 }
@@ -205,7 +204,7 @@ private fun SectionRow(s: ComparedSection, wordA: String, wordB: String, open: B
         Row(Modifier.clearAndSetSemantics { contentDescription = said }, verticalAlignment = Alignment.CenterVertically) {
             SectionDot(sectionColor(s.code))
             Spacer(Modifier.width(8.dp))
-            Text(name, style = Kit.title(14f), modifier = Modifier.weight(1f))
+            Text(name, style = Kit.title(16f), modifier = Modifier.weight(1f))
             if (canOpen) KitIcon(KitIcons.chevron, Forge.ink2, 16.dp, Modifier.graphicsLayer { rotationZ = if (open) 90f else 0f })
         }
         Spacer(Modifier.height(6.dp))
@@ -220,7 +219,7 @@ private fun SectionRow(s: ComparedSection, wordA: String, wordB: String, open: B
 
 @Composable
 private fun ScoreText(score: Int?, leads: Boolean, trails: Boolean, align: TextAlign, modifier: Modifier) =
-    Text(score?.let { Fmt.int(it) } ?: "—", style = Kit.mono(14f, if (trails) Forge.ink1 else Forge.ink0, if (leads) FontWeight.Bold else FontWeight.Medium),
+    Text(score?.let { Fmt.int(it) } ?: "—", style = Kit.mono(15f, if (trails) Forge.ink1 else Forge.ink0, if (leads) FontWeight.Bold else FontWeight.Medium),
         textAlign = align, maxLines = 1, modifier = modifier)
 
 /**
@@ -234,9 +233,10 @@ private fun LeadBar(lead: CompareWords.SectionLead, modifier: Modifier) {
     LaunchedEffect(lead) { grow.animateTo(target, tween(600, easing = FastOutSlowInEasing)) }
     BoxWithConstraints(modifier) {
         val half = maxWidth / 2
-        val label = 42.dp
+        // room for "+102%" at the text size in use, and never more than most of its half
+        val label = (54.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.4f)).coerceAtMost(half * 0.8f)
         val bar = ((half - label) * grow.value).coerceAtLeast(2.dp)
-        Box(Modifier.align(Alignment.Center).width(1.dp).fillMaxHeight().background(Forge.ink0.copy(alpha = 0.25f)))
+        Box(Modifier.align(Alignment.Center).width(1.dp).fillMaxHeight().background(Forge.hair2))
         val color = sideColor(lead.side)
         val shape = RoundedCornerShape(4.dp)
         when (lead.side) {
@@ -281,8 +281,8 @@ private fun pointsColor(duel: Duel, side: Lead): Color = when {
 
 @Composable
 private fun MeasureRow(r: ComparedRow) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Forge.raised).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        Text(r.label, style = Kit.body(12f, Forge.ink2), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Forge.inset).padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Text(r.label, style = Kit.body(14f, Forge.ink1), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.Top) {
             ValueText(r.a, r.duel, Lead.A, Modifier.weight(1f))
             Spacer(Modifier.width(10.dp))
@@ -317,16 +317,16 @@ private fun Facts(ea: BenchmarkDto, da: BenchmarkDetailDto, eb: BenchmarkDto, db
         "Run date" to (da.createdAt.take(10) to db.createdAt.take(10)),
         "Runs on the board" to (Fmt.int(ea.runs) to Fmt.int(eb.runs)),
     )
-    KitCard(padding = 16.dp, gap = 0.dp) {
+    KitCard(padding = 20.dp, gap = 0.dp) {
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SectionDot(CompareA, 10.dp)
-            Text("About the two runs", style = Kit.title(15f), textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Text("About the two runs", style = Kit.title(16f), textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             SectionDot(CompareB, 10.dp)
         }
         facts.forEachIndexed { i, (label, values) ->
-            if (i > 0) RowDivider()
+            if (i > 0) RowDivider(0.dp)
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}) {
-                Text(label, style = Kit.body(12f, Forge.ink2), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text(label, style = Kit.body(14f, Forge.ink1), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Row {
                     Text(values.first ?: "—", style = Kit.mono(12f, Forge.ink0), modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))

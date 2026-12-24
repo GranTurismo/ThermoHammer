@@ -2,10 +2,9 @@ package com.example.thermohammer.ui.screens
 
 import com.example.thermohammer.data.fmt
 import android.text.format.DateUtils
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.ui.unit.em
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.AnnotatedString
@@ -32,11 +30,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -44,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.thermohammer.R
 import com.example.thermohammer.data.BenchmarkRecord
 import com.example.thermohammer.data.BenchmarkUpdateImpact
 import com.example.thermohammer.data.ReadyLine
@@ -56,9 +64,9 @@ import com.example.thermohammer.ui.kit.*
 import com.example.thermohammer.ui.theme.Forge
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TEST (Main.dc.html) — one job: start the speed test. The phone's name, one sentence about whether it is ready, the big
-// round Start, the heat test, the last result. What applies now (an OS update, a friend's challenge) sits below Start;
-// everything else the app offers is one tap away under "More".
+// TEST (look A) — one job: start the speed test. The phone's name, one question, the big round Start and one line on whether
+// the phone is ready. Under it a single white card: the heat test, the last result, and everything else under "More". What
+// applies now (an OS update, a friend's challenge) sits between them.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** One entry of Home's "More" list. */
@@ -70,7 +78,7 @@ fun HomeScreen(
     deviceName: String,
     deviceCode: String?,                        // the phone's own code while the title is only the maker
     ready: ReadyLine.Line?,                     // the one sentence; null until the phone has been read
-    lastCheck: @Composable () -> Unit,
+    lastCheck: (@Composable () -> Unit)?,       // the last result's row; null before the first test
     cards: @Composable ColumnScope.() -> Unit,
     benchmarkMinutes: Int,
     stressMinutes: String,
@@ -78,109 +86,109 @@ fun HomeScreen(
     onStressTest: () -> Unit,
     more: List<MoreItem>
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Kit.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // top bar: the app's mark and its name
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF0D0F14))) {
-                Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = 1.5f, scaleY = 1.5f))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // a tall phone gets air above the question, a short one a smaller button, so the card's first rows still show
+        val air = ((maxHeight - 740.dp) / 3).coerceIn(0.dp, 44.dp)
+        val button = if (maxHeight < 640.dp) 168.dp else 208.dp
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Kit.screenPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(14.dp + air))
+            Text(if (deviceCode.isNullOrBlank()) deviceName else "$deviceName · $deviceCode", style = Kit.caption(16f, Forge.ink1),
+                textAlign = TextAlign.Center)
+            Text("How fast is\nyour phone?", style = Kit.h1(32f), textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp).semantics { heading(); contentDescription = "How fast is your phone?" })
+
+            StartButton(button, benchmarkMinutes, onRunBenchmark)
+
+            Text("Speed test, about $benchmarkMinutes minutes", style = Kit.title(17f), textAlign = TextAlign.Center)
+            if (ready != null) {
+                // the mark sits in the text, so it stays beside the first word when the sentence wraps
+                val c = if (ready.ok) Forge.teal else Forge.amber
+                val mark = androidx.compose.ui.text.buildAnnotatedString {
+                    appendInlineContent("mark", " "); append(" "); append(ready.text)
+                }
+                Text(mark, style = Kit.caption(15f, c), textAlign = TextAlign.Center,
+                    inlineContent = mapOf("mark" to androidx.compose.foundation.text.InlineTextContent(
+                        androidx.compose.ui.text.Placeholder(1.25.em, 1.25.em, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter)) {
+                        Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+                            KitIcon(if (ready.ok) KitIcons.check else KitIcons.alert, Forge.surface, 13.dp)
+                        }
+                    }),
+                    modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
-            Spacer(Modifier.width(10.dp))
-            Text("ThermoHammer", style = Kit.display(18f, tracking = -0.01f), modifier = Modifier.weight(1f))
-        }
+            Spacer(Modifier.height(22.dp + air / 2))
 
-        // this phone, and whether it is ready
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(if (deviceCode.isNullOrBlank()) "Your phone" else "Your phone · $deviceCode", style = Kit.caption(13f))
-            FittedH1(deviceName, size = 32f, minSize = 24f, modifier = Modifier.semantics { heading() })
-            if (ready != null) Row(Modifier.padding(top = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.Top) {
-                Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(if (ready.ok) Forge.teal else Forge.amber))
-                Spacer(Modifier.width(8.dp))
-                Text(ready.text, style = Kit.body(14f, Forge.ink1))
+            // what applies now: an update, a challenge
+            Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                cards()
+                KitCard(padding = 0.dp, gap = 0.dp) {
+                    ListRow(KitIcons.flame, Forge.ember, "Heat test", "Does it slow down when hot?", onStressTest)
+                    if (lastCheck != null) { RowDivider(); lastCheck() }
+                    if (more.isNotEmpty()) { RowDivider(); MoreRows(more) }
+                }
             }
+            Spacer(Modifier.height(Kit.tabBarSpace))
         }
-
-        StartBlock(benchmarkMinutes, onRunBenchmark)
-
-        // what applies now: an update, a challenge
-        cards()
-
-        HeatRow(stressMinutes, onStressTest)
-        lastCheck()
-        if (more.isNotEmpty()) MoreSection(more)
-        Spacer(Modifier.height(12.dp))
     }
 }
 
-/** The round Start (148 dp) inside two faint rings, then "Speed test · About N minutes". */
+/** The round green Start inside two soft rings, with a light glow behind it. */
 @Composable
-private fun StartBlock(minutes: Int, onStart: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val hair = 1.dp.toPx()
-                drawCircle(Forge.teal.copy(alpha = 0.16f), size.minDimension / 2 - hair / 2, style = Stroke(hair))
-                drawCircle(Forge.teal.copy(alpha = 0.30f), size.minDimension / 2 - 14.dp.toPx() - hair / 2, style = Stroke(hair))
-            }
-            Column(
-                Modifier.size(148.dp).clip(CircleShape).background(Forge.teal)
-                    .clickable(role = Role.Button, onClickLabel = "Start the speed test", onClick = onStart)
+private fun StartButton(size: Dp, minutes: Int, onStart: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.96f else 1f, tween(140), label = "press")
+    Box(Modifier.fillMaxWidth().height(size + 88.dp).mintGlow(250.dp, size / 2 + 44.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size + 64.dp).graphicsLayer { scaleX = press; scaleY = press }.drawBehind {
+            drawCircle(Forge.mint.copy(alpha = 0.07f))
+            drawCircle(Forge.mint.copy(alpha = 0.13f), (size / 2 + 14.dp).toPx())
+        }, contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(size)
+                    .dropShadow(CircleShape, Shadow(radius = 54.dp, color = Forge.placeBottom.copy(alpha = 0.28f), offset = DpOffset(0.dp, 28.dp)))
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(0f to Forge.startTop, 0.52f to Forge.startMid, 1f to Forge.startBottom))
+                    .clickable(touch, androidx.compose.material3.ripple(color = Forge.onTeal), role = Role.Button,
+                        onClickLabel = "Start the speed test", onClick = onStart)
                     .semantics { contentDescription = "Start the speed test, about $minutes minutes" },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                contentAlignment = Alignment.Center
             ) {
-                KitIcon(KitIcons.play, Forge.onTeal, 30.dp)
-                Text("Start", style = Kit.display(24f, Forge.onTeal, tracking = -0.01f), maxLines = 1)
+                // the word never grows with the font scale: it is already the biggest thing on the screen
+                val fs = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                Text("Start", style = Kit.display((if (size < 200.dp) 36f else 42f) / fs, Forge.onTeal), maxLines = 1)
             }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Speed test", style = Kit.display(20f, tracking = 0f))
-            Text("About $minutes minutes", style = Kit.body(14f), textAlign = TextAlign.Center)
         }
     }
 }
 
-/** The heat test: a flame in an ember circle, its length range and what it answers. */
+/** "More": a row that opens the list of everything else (phone check, lost speed, sensors, how it works…) under itself. */
 @Composable
-private fun HeatRow(minutes: String, onClick: () -> Unit) {
+private fun MoreRows(items: List<MoreItem>) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) -90f else 90f, tween(200), label = "more")
+    val waiting = items.sumOf { it.trailing?.toIntOrNull() ?: 0 }        // unsent heat tests show on the closed row too
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 72.dp).clip(Kit.cardShape).background(Forge.surface)
-            .border(1.dp, Forge.hairline, Kit.cardShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(role = Role.Button, onClickLabel = if (open) "Hide more" else "Show more") { open = !open }
+            .padding(horizontal = 20.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(Forge.emberTint), contentAlignment = Alignment.Center) {
-            KitIcon(KitIcons.flame, Forge.ember, 24.dp)
-        }
+        IconCircle(KitIcons.more, Forge.ink1)
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text("Heat test", style = Kit.title(16f))
-            Text("$minutes · does it slow when hot?", style = Kit.body(13f))
+        Column(Modifier.weight(1f)) {
+            Text("More", style = Kit.title(17f))
+            Text("Phone check, sensors, help", style = Kit.body(15f))
         }
-        KitIcon(KitIcons.chevron, Forge.ink2, 20.dp)
+        if (waiting > 0 && !open) Text("$waiting", style = Kit.mono(14f, Forge.ink0, FontWeight.SemiBold),
+            modifier = Modifier.clip(Kit.pill).background(Forge.interact).padding(horizontal = 9.dp, vertical = 3.dp))
+        Spacer(Modifier.width(8.dp))
+        KitIcon(KitIcons.chevron, Forge.ink2, 18.dp, Modifier.graphicsLayer { rotationZ = turn })
     }
-}
-
-/** "More": one quiet row that opens the list of everything else (phone check, lost speed, sensors, how it works…). */
-@Composable
-private fun MoreSection(items: List<MoreItem>) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Column {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = if (open) "Hide more" else "Show more") { open = !open }
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("More", style = Kit.title(14f, Forge.ink1), modifier = Modifier.weight(1f))
-            KitIcon(KitIcons.chevron, Forge.ink2, 18.dp, Modifier.graphicsLayer { rotationZ = if (open) -90f else 90f })
-        }
-        if (open) KitCard(padding = 0.dp, gap = 0.dp, modifier = Modifier.padding(top = 4.dp)) {
-            items.forEachIndexed { i, m ->
-                if (i > 0) RowDivider()
+    AnimatedVisibility(open) {
+        Column {
+            for (m in items) {
+                RowDivider()
                 ListRow(m.icon, m.tint, m.title, m.sub, m.onClick, m.trailing)
             }
         }
@@ -198,62 +206,33 @@ fun mintPercent(text: String, base: Color, accent: Color = Forge.teal): Annotate
 }
 
 /**
- * The last speed test on this phone: when, its score, and how it compares with the same model (the server's own words, or
- * the median line; never a number the app doesn't have). [updateLine] is the amber line when a new Android makes a re-test
- * useful. The whole card opens the result.
+ * The last speed test on this phone, as a row of Home's card: its score, how it compares with the same model (the server's
+ * own words, or the median line; never a number the app doesn't have) and when. [updateLine] is the amber line when a new
+ * Android makes a re-test useful. The whole row opens the result.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LastCheckCard(record: BenchmarkRecord, stats: ModelStatsDto?, model: String, highlight: String?, onDetails: () -> Unit,
-                  updateLine: String? = null, onDismissUpdate: (() -> Unit)? = null) {
+fun LastCheckRow(record: BenchmarkRecord, stats: ModelStatsDto?, model: String, highlight: String?, onDetails: () -> Unit,
+                 updateLine: String? = null, onDismissUpdate: (() -> Unit)? = null) {
     val vStats = stats?.let { Verdict.Stats(it.runs, it.total?.median, it.total?.p25, it.total?.p75, it.total?.best) }
     val verified = record.validityFlags == 0
     val verdict = Verdict.of(record.score, model, vStats, record.submitted && verified, highlight)
     val ago = DateUtils.getRelativeTimeSpanString(record.timestamp, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
-    // the score is right beside it: don't say it twice (offline, or a first run without a highlight)
+    // the score is right above it: don't say it twice (offline, or a first run without a highlight)
     val compare = verdict.headline.takeIf { it != com.example.thermohammer.data.Fmt.points(record.score) }
-    Row(
-        Modifier.fillMaxWidth().clip(Kit.cardShape).background(Forge.surface).border(1.dp, Forge.hairline, Kit.cardShape)
-            .clickable(role = Role.Button, onClickLabel = "Open the result", onClick = onDetails).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("Last result · $ago", style = Kit.caption(12f))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
-                itemVerticalAlignment = Alignment.Bottom) {
-                Text("%,d".fmt(record.score), style = Kit.display(22f, tracking = 0f))
-                if (compare != null) Text(mintPercent(compare, Forge.ink1), style = Kit.body(14f), modifier = Modifier.padding(bottom = 1.dp))
-            }
-            if (updateLine != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(updateLine, style = Kit.title(13f, Forge.amber), modifier = Modifier.weight(1f, fill = false))
-                if (onDismissUpdate != null) Box(
-                    Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Hide this", onClick = onDismissUpdate)
-                        .semantics { contentDescription = "Hide the update note" },
-                    contentAlignment = Alignment.Center
-                ) { KitIcon(KitIcons.close, Forge.ink2, 14.dp) }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        KitIcon(KitIcons.chevron, Forge.ink2, 20.dp)
-    }
-}
-
-/** No speed test on this phone yet. */
-@Composable
-fun IntroCard() {
-    Column(
-        Modifier.fillMaxWidth().clip(Kit.cardShape).background(Forge.surface).border(1.dp, Forge.hairline, Kit.cardShape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text("No result yet", style = Kit.caption(12f))
-        Text("Run the speed test to see how your phone compares with others of the same model.", style = Kit.body(14f))
+    ListRow(KitIcons.clock, if (verdict.state == Verdict.State.BELOW) Forge.amber else Forge.teal, "Last result: %,d".fmt(record.score),
+        if (compare != null) "$compare, $ago" else ago.replaceFirstChar { it.uppercase() }, onDetails)
+    if (updateLine != null) Row(Modifier.fillMaxWidth().padding(start = 74.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(updateLine, style = Kit.caption(15f, Forge.amber), modifier = Modifier.weight(1f))
+        if (onDismissUpdate != null) Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Hide this", onClick = onDismissUpdate)
+                .semantics { contentDescription = "Hide the update note" },
+            contentAlignment = Alignment.Center
+        ) { KitIcon(KitIcons.close, Forge.ink2, 16.dp) }
     }
 }
 
 /**
- * A compact Home banner (Main.dc.html's update row, 64–76 dp): an icon, a one-line title, a one-line sub-line, the action,
- * and a small dismiss. Several can stand together and Run benchmark still shows without scrolling. Tapping the banner
+ * A compact Home banner: a white card with an icon, a short title, a short sub-line, the action and a small dismiss. Several can stand together and Run benchmark still shows without scrolling. Tapping the banner
  * opens the whole story: [onOpen] (e.g. My phone's update detail), else a dialog with [detail].
  */
 @Composable
@@ -265,24 +244,20 @@ fun HomeBanner(
     var showDetail by remember { mutableStateOf(false) }
     val open: (() -> Unit)? = onOpen ?: detail?.let { { showDetail = true } }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = 0.06f))
-            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).softCard()
             .then(if (open != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show more", onClick = open) else Modifier)
-            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        KitIcon(icon, tint, 22.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Kit.title(14f, Forge.ink0), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = Kit.body(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        IconCircle(icon, tint)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Kit.title(16f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = Kit.body(15f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         // the action at the trailing edge, then a small × (iOS's HomeBanner: 24 × 44, read out as the dismiss label)
-        Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.14f))
-            .clickable(role = Role.Button, onClick = onAction).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            Text(action, style = Kit.title(14f, tint), maxLines = 1)
-        }
+        SmallAction(action, onAction, tint)
         if (onDismiss != null) Box(
             Modifier.size(width = 32.dp, height = 44.dp).clip(RoundedCornerShape(10.dp))
                 .clickable(role = Role.Button, onClickLabel = dismissLabel, onClick = onDismiss)

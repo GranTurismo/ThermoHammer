@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +58,7 @@ import com.example.thermohammer.engine.ThermalState
 import com.example.thermohammer.ui.components.*
 import com.example.thermohammer.ui.overlays.*
 import com.example.thermohammer.ui.share.RunCard
+import com.example.thermohammer.ui.kit.softCard
 import com.example.thermohammer.ui.share.ShareSheet
 import com.example.thermohammer.ui.theme.*
 import kotlinx.coroutines.launch
@@ -123,7 +125,9 @@ private fun PlatformPills(f: BoardFilter) {
  * one quiet Filter button.
  */
 @Composable
-fun LeaderboardScreen(isNetworkConnected: Boolean, board: Int = 0, onBoardChange: (Int) -> Unit = {}) {
+fun LeaderboardScreen(isNetworkConnected: Boolean, board: Int = 0, onBoardChange: (Int) -> Unit = {},
+                      /** A run or a comparison is open over the whole tab: the floating tab bar must not cover its buttons. */
+                      onPushed: (Boolean) -> Unit = {}) {
     var platform by remember { mutableIntStateOf(0) }
     var chipOnly by remember { mutableStateOf(false) }
     var howWeRank by remember { mutableStateOf(false) }
@@ -132,28 +136,29 @@ fun LeaderboardScreen(isNetworkConnected: Boolean, board: Int = 0, onBoardChange
     val filter = BoardFilter(platform, { platform = it }, chip, chipOnly, { chipOnly = it }, filterOpen)
     // the header is drawn by the board itself, so a run it opens covers the whole tab (a pushed screen)
     val header: @Composable () -> Unit = {
-        Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    com.example.thermohammer.ui.kit.H1("Rankings", size = 32f, modifier = Modifier.semantics { heading() })
-                    Text(if (board == 0) "Best score of each phone, from real tests." else "How much speed each phone keeps in the heat test.",
-                        style = com.example.thermohammer.ui.kit.Kit.body(14f))
+        Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.padding(start = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.example.thermohammer.ui.kit.H1("Rankings", size = 34f, modifier = Modifier.weight(1f).semantics { heading() })
+                    Box {
+                        // ink while its panel is open; a green dot while something narrows the list
+                        com.example.thermohammer.ui.kit.RoundAction(com.example.thermohammer.ui.kit.KitIcons.search,
+                            if (filterOpen) "Hide search and filter" else "Search and filter", { filterOpen = !filterOpen },
+                            tint = if (filterOpen) Forge.onInk else Forge.ink0, background = if (filterOpen) Forge.ink0 else Forge.surface)
+                        if (filter.narrowing) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(Forge.bg)
+                            .padding(2.dp).clip(CircleShape).background(Forge.mint))
+                    }
+                    com.example.thermohammer.ui.kit.RoundAction(com.example.thermohammer.ui.kit.KitIcons.help, "How we rank", { howWeRank = true })
                 }
-                Box {
-                    com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.filter,
-                        if (filterOpen) "Hide the filter" else "Filter", { filterOpen = !filterOpen },
-                        tint = if (filterOpen || filter.narrowing) Forge.teal else Forge.ink1)
-                    if (filter.narrowing) Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp).size(8.dp).clip(CircleShape).background(Forge.teal))
-                }
-                com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.help, "How we rank", { howWeRank = true },
-                    tint = Forge.ink1)
+                Text(if (board == 0) "The fastest phones, from real tests" else "Phones that keep their speed when hot",
+                    style = com.example.thermohammer.ui.kit.Kit.body(16f), modifier = Modifier.padding(top = 2.dp))
             }
             com.example.thermohammer.ui.kit.Segmented(listOf("Speed", "Stays fast"), board, onBoardChange)
         }
     }
     Box(Modifier.fillMaxSize()) {
-        if (board == 0) BenchmarkBoard(isNetworkConnected, filter, header)
-        else StressBoard(isNetworkConnected, filter, header)
+        if (board == 0) BenchmarkBoard(isNetworkConnected, filter, onPushed, header)
+        else StressBoard(isNetworkConnected, filter, onPushed, header)
     }
     if (howWeRank) AlertDialog(
         onDismissRequest = { howWeRank = false },
@@ -175,17 +180,16 @@ private fun SearchField(value: String, onChange: (String) -> Unit, hint: String)
     BasicTextField(
         value = value,
         onValueChange = onChange,
-        textStyle = com.example.thermohammer.ui.kit.Kit.body(15f, Forge.ink0),
+        textStyle = com.example.thermohammer.ui.kit.Kit.body(17f, Forge.ink0),
         cursorBrush = SolidColor(Forge.teal),
         singleLine = true,
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(Forge.surface)
-                    .border(1.dp, Forge.hairline, RoundedCornerShape(14.dp)).padding(start = 14.dp),
+                Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(com.example.thermohammer.ui.kit.Kit.pill).background(Forge.interact).padding(start = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(hint, style = com.example.thermohammer.ui.kit.Kit.body(15f, Forge.ink2))
+                    if (value.isEmpty()) Text(hint, style = com.example.thermohammer.ui.kit.Kit.body(17f, Forge.ink1), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
                 if (value.isNotEmpty()) com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.close,
@@ -199,8 +203,8 @@ private fun SearchField(value: String, onChange: (String) -> Unit, hint: String)
 @Composable
 private fun BoardNote(text: String, action: String?, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = com.example.thermohammer.ui.kit.Kit.body(12f), modifier = Modifier.weight(1f))
-        if (action != null) com.example.thermohammer.ui.kit.TextLink(action, onAction)
+        Text(text, style = com.example.thermohammer.ui.kit.Kit.title(15f), modifier = Modifier.weight(1f))
+        if (action != null) com.example.thermohammer.ui.kit.SmallAction(action, onAction, Forge.ink0)
     }
 }
 
@@ -210,7 +214,7 @@ private fun BoardState(loading: Boolean, error: String?, empty: String?, onRetry
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when {
-            loading -> CircularProgressIndicator(color = Forge.teal, strokeWidth = 3.dp)
+            loading -> CircularProgressIndicator(color = Forge.mint, strokeWidth = 3.dp)
             error != null -> {
                 Text(if (error == "Offline") "You're offline. Turn on Wi-Fi or mobile data to see the rankings." else "Couldn't load the rankings: $error",
                     style = com.example.thermohammer.ui.kit.Kit.body(14f), textAlign = TextAlign.Center)
@@ -223,7 +227,7 @@ private fun BoardState(loading: Boolean, error: String?, empty: String?, onRetry
 
 /** Best benchmark score per device model, highest first; [platform] narrows it to one OS (0 = all) and ranks within it. */
 @Composable
-private fun BenchmarkBoard(isNetworkConnected: Boolean, filter: BoardFilter, header: @Composable () -> Unit = {}) {
+private fun BenchmarkBoard(isNetworkConnected: Boolean, filter: BoardFilter, onPushed: (Boolean) -> Unit, header: @Composable () -> Unit = {}) {
     val platform = filter.platform
     val chip = filter.chip.takeIf { filter.chipOnly }
     var entries by remember { mutableStateOf<List<BenchmarkDto>>(emptyList()) }
@@ -283,6 +287,7 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, filter: BoardFilter, hea
     }
     if (comparePair != null) lastCompare = comparePair
     BackHandler(enabled = comparePair != null || picking) { stopComparing() }
+    TellPushed(openRun != null || comparePair != null, onPushed)
 
     // this phone's own runs on the board: no challenging them (My phone sends them; the board reloads with the tab)
     val ownRunIds by produceState(emptySet<Int>(), entries) {
@@ -312,33 +317,35 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, filter: BoardFilter, hea
         else if (myIdx >= 0) (0 until COLLAPSED_ROWS).toList() + listOf(null, myIdx) + listOfNotNull((myIdx + 1).takeIf { it < shown.size })
         else (0 until COLLAPSED_ROWS + 1).toList()
     }
-    val topScore = remember(onPlatform) { onPlatform.maxOfOrNull { it.totalScore }?.coerceAtLeast(1) ?: 1 }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
     header()
+    val list = rememberLazyListState()
+    LaunchedEffect(filter.open) { if (filter.open) list.scrollToItem(0) }      // the panel opens at the top of the list
     LazyColumn(
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+        state = list,
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = com.example.thermohammer.ui.kit.Kit.tabBarSpace + 8.dp),
         modifier = Modifier.weight(1f)
     ) {
         if (filter.open) item(key = "filter") {
-            Box(Modifier.padding(bottom = 14.dp)) {
+            Box(Modifier.padding(bottom = 12.dp)) {
                 FilterPanel {
                     SearchField(searchText, { searchText = it }, "Search phone, chip or GPU")
                     PlatformPills(filter)
                     com.example.thermohammer.ui.kit.SecondaryAction(if (picking) "Stop comparing" else "Compare two phones",
-                        { if (picking) stopComparing() else { picking = true; picked = emptyList() } }, height = 44.dp,
+                        { if (picking) stopComparing() else { picking = true; picked = emptyList() } }, height = 50.dp,
                         icon = com.example.thermohammer.ui.kit.KitIcons.compare)
                 }
             }
         }
         if (picking) item(key = "picking") {
-            Box(Modifier.padding(bottom = 14.dp)) {
+            Box(Modifier.padding(bottom = 12.dp)) {
                 BoardNote(picked.firstOrNull()?.let { "Now tap the one to compare with ${deviceDisplayName(it.entry.deviceManufacturer, it.entry.deviceModel)}." }
                         ?: "Tap two phones to compare them.", "Cancel") { stopComparing() }
             }
         }
         if (!isLoading && errorMsg == null && entries.isNotEmpty() && (myIdx >= 0 || (platform == 0 && chip == null))) item(key = "you") {
-            Box(Modifier.padding(bottom = 14.dp)) {
+            Box(Modifier.padding(bottom = 12.dp)) {
                 YourRankCard(myName ?: deviceDisplayName("", reportedModel()), myIdx.takeIf { it >= 0 }?.plus(1), onPlatform.size, "phones",
                     "Not in the rankings yet. Run a speed test to add it.")
             }
@@ -360,19 +367,19 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, filter: BoardFilter, hea
                     if (v == null) GapRow(first, last)
                     else {
                         val (i, e) = shown[v]
-                        BenchmarkRow(rank = i + 1, entry = e, fill = e.totalScore.toFloat() / topScore,
+                        BenchmarkRow(rank = i + 1, entry = e,
                             mine = isMyPhone(e.deviceModel, myName), first = first, last = last,
                             pick = if (picking) picked.indexOfFirst { it.entry.id == e.id } else null,
                             onClick = { if (picking) pick(e, i + 1) else { openRun = e; detail = null; loadDetail(e) } })
                     }
                 }
                 if (!full) item(key = "all") {
-                    com.example.thermohammer.ui.kit.TextLink("Show all ${"%,d".fmt(shown.size)} phones", { showAll = true },
-                        Modifier.padding(top = 4.dp))
+                    com.example.thermohammer.ui.kit.QuietAction("Show all ${"%,d".fmt(shown.size)} phones", { showAll = true },
+                        Modifier.padding(top = 6.dp))
                 }
                 item(key = "note") {
-                    Text("Each phone's best result. Open one to see its tests.", style = com.example.thermohammer.ui.kit.Kit.caption(12f),
-                        modifier = Modifier.padding(top = 10.dp))
+                    Text("Each phone's best result. Open one to see its tests.", style = com.example.thermohammer.ui.kit.Kit.body(14f), textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
             }
         }
@@ -418,17 +425,24 @@ private fun BenchmarkBoard(isNetworkConnected: Boolean, filter: BoardFilter, hea
     }
 }
 
+/** Reports [open] to the tabs, and "closed" when the board leaves (another tab, the other board). */
+@Composable
+private fun TellPushed(open: Boolean, onPushed: (Boolean) -> Unit) = DisposableEffect(open) {
+    onPushed(open)
+    onDispose { onPushed(false) }
+}
+
 /** While picking: an empty ring, or the A / B the run was picked as. */
 @Composable
 private fun PickMark(slot: Int) {
     val color = when (slot) { 0 -> CompareA; 1 -> CompareB; else -> null }
     Box(
-        Modifier.padding(start = 8.dp).size(22.dp).clip(CircleShape)
-            .then(if (color != null) Modifier.background(color) else Modifier.border(1.5.dp, Forge.ink0.copy(alpha = 0.3f), CircleShape)),
+        Modifier.padding(start = 10.dp).size(24.dp).clip(CircleShape)
+            .then(if (color != null) Modifier.background(color) else Modifier.border(2.dp, Forge.hair2, CircleShape)),
         contentAlignment = Alignment.Center
     ) {
         if (color != null) Text(if (slot == 0) "A" else "B",
-            style = TextStyle(color = Forge.onTeal, fontSize = 10.sp, fontFamily = InstrumentMono, fontWeight = FontWeight.Black))
+            style = com.example.thermohammer.ui.kit.Kit.title(13f, Forge.onTeal))
     }
 }
 
@@ -436,16 +450,16 @@ private fun PickMark(slot: Int) {
 private const val COLLAPSED_ROWS = 5
 
 @Composable
-private fun BenchmarkRow(rank: Int, entry: BenchmarkDto, fill: Float, mine: Boolean, first: Boolean, last: Boolean, pick: Int? = null,
+private fun BenchmarkRow(rank: Int, entry: BenchmarkDto, mine: Boolean, first: Boolean, last: Boolean, pick: Int? = null,
                          onClick: () -> Unit) {
     val name = if (entry.deviceModel.startsWith(entry.deviceManufacturer, ignoreCase = true)) entry.deviceModel
         else "${entry.deviceManufacturer} ${entry.deviceModel}".trim()
-    RankingRow(rank, name, null, "%,d".fmt(entry.totalScore), fill, mine, first, last, onClick,
+    RankingRow(rank, name, null, "%,d".fmt(entry.totalScore), mine, first, last, onClick,
         trailing = pick?.let { { PickMark(it) } })
 }
 
 @Composable
-private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header: @Composable () -> Unit = {}) {
+private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, onPushed: (Boolean) -> Unit, header: @Composable () -> Unit = {}) {
     val platform = filter.platform
     val chip = filter.chip.takeIf { filter.chipOnly }
     val context = LocalContext.current
@@ -478,6 +492,13 @@ private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header
     // Multi-select comparison state
     var compareSelectedRuns by remember { mutableStateOf<List<PendingTestResult>>(emptyList()) }
     var showAutoCompareOverlay by remember { mutableStateOf(false) }
+    TellPushed(selectedEntry != null || (showAutoCompareOverlay && compareSelectedRuns.size >= 2), onPushed)
+    // Back closes what is open here and stays in Rankings, as on the speed board
+    BackHandler(enabled = showAutoCompareOverlay && compareSelectedRuns.size >= 2) {
+        showAutoCompareOverlay = false
+        compareSelectedRuns = emptyList()
+    }
+    BackHandler(enabled = selectedEntry != null) { selectedEntry = null }
 
     fun toggleCompareRun(run: PendingTestResult) {
         if (compareSelectedRuns.any { (run.sessionId > 0 && it.sessionId == run.sessionId) || it.id == run.id }) {
@@ -566,12 +587,15 @@ private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             header()
+            val list = rememberLazyListState()
+            LaunchedEffect(filter.open) { if (filter.open) list.scrollToItem(0) }      // the panel opens at the top of the list
             LazyColumn(
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 96.dp),
+                state = list,
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = com.example.thermohammer.ui.kit.Kit.tabBarSpace + if (compareSelectedRuns.isEmpty()) 8.dp else 84.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 if (filter.open) item(key = "filter") {
-                    Box(Modifier.padding(bottom = 14.dp)) {
+                    Box(Modifier.padding(bottom = 12.dp)) {
                         FilterPanel {
                             SearchField(searchText, { searchText = it }, "Search phone, maker or Android version")
                             PlatformPills(filter)
@@ -583,18 +607,18 @@ private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header
                                 com.example.thermohammer.ui.kit.FilterPill("30 min", selectedDurationFilter == 2) { selectedDurationFilter = if (selectedDurationFilter == 2) null else 2 }
                             }
                             com.example.thermohammer.ui.kit.SecondaryAction(if (comparing) "Stop comparing" else "Compare two heat tests",
-                                { comparing = !comparing; if (!comparing) compareSelectedRuns = emptyList() }, height = 44.dp,
+                                { comparing = !comparing; if (!comparing) compareSelectedRuns = emptyList() }, height = 50.dp,
                                 icon = com.example.thermohammer.ui.kit.KitIcons.compare)
                         }
                     }
                 }
                 if (comparing || compareSelectedRuns.isNotEmpty()) item(key = "comparing") {
-                    Box(Modifier.padding(bottom = 14.dp)) {
+                    Box(Modifier.padding(bottom = 12.dp)) {
                         BoardNote("Tap two heat tests to compare them.", "Cancel") { comparing = false; compareSelectedRuns = emptyList() }
                     }
                 }
                 if (!isLoading && errorMsg == null && entries.isNotEmpty() && (myIdx >= 0 || (platform == 0 && chip == null && !narrowing))) item(key = "you") {
-                    Box(Modifier.padding(bottom = 14.dp)) {
+                    Box(Modifier.padding(bottom = 12.dp)) {
                         YourRankCard(myName ?: deviceDisplayName("", reportedModel()), myIdx.takeIf { it >= 0 }?.let { filtered[it].rank },
                             ranked.size, "heat tests", "No heat test of yours in the rankings yet.")
                     }
@@ -721,12 +745,13 @@ private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header
                         }
                     }
                     if (!full) item(key = "all") {
-                        com.example.thermohammer.ui.kit.TextLink("Show all ${"%,d".fmt(filtered.size)} heat tests", { showAll = true },
-                            Modifier.padding(top = 4.dp))
+                        com.example.thermohammer.ui.kit.QuietAction("Show all ${"%,d".fmt(filtered.size)} heat tests", { showAll = true },
+                            Modifier.padding(top = 6.dp))
                     }
                     item(key = "note") {
                         Text("Every heat test sent in, steadiest first. Open one to see its speed over time.",
-                            style = com.example.thermohammer.ui.kit.Kit.caption(12f), modifier = Modifier.padding(top = 10.dp))
+                            style = com.example.thermohammer.ui.kit.Kit.body(14f), textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
                 }
             }
@@ -738,36 +763,36 @@ private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(16.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .padding(start = 20.dp, end = 20.dp, bottom = com.example.thermohammer.ui.kit.Kit.tabBarSpace)
+                    .clip(RoundedCornerShape(32.dp))
                     .background(Forge.teal)
                     .clickable {
                         if (compareSelectedRuns.size >= 2) {
                             showAutoCompareOverlay = true
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.example.thermohammer.ui.kit.KitIcon(com.example.thermohammer.ui.kit.KitIcons.compare, Forge.onTeal, 20.dp)
                         Column {
                             Text("${compareSelectedRuns.size} of 2 picked · $reqMode",
-                                style = com.example.thermohammer.ui.kit.Kit.title(14f, Forge.onTeal))
+                                style = com.example.thermohammer.ui.kit.Kit.title(15f, Forge.onTeal))
                             Text(if (compareSelectedRuns.size == 1) "Pick one more $reqMode run" else "Tap to compare them",
-                                style = com.example.thermohammer.ui.kit.Kit.body(12f, Forge.onTeal.copy(alpha = 0.75f)))
+                                style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.onTeal))
                         }
                     }
                     Box(
                         modifier = Modifier
                             .heightIn(min = 44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Forge.onTeal.copy(alpha = 0.15f))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Forge.onTeal.copy(alpha = 0.16f))
                             .clickable { compareSelectedRuns = emptyList() }
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Clear", style = com.example.thermohammer.ui.kit.Kit.title(13f, Forge.onTeal))
+                        Text("Clear", style = com.example.thermohammer.ui.kit.Kit.title(15f, Forge.onTeal))
                     }
                 }
             }
@@ -847,8 +872,7 @@ private fun StressBoard(isNetworkConnected: Boolean, filter: BoardFilter, header
 @Composable
 private fun CompareToggle(selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) Forge.teal else Forge.raised)
-            .border(1.dp, if (selected) Forge.teal else Forge.hair2, RoundedCornerShape(10.dp)).clickable(onClick = onClick),
+        Modifier.size(40.dp).clip(CircleShape).background(if (selected) Forge.teal else Forge.interact).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         com.example.thermohammer.ui.kit.KitIcon(if (selected) com.example.thermohammer.ui.kit.KitIcons.check
@@ -871,24 +895,23 @@ private fun PendingResultRow(
     onSubmit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Forge.amber.copy(alpha = 0.05f))
-            .border(1.dp, if (isCompareSelected) Forge.teal else Forge.amber.copy(alpha = 0.3f), shape).padding(12.dp),
+        Modifier.fillMaxWidth().softCard(com.example.thermohammer.ui.kit.Kit.tileShape)
+            .then(if (isCompareSelected) Modifier.border(2.dp, Forge.mint, com.example.thermohammer.ui.kit.Kit.tileShape) else Modifier).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CompareToggle(isCompareSelected, onToggleCompare)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(deviceDisplayName(pending.deviceManufacturer, pending.deviceModel), style = com.example.thermohammer.ui.kit.Kit.title(15f),
+                Text(deviceDisplayName(pending.deviceManufacturer, pending.deviceModel), style = com.example.thermohammer.ui.kit.Kit.title(17f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${durationWords(pending.testDurationType)} · ${coresWords(pending.testThreadingType)} · " +
-                    ShareLinks.date(pending.timestamp), style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2), maxLines = 1)
+                    ShareLinks.date(pending.timestamp), style = com.example.thermohammer.ui.kit.Kit.body(14f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("%.1f%%".format(pending.finalStability), style = com.example.thermohammer.ui.kit.Kit.mono(15f, Forge.ink0, FontWeight.Bold))
-                Text("stability", style = com.example.thermohammer.ui.kit.Kit.mono(10f, Forge.ink2))
+                Text("%.1f%%".format(pending.finalStability), style = com.example.thermohammer.ui.kit.Kit.title(17f))
+                Text("of its speed", style = com.example.thermohammer.ui.kit.Kit.body(14f))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -928,7 +951,7 @@ private fun LeaderboardItemRow(
     // the length of the test (and a graphics or one-core load) beside the name: tests of different lengths are not alike
     RankingRow(item.rank, name, listOfNotNull(durationWords(entry.type), mode ?: if (coresWords(entry.testThreadingType) == "one core") "one core" else null)
         .joinToString(" · "),
-        "%.0f%%".format(item.stability), (item.stability / 100.0).toFloat(), mine, first, last, onClick,
+        "%.0f%%".format(item.stability), mine, first, last, onClick,
         leading = if (showCompare) ({ CompareToggle(isCompareSelected, onToggleCompare) }) else null)
 }
 
@@ -966,20 +989,20 @@ internal fun BenchmarkDetailOverlay(
     }
     val bottom: (@Composable ColumnScope.() -> Unit)? = if (onCompare == null && onTakeChallenge == null && onShare == null) null else ({
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (onCompare != null) com.example.thermohammer.ui.kit.SecondaryAction("Compare", onCompare, Modifier.weight(1f))
+            if (onCompare != null) com.example.thermohammer.ui.kit.SecondaryAction("Compare", onCompare, Modifier.weight(1f), height = 60.dp)
             when {
                 // the longer label gets the wider half, so it fits on one line at 360 dp
                 onTakeChallenge != null -> com.example.thermohammer.ui.kit.PrimaryAction("Take the challenge", onTakeChallenge,
-                    Modifier.weight(1.45f), height = 56.dp)
-                onShare != null -> com.example.thermohammer.ui.kit.PrimaryAction("Share", onShare, Modifier.weight(1f), height = 56.dp)
+                    Modifier.weight(1.45f))
+                onShare != null -> com.example.thermohammer.ui.kit.PrimaryAction("Share", onShare, Modifier.weight(1f))
             }
         }
     })
     com.example.thermohammer.ui.kit.KitScreen(
         title = name, onClose = onDismiss, closeIcon = com.example.thermohammer.ui.kit.KitIcons.close, closeLabel = "Close",
         action = {
-            if (onShare != null) com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.share, "Share", onShare)
-            else Spacer(Modifier.size(44.dp))
+            if (onShare != null) com.example.thermohammer.ui.kit.RoundAction(com.example.thermohammer.ui.kit.KitIcons.share, "Share", onShare)
+            else Spacer(Modifier.size(48.dp))
         },
         bottom = bottom
     ) {
@@ -991,9 +1014,9 @@ internal fun BenchmarkDetailOverlay(
                 com.example.thermohammer.ui.kit.TypicalRangeBar(total, spread.median, spread.p25, spread.p75, spread.best, showBand = band)
                 Row(Modifier.fillMaxWidth()) {
                     Text(if (verdict.others == 1) "1 other test" else "${verdict.others} other tests",
-                        style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
+                        style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.ink1), modifier = Modifier.weight(1f))
                     Text(if (band) "typical %,d–%,d".fmt(spread.p25, spread.p75) else "typical %,d".fmt(spread.median),
-                        style = com.example.thermohammer.ui.kit.Kit.mono(11f, Forge.ink2))
+                        style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.ink1))
                 }
             }
         }
@@ -1002,31 +1025,31 @@ internal fun BenchmarkDetailOverlay(
                 if (entry.runs > 1) "best of ${entry.runs} runs" else null).joinToString(" · "))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("%,d".fmt(detail?.totalScore ?: entry.totalScore),
-                    style = com.example.thermohammer.ui.kit.Kit.mono(40f, Forge.ink0, FontWeight.Bold))
+                    style = com.example.thermohammer.ui.kit.Kit.display(52f, tracking = -0.03f, lineHeight = 1.05f))
                 Spacer(Modifier.width(8.dp))
-                Text("points", style = com.example.thermohammer.ui.kit.Kit.body(14f), modifier = Modifier.padding(bottom = 6.dp))
+                Text("points", style = com.example.thermohammer.ui.kit.Kit.caption(16f, Forge.ink1), modifier = Modifier.padding(bottom = 9.dp))
             }
             Text(listOfNotNull(entry.socModel?.takeIf { it.isNotBlank() }, entry.gpuName?.takeIf { it.isNotBlank() }).joinToString(" · "),
-                style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1))
+                style = com.example.thermohammer.ui.kit.Kit.body(15f))
             Text(listOfNotNull(osLabel(entry.os, entry.osVersion), detail?.osBuild, detail?.appVersion?.let { "app $it" },
-                detail?.createdAt?.take(10)).joinToString(" · "), style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink2))
+                detail?.createdAt?.take(10)).joinToString(" · "), style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.ink2))
         }
         // what the server finds worth telling about the run (newer servers only)
         detail?.highlights?.takeIf { it.isNotEmpty() }?.let { HighlightLines(it, centered = false, firstSize = 13f) }
 
         val sections = listOf("CPU" to entry.cpuScore, "MEM" to entry.memScore, "GPU" to entry.score, "UX" to entry.uxScore, "AI" to entry.aiScore)
         val top = maxOf(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS, sections.maxOf { it.second }).toFloat()
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                com.example.thermohammer.ui.kit.Eyebrow("Sections", Modifier.weight(1f))
-                com.example.thermohammer.ui.kit.Eyebrow("Reference phone %,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS))
+        com.example.thermohammer.ui.kit.KitCard(gap = 0.dp) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                com.example.thermohammer.ui.kit.Eyebrow("Each part", Modifier.weight(1f), Forge.ink1)
+                com.example.thermohammer.ui.kit.Eyebrow("Reference phone %,d".fmt(com.example.thermohammer.engine.BenchmarkScore.REF_POINTS), color = Forge.ink1)
             }
             for ((n, v) in sections) com.example.thermohammer.ui.kit.SectionBarRow(n, com.example.thermohammer.ui.share.sectionColor(n),
                 v, null, plain = v / top)
         }
         // what the device is made of, as the server worded it (a run from an older app, or an older server, has none: no card)
         detail?.hardwareRows?.takeIf { it.isNotEmpty() }?.let { facts ->
-            com.example.thermohammer.ui.kit.KitCard(padding = 16.dp, gap = 4.dp) {
+            com.example.thermohammer.ui.kit.KitCard(padding = 20.dp, gap = 4.dp) {
                 for (row in facts) com.example.thermohammer.ui.kit.FactRow(row.label, row.value)
             }
         }
@@ -1039,7 +1062,7 @@ internal fun BenchmarkDetailOverlay(
         // it), and there's no heading at all when there's nothing to put under it (an older run's detail with no sections)
         if (isLoading || error != null || detail?.shownSections?.isNotEmpty() == true)
             com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
-            com.example.thermohammer.ui.kit.Eyebrow("Every number", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp))
+            com.example.thermohammer.ui.kit.Eyebrow("Every number", Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 4.dp), Forge.ink1)
             when {
             isLoading -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = Forge.teal, strokeWidth = 2.dp)
@@ -1055,30 +1078,30 @@ internal fun BenchmarkDetailOverlay(
                     if (i > 0) com.example.thermohammer.ui.kit.RowDivider()
                     val isOpen = section.key in openSections
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             .clickable { openSections = if (isOpen) openSections - section.key else openSections + section.key }
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(section.key.uppercase().let { code -> com.example.thermohammer.ui.kit.sectionLabel(code).takeIf { it != code || code == "AI" } } ?: section.title,
                             modifier = Modifier.weight(1f),
-                            style = com.example.thermohammer.ui.kit.Kit.title(15f))
-                        Text("%,d".fmt(section.score), style = com.example.thermohammer.ui.kit.Kit.mono(14f, Forge.ink0, FontWeight.Bold))
+                            style = com.example.thermohammer.ui.kit.Kit.title(17f))
+                        Text("%,d".fmt(section.score), style = com.example.thermohammer.ui.kit.Kit.mono(16f, Forge.ink0, FontWeight.SemiBold))
                         Spacer(Modifier.width(8.dp))
                         com.example.thermohammer.ui.kit.KitIcon(com.example.thermohammer.ui.kit.KitIcons.chevron, Forge.ink2, 18.dp,
                             Modifier.graphicsLayer { rotationZ = if (isOpen) 90f else 0f })
                     }
                     if (isOpen) for (group in section.groups) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(group.title, modifier = Modifier.weight(1f), style = com.example.thermohammer.ui.kit.Kit.title(13f, Forge.ink1))
+                                Text(group.title, modifier = Modifier.weight(1f), style = com.example.thermohammer.ui.kit.Kit.title(15f))
                                 group.points?.let { Text("%,d pts".fmt(it), style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1)) }
                             }
                             for (row in group.rows) {
                                 Row {
-                                    Text(row.label, modifier = Modifier.weight(0.45f), style = com.example.thermohammer.ui.kit.Kit.body(13f, Forge.ink2))
+                                    Text(row.label, modifier = Modifier.weight(0.45f), style = com.example.thermohammer.ui.kit.Kit.body(14f, Forge.ink1))
                                     Text(row.value, modifier = Modifier.weight(0.55f),
-                                        style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink0).copy(textAlign = TextAlign.End))
+                                        style = com.example.thermohammer.ui.kit.Kit.mono(14f, Forge.ink0).copy(textAlign = TextAlign.End))
                                 }
                             }
                         }
@@ -1123,13 +1146,13 @@ private fun StressRunDetail(
     com.example.thermohammer.ui.kit.KitScreen(
         title = name, onClose = onDismiss, closeIcon = com.example.thermohammer.ui.kit.KitIcons.close, closeLabel = "Close",
         action = {
-            if (ready) com.example.thermohammer.ui.kit.IconAction(com.example.thermohammer.ui.kit.KitIcons.share, "Share", onShare)
-            else Spacer(Modifier.size(44.dp))
+            if (ready) com.example.thermohammer.ui.kit.RoundAction(com.example.thermohammer.ui.kit.KitIcons.share, "Share", onShare)
+            else Spacer(Modifier.size(48.dp))
         },
         bottom = if (!ready) null else ({
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                com.example.thermohammer.ui.kit.SecondaryAction("Export CSV", onExportCsv, Modifier.weight(1f))
-                com.example.thermohammer.ui.kit.PrimaryAction("Share", onShare, Modifier.weight(1f), height = 56.dp)
+                com.example.thermohammer.ui.kit.SecondaryAction("Export CSV", onExportCsv, Modifier.weight(1f), height = 60.dp)
+                com.example.thermohammer.ui.kit.PrimaryAction("Share", onShare, Modifier.weight(1f))
             }
         })
     ) {
@@ -1138,7 +1161,7 @@ private fun StressRunDetail(
         com.example.thermohammer.ui.kit.H1("Keeps %.0f%% of its speed after %d minutes".format(entry.stabilityPercentage, minutes))
         Text(listOfNotNull(entry.socModel?.takeIf { it.isNotBlank() }, osLabel(entry.os, entry.osVersion),
             entry.createdAt?.let { ShareLinks.serverMillis(it) }?.let { ShareLinks.date(it) }).joinToString(" · "),
-            style = com.example.thermohammer.ui.kit.Kit.mono(12f, Forge.ink1))
+            style = com.example.thermohammer.ui.kit.Kit.body(15f))
         when {
             isLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = Forge.teal, strokeWidth = 2.dp)
@@ -1152,30 +1175,28 @@ private fun StressRunDetail(
             }
             stamps.isEmpty() -> Text("The server has no samples for this run.", style = com.example.thermohammer.ui.kit.Kit.body(14f))
             else -> {
-                if (curve.size > 1) SpeedChart(curve, null, minutes, slow?.sec, reference = "its first minute")
+                if (curve.size > 1) com.example.thermohammer.ui.kit.KitCard(padding = 20.dp, gap = 10.dp) {
+                    SpeedChart(curve, null, minutes, slow?.sec, reference = "its first minute")
+                }
                 // the stress result's tiles, from what the board keeps: no first slowdown when the samples can't tell;
                 // the heat level is the hottest thermal state the phone reported (the board has no temperatures)
                 val hottest = stamps.maxOfOrNull { it.thermalState }?.coerceIn(0, ThermalState.entries.size - 1)
                     ?.let { ThermalState.entries[it] }
                 val tiles = buildList<@Composable (Modifier) -> Unit> {
-                    add { m -> com.example.thermohammer.ui.kit.StatTile("Stability", "%.0f%%".format(entry.stabilityPercentage), m, "as ranked") }
-                    if (slow != null) add { m -> com.example.thermohammer.ui.kit.StatTile("First slowdown",
-                        slow.sec?.let { com.example.thermohammer.data.RunFacts.clock(it) } ?: "None", m,
-                        if (slow.sec != null) "min:sec in" else "stayed above 90%") }
-                    if (hottest != null) add { m -> com.example.thermohammer.ui.kit.StatTile("Heat level",
-                        thermalName(hottest).substringBefore(" ·"), m, "the hottest it got", thermalColor(hottest)) }
+                    add { m -> com.example.thermohammer.ui.kit.StatTile("Stays at", "%.0f%%".format(entry.stabilityPercentage), m) }
+                    if (slow != null) add { m -> com.example.thermohammer.ui.kit.StatTile("Slows from",
+                        slow.sec?.let { com.example.thermohammer.data.HeatVerdict.startsAt(it) } ?: "Never", m) }
+                    if (hottest != null) add { m -> com.example.thermohammer.ui.kit.StatTile("Hottest",
+                        thermalName(hottest).substringBefore(" ·"), m, valueColor = thermalColor(hottest)) }
                 }
-                for (pair in tiles.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (t in pair) t(Modifier.weight(1f))
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
+                com.example.thermohammer.ui.kit.TileRow(tiles)
                 val peak = speed.maxOrNull() ?: 0.0
                 val low = speed.minOrNull() ?: 0.0
-                com.example.thermohammer.ui.kit.KitCard(padding = 16.dp, gap = 10.dp) {
+                com.example.thermohammer.ui.kit.KitCard(padding = 20.dp, gap = 10.dp) {
                     DetailLine("Fastest second", "%,d work units/s".fmt(peak.toLong()))
-                    com.example.thermohammer.ui.kit.RowDivider()
+                    com.example.thermohammer.ui.kit.RowDivider(0.dp)
                     DetailLine("Slowest second", "%,d work units/s".fmt(low.toLong()))
-                    com.example.thermohammer.ui.kit.RowDivider()
+                    com.example.thermohammer.ui.kit.RowDivider(0.dp)
                     DetailLine("Samples", "%,d".fmt(stamps.size))
                 }
                 com.example.thermohammer.ui.kit.KitCard(padding = 0.dp, gap = 0.dp) {
@@ -1190,8 +1211,8 @@ private fun StressRunDetail(
 @Composable
 private fun DetailLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = com.example.thermohammer.ui.kit.Kit.title(14f), modifier = Modifier.weight(1f))
-        Text(value, style = com.example.thermohammer.ui.kit.Kit.mono(13f, Forge.ink0))
+        Text(label, style = com.example.thermohammer.ui.kit.Kit.body(15f), modifier = Modifier.weight(1f))
+        Text(value, style = com.example.thermohammer.ui.kit.Kit.mono(15f, Forge.ink0))
     }
 }
 

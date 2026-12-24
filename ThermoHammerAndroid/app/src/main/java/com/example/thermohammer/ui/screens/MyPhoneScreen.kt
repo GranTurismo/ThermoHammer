@@ -77,13 +77,12 @@ fun MyPhoneScreen(
     var allRuns by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Kit.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(Modifier.height(4.dp))
-        H1("My phone", size = 32f, modifier = Modifier.semantics { heading() })
+        H1("My phone", size = 34f, modifier = Modifier.padding(top = 14.dp, start = 4.dp).semantics { heading() })
 
         // the phone itself: its name, Android and chip, then the cores, top clock and RAM (only what could be read)
-        KitCard(padding = 18.dp, gap = 2.dp) {
+        KitCard(gap = 2.dp) {
             Text(model, style = Kit.display(24f), maxLines = 2)
             val os = "Android ${android.os.Build.VERSION.RELEASE}"
             Text(listOfNotNull(os, myChip()).joinToString(" · "), style = Kit.body(15f, Forge.ink1))
@@ -91,8 +90,8 @@ fun MyPhoneScreen(
             if (facts.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 facts.forEachIndexed { i, (label, value) ->
-                    RowDivider()
-                    FactRow(label, value, Modifier.heightIn(min = 44.dp))
+                    RowDivider(0.dp)
+                    FactRow(label, value, Modifier.heightIn(min = 48.dp))
                 }
             }
         }
@@ -102,70 +101,63 @@ fun MyPhoneScreen(
                 Text("No speed tests on this phone yet", style = Kit.title(17f))
                 Text("Each test is kept here, so you can see how the phone changes over time and after system updates.",
                     style = Kit.body(14f))
-                PrimaryAction("Start the speed test", onRunBenchmark, height = 56.dp)
+                PrimaryAction("Start the speed test", onRunBenchmark)
             }
         } else {
-            YourScoresCard(history, isNetworkConnected, submittingId, onOpenRun, onSubmitRun)
+            YourScoresCard(history, isNetworkConnected, submittingId, onOpenRun, onSubmitRun, allRuns) { allRuns = !allRuns }
             submitError?.let { Text("Couldn't send it: $it", style = Kit.body(13f, Forge.amber)) }
         }
 
-        // the one setting of the rankings: sending by itself, on unless turned off here (turning it on sends no old run)
-        KitCard(padding = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(AutoSend.SETTING_LABEL, style = Kit.display(17f, tracking = -0.01f))
-                    Text(if (autoSend) AutoSend.SETTING_HELP else AutoSend.SETTING_HELP_OFF, style = Kit.body(14f))
-                }
-                Spacer(Modifier.width(12.dp))
-                MintSwitch(autoSend, onAutoSendChange, AutoSend.SETTING_LABEL)
-            }
-        }
-
-        // below the first screen: what the update changed, every run, the reminder and the phone check
-        impact?.let { ImpactCard(it, onRetest, onDismissImpact) }
-
         if (rows.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextLink(if (allRuns) "Hide the full history" else "All ${rows.size} ${if (rows.size == 1) "run" else "runs"}, with changes",
-                    { allRuns = !allRuns })
-                if (allRuns) {
-                    if (rows.size >= 2) HistoryChart(history.chronological.map { it.record })
-                    KitCard(padding = 0.dp, gap = 0.dp) {
-                        rows.forEachIndexed { i, row ->
-                            if (i > 0) RowDivider()
-                            RunRow(row, isNetworkConnected, submittingId == row.record.id, { onOpenRun(row.record) }, { onSubmitRun(row.record) })
-                        }
+            if (allRuns) {
+                if (rows.size >= 2) HistoryChart(history.chronological.map { it.record })
+                KitCard(padding = 0.dp, gap = 0.dp) {
+                    rows.forEachIndexed { i, row ->
+                        if (i > 0) RowDivider()
+                        RunRow(row, isNetworkConnected, submittingId == row.record.id, { onOpenRun(row.record) }, { onSubmitRun(row.record) })
                     }
                 }
-                for (note in MyRuns.footnotes(history)) Text(note, style = Kit.body(12f, Forge.ink2))
             }
+            for (note in MyRuns.footnotes(history)) Text(note, style = Kit.body(14f, Forge.ink1), modifier = Modifier.padding(horizontal = 4.dp))
         }
 
-        if (notifyOn != null) KitCard(padding = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                KitIcon(KitIcons.update, Forge.ink1, 22.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Tell me after system updates", style = Kit.title(15f))
-                    Text("One reminder to re-test, nothing else", style = Kit.body(13f))
-                }
-                MintSwitch(notifyOn, onNotifyChange, "Tell me after system updates")
+        // what the last update changed
+        impact?.let { ImpactCard(it, onRetest, onDismissImpact) }
+
+        // the settings: sending by itself (on unless turned off here; turning it on sends no old run), the update reminder
+        KitCard(padding = 20.dp, gap = 14.dp) {
+            SettingRow(AutoSend.SETTING_LABEL, if (autoSend) AutoSend.SETTING_HELP else AutoSend.SETTING_HELP_OFF, autoSend, onAutoSendChange)
+            if (notifyOn != null) {
+                RowDivider(0.dp)
+                SettingRow("Tell me after system updates", "One reminder to re-test, nothing else", notifyOn, onNotifyChange)
             }
         }
 
         KitCard(padding = 0.dp, gap = 0.dp) {
             ListRow(KitIcons.shield, Forge.ice, "Phone check", "A verified report for selling this phone", onPhoneCheck)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Kit.tabBarSpace - 4.dp))
     }
 }
 
-/** The design's switch: mint when on, a dark thumb. */
+/** A setting: its name, one line about it, and the switch. */
+@Composable
+private fun SettingRow(title: String, help: String, on: Boolean, onChange: (Boolean) -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Kit.title(17f))
+            Text(help, style = Kit.body(15f))
+        }
+        Spacer(Modifier.width(12.dp))
+        MintSwitch(on, onChange, title)
+    }
+
+/** The design's switch: green when on, a white thumb. */
 @Composable
 private fun MintSwitch(checked: Boolean, onChange: (Boolean) -> Unit, description: String) =
     Switch(checked, onChange, colors = SwitchDefaults.colors(
-        checkedThumbColor = Forge.onTeal, checkedTrackColor = Forge.teal, checkedBorderColor = Forge.teal,
-        uncheckedThumbColor = Forge.ink2, uncheckedTrackColor = Forge.raised, uncheckedBorderColor = Forge.hair2),
+        checkedThumbColor = Forge.surface, checkedTrackColor = Forge.mint, checkedBorderColor = Forge.mint,
+        uncheckedThumbColor = Forge.surface, uncheckedTrackColor = Color(0xFFAEB7BF), uncheckedBorderColor = Color(0xFFAEB7BF)),
         modifier = Modifier.semantics { contentDescription = description })
 
 /**
@@ -173,34 +165,47 @@ private fun MintSwitch(checked: Boolean, onChange: (Boolean) -> Unit, descriptio
  * where each went: "In the rankings" or "Only on this phone". A run that isn't in the rankings yet can be added here.
  */
 @Composable
-private fun YourScoresCard(history: MyRuns.History, online: Boolean, submittingId: String?, onOpen: (BenchmarkRecord) -> Unit, onSubmit: (BenchmarkRecord) -> Unit) {
+private fun YourScoresCard(history: MyRuns.History, online: Boolean, submittingId: String?, onOpen: (BenchmarkRecord) -> Unit, onSubmit: (BenchmarkRecord) -> Unit,
+                           allShown: Boolean, onToggleAll: () -> Unit) {
     val rows = history.rows
-    KitCard(padding = 18.dp, gap = 8.dp) {
+    val large = largeText()
+    KitCard(gap = 6.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Your scores", style = Kit.display(18f, tracking = -0.01f), modifier = Modifier.weight(1f))
-            history.best?.let { Text("Best ${"%,d".fmt(it.score)}", style = Kit.display(16f, Forge.teal, tracking = -0.01f)) }
+            Text("Your scores", style = Kit.title(17f), modifier = Modifier.weight(1f))
+            history.best?.let { Text("Best ${"%,d".fmt(it.score)}", style = Kit.title(16f, Forge.teal)) }
         }
         if (rows.size >= 2) Sparkline(history.chronological.map { it.record })
         val shown = rows.take(3)
         shown.forEachIndexed { i, row ->
-            RowDivider()
+            RowDivider(0.dp)
             val r = row.record
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = { onOpen(r) }).heightIn(min = 56.dp)
                     .semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(r.timestamp)), style = Kit.body(15f, Forge.ink1),
-                    modifier = Modifier.widthIn(min = 64.dp))
-                Text("%,d".fmt(r.score), style = Kit.display(19f, tracking = -0.01f), maxLines = 1, modifier = Modifier.weight(1f))
+                val day = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(r.timestamp))
+                if (large) Column(Modifier.weight(1f).padding(vertical = 8.dp)) {        // the date over the score, so neither is cut
+                    Text(day, style = Kit.body(14f, Forge.ink1), maxLines = 1)
+                    Text("%,d".fmt(r.score), style = Kit.title(17f), maxLines = 1)
+                } else {
+                    Text(day, style = Kit.body(15f, Forge.ink1), modifier = Modifier.widthIn(min = 64.dp))
+                    Text("%,d".fmt(r.score), style = Kit.title(18f), maxLines = 1, modifier = Modifier.weight(1f))
+                }
                 when {
-                    row.canSubmit && online && submittingId == r.id -> Text("Sending…", style = Kit.body(13f, Forge.ink2))
+                    row.canSubmit && online && submittingId == r.id -> Text("Sending…", style = Kit.body(14f, Forge.ink1))
                     row.canSubmit && online -> SmallAction("Add to rankings", { onSubmit(r) })
-                    row.status == MyRuns.Status.SUBMITTED -> RunChip("In the rankings", Forge.teal, Forge.teal.copy(alpha = 0.14f))
-                    row.status == MyRuns.Status.UNVERIFIED -> RunChip("Not verified", Forge.amber, Forge.amber.copy(alpha = 0.14f))
-                    else -> RunChip("Only on this phone", Forge.ink1, Color.White.copy(alpha = 0.08f))
+                    row.status == MyRuns.Status.SUBMITTED -> RunChip("In the rankings", Forge.teal, tintOf(Forge.teal))
+                    row.status == MyRuns.Status.UNVERIFIED -> RunChip("Not verified", Forge.amber, tintOf(Forge.amber))
+                    else -> RunChip("Only on this phone", Forge.ink1, Forge.interact)
                 }
             }
+        }
+        RowDivider(0.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onToggleAll),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (allShown) "Hide the full history" else if (rows.size == 1) "More about this run" else "All ${rows.size} runs, with changes",
+                style = Kit.title(16f, Forge.teal))
         }
     }
 }
@@ -208,7 +213,7 @@ private fun YourScoresCard(history: MyRuns.History, online: Boolean, submittingI
 @Composable
 private fun RunChip(text: String, color: Color, fill: Color) =
     Text(text, style = Kit.title(14f, color), maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 14.dp, vertical = 8.dp))
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(fill).padding(horizontal = 12.dp, vertical = 6.dp))
 
 /** The scores over time: a mint line over a faint area, the last point dotted, the start, middle and end dates under it. */
 @Composable
@@ -218,7 +223,7 @@ private fun Sparkline(runs: List<BenchmarkRecord>) {
     val byTime = t1 > t0
     val fmt = SimpleDateFormat(if (t1 - t0 > 40L * 24 * 3600 * 1000) "MMM" else "MMM d", Locale.getDefault())
     val description = "Your ${runs.size} scores from %,d to %,d points, ${fmt.format(Date(t0))} to ${fmt.format(Date(t1))}".fmt(lo, hi)
-    val mint = Forge.teal
+    val mint = Forge.mint
     Canvas(Modifier.fillMaxWidth().height(84.dp).padding(top = 6.dp).semantics { contentDescription = description }) {
         val padX = 8.dp.toPx(); val padY = 10.dp.toPx()
         val range = (hi - lo).coerceAtLeast(1).toFloat()
@@ -234,9 +239,9 @@ private fun Sparkline(runs: List<BenchmarkRecord>) {
         drawCircle(mint, 5.5.dp.toPx(), Offset(x(runs.lastIndex), y(runs.last().score)))
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Text(fmt.format(Date(t0)), style = Kit.body(13f, Forge.ink2), modifier = Modifier.weight(1f))
-        if (runs.size >= 3 && byTime) Text(fmt.format(Date(t0 + (t1 - t0) / 2)), style = Kit.body(13f, Forge.ink2))
-        Text(fmt.format(Date(t1)), style = Kit.body(13f, Forge.ink2), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        Text(fmt.format(Date(t0)), style = Kit.body(14f, Forge.ink1), modifier = Modifier.weight(1f))
+        if (runs.size >= 3 && byTime) Text(fmt.format(Date(t0 + (t1 - t0) / 2)), style = Kit.body(14f, Forge.ink1))
+        Text(fmt.format(Date(t1)), style = Kit.body(14f, Forge.ink1), textAlign = androidx.compose.ui.text.style.TextAlign.End,
             modifier = Modifier.weight(1f))
     }
 }
@@ -249,12 +254,12 @@ private fun RunRow(row: MyRuns.Row, online: Boolean, sending: Boolean, onOpen: (
     val r = row.record
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(r.timestamp)), style = Kit.title(14f))
+                Text(SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(r.timestamp)), style = Kit.title(15f))
                 if (row.isBest) { Spacer(Modifier.width(6.dp)); KitIcon(KitIcons.star, Forge.teal, 14.dp) }
             }
             val chips = buildList {
@@ -274,12 +279,12 @@ private fun RunRow(row: MyRuns.Row, online: Boolean, sending: Boolean, onOpen: (
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("%,d".fmt(r.score), style = Kit.mono(15f, Forge.ink0, FontWeight.Bold))
-            row.changePct?.let { Text(MyRuns.changeText(it), style = Kit.mono(11f, if (it < -2) Forge.amber else Forge.ink2)) }
+            Text("%,d".fmt(r.score), style = Kit.mono(17f, Forge.ink0, FontWeight.SemiBold))
+            row.changePct?.let { Text(MyRuns.changeText(it), style = Kit.mono(11f, if (it < -2) Forge.amber else Forge.ink1)) }
         }
         if (row.canSubmit && online) {
             Spacer(Modifier.width(8.dp))
-            if (sending) Text("Sending…", style = Kit.mono(11f, Forge.ink2))
+            if (sending) Text("Sending…", style = Kit.mono(13f, Forge.ink1))
             else SmallAction("Send", onSubmit)
         }
     }
@@ -297,10 +302,10 @@ private fun HistoryChart(runs: List<BenchmarkRecord>) {
     val description = "Your ${runs.size} runs from %,d to %,d points".fmt(lo, hi) +
         (if (osChanges.isNotEmpty()) "; Android updated to " + osChanges.joinToString(", ") { runs[it].osVersion!! } else "") +
         (if (saver.any { it }) "; ${saver.count { it }} with battery saver on" else "")
-    KitCard(padding = 16.dp, gap = 8.dp) {
+    KitCard(padding = 20.dp, gap = 8.dp) {
         Row(Modifier.fillMaxWidth()) {
-            Text("%,d".fmt(hi), style = Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
-            Text("Total score", style = Kit.mono(11f, Forge.ink2))
+            Text("%,d".fmt(hi), style = Kit.mono(13f, Forge.ink1), modifier = Modifier.weight(1f))
+            Text("Total score", style = Kit.mono(13f, Forge.ink1))
         }
         Box(Modifier.fillMaxWidth().height(150.dp)) {
             Canvas(Modifier.fillMaxSize().semantics { contentDescription = description }) {
@@ -317,24 +322,24 @@ private fun HistoryChart(runs: List<BenchmarkRecord>) {
                 if (normal.size > 1) {
                     val p = Path()
                     normal.forEachIndexed { k, i -> if (k == 0) p.moveTo(x(i), y(totals[i])) else p.lineTo(x(i), y(totals[i])) }
-                    drawPath(p, Forge.teal, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(p, Forge.mint, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
                 }
                 totals.forEachIndexed { i, v ->
                     if (saver[i]) {
-                        drawCircle(Forge.bg, 4.5.dp.toPx(), Offset(x(i), y(v)), style = Fill)
+                        drawCircle(Forge.surface, 4.5.dp.toPx(), Offset(x(i), y(v)), style = Fill)
                         drawCircle(Forge.amber, 4.5.dp.toPx(), Offset(x(i), y(v)), style = Stroke(2.dp.toPx()))
-                    } else drawCircle(Forge.teal, 3.5.dp.toPx(), Offset(x(i), y(v)))
+                    } else drawCircle(Forge.mint, 3.5.dp.toPx(), Offset(x(i), y(v)))
                 }
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(dayFormat.format(Date(runs.first().timestamp)), style = Kit.mono(11f, Forge.ink2), modifier = Modifier.weight(1f))
+            Text(dayFormat.format(Date(runs.first().timestamp)), style = Kit.mono(13f, Forge.ink1), modifier = Modifier.weight(1f))
             if (osChanges.isNotEmpty()) Text("Android " + osChanges.joinToString(" · ") { runs[it].osVersion!! },
                 style = Kit.mono(11f, Forge.amber), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(dayFormat.format(Date(runs.last().timestamp)), style = Kit.mono(11f, Forge.ink2))
+            Text(dayFormat.format(Date(runs.last().timestamp)), style = Kit.mono(13f, Forge.ink1))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Legend(Forge.teal, "Run")
+            Legend(Forge.mint, "Run")
             if (saver.any { it }) Legend(Forge.amber, "Battery saver on", hollow = true)
             if (osChanges.isNotEmpty()) Legend(Forge.amber, "System update", dashed = true)
         }
@@ -361,9 +366,9 @@ private fun Legend(color: androidx.compose.ui.graphics.Color, text: String, holl
 @Composable
 private fun ImpactCard(insight: BenchmarkUpdateImpact.Insight, onRetest: () -> Unit, onDismiss: (() -> Unit)?) {
     when (insight) {
-        is BenchmarkUpdateImpact.Insight.Prompt -> KitCard(border = Forge.amber.copy(alpha = 0.35f)) {
+        is BenchmarkUpdateImpact.Insight.Prompt -> KitCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Android ${BenchmarkUpdateImpact.osLabel(insight.now, insight.before)} is new", style = Kit.title(15f),
+                Text("Android ${BenchmarkUpdateImpact.osLabel(insight.now, insight.before)} is new", style = Kit.title(17f),
                     modifier = Modifier.weight(1f))
                 if (onDismiss != null) IconAction(KitIcons.close, "Dismiss", onDismiss, tint = Forge.ink2)
             }
@@ -373,7 +378,7 @@ private fun ImpactCard(insight: BenchmarkUpdateImpact.Insight, onRetest: () -> U
         is BenchmarkUpdateImpact.Insight.Result -> KitCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("What Android ${BenchmarkUpdateImpact.osLabel(insight.after.os, insight.before.os)} changed",
-                    style = Kit.title(15f), modifier = Modifier.weight(1f))
+                    style = Kit.title(17f), modifier = Modifier.weight(1f))
                 if (onDismiss != null) IconAction(KitIcons.close, "Dismiss", onDismiss, tint = Forge.ink2)
             }
             Text((BenchmarkUpdateImpact.resultText(insight)?.replaceFirstChar { it.uppercase() } ?: "No clear change since the update") +
