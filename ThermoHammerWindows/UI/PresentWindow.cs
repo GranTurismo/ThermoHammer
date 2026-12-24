@@ -35,7 +35,7 @@ public sealed class PresentWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        Background = D.Bg.Brush();
+        Background = Stage.Bg.Brush();
         if (Application.Current.MainWindow is { IsLoaded: true } owner && owner != this)
         {
             Owner = owner;
@@ -46,7 +46,9 @@ public sealed class PresentWindow : Window
         }
         WindowState = WindowState.Maximized;
 
-        close = Ui.Button(Ui.Text("✕", 16, D.Ink1, Forge.W.Bold), Close, D.Raised.WithAlpha(0.8), 999, 12, 8, stroke: D.Hair2);
+        close = Ui.Button(Icons.Of(Icons.Close, Stage.Ink1, 20, 2).Align(HorizontalAlignment.Center, VerticalAlignment.Center), Close, Stage.Raised, 24, 0, 0, stroke: Stage.Hair2).Size(48, 48);
+        close.FocusVisualStyle = Ui.FocusRing(24, Stage.Ink0);
+        System.Windows.Automation.AutomationProperties.SetName(close, "Close");
         close.Align(HorizontalAlignment.Right, VerticalAlignment.Top).Pad(0, 18, 18, 0);
         close.ToolTip = "Close (Esc)";
         var root = new Grid();
@@ -120,7 +122,7 @@ public sealed class PresentWindow : Window
             double w = ActualWidth, h = ActualHeight;
             if (w < 50 || h < 50) return;
             double u = Math.Min(w, h), pad = Math.Max(28, u * 0.06);
-            dc.DrawRectangle(D.Bg.Brush(), null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(Stage.Bg.Brush(), null, new Rect(0, 0, w, h));
             bool wide = w >= h * 1.2;
 
             // the brand, small, top left (the ✕ has the top right)
@@ -144,10 +146,10 @@ public sealed class PresentWindow : Window
         {
             double textX = foot.X;
             if (qr > 0 && RunArt.Qr(dc, run.Url, new Rect(foot.X, foot.Bottom - qr, qr, qr), Ppd)) textX += qr + factSize * 1.5;
-            var facts = T(run.Facts, factSize, D.Ink2, maxWidth: foot.Right - textX, maxLines: 2);
+            var facts = T(run.Facts, factSize, Stage.Ink2, maxWidth: foot.Right - textX, maxLines: 2);
             if (qr > 0)
             {
-                var link = T(ShareLinks.Display(run.Url), factSize, D.Teal, Forge.W.Bold, maxWidth: foot.Right - textX, maxLines: 1);
+                var link = T(ShareLinks.Display(run.Url), factSize, Stage.Teal, Forge.W.Bold, maxWidth: foot.Right - textX, maxLines: 1);
                 dc.DrawText(link, new Point(textX, foot.Bottom - facts.Height - link.Height - factSize * 0.4));
             }
             dc.DrawText(facts, new Point(textX, foot.Bottom - facts.Height));
@@ -157,15 +159,15 @@ public sealed class PresentWindow : Window
         private double Heading(DrawingContext dc, Rect col, double u, string? pill, Color pillColor, bool score)
         {
             double nameSize = Math.Clamp(u * 0.07, 26, 120);
-            var name = T(run.Device, nameSize, D.Ink0, Forge.W.Bold, display: true, maxWidth: col.Width, maxLines: 2);
+            var name = T(run.Device, nameSize, Stage.Ink0, Forge.W.Bold, display: true, maxWidth: col.Width, maxLines: 2);
             dc.DrawText(name, new Point(col.X, col.Y));
             double y = col.Y + name.Height + nameSize * 0.3;
             if (pill != null)
                 y += RunArt.Pill(dc, pill, pillColor, col.X, y, Math.Clamp(u * 0.026, 13, 40), col.Width, Ppd).Height + nameSize * 0.45;
             if (!score) return y;
-            var points = T("points", Math.Clamp(u * 0.04, 16, 64), D.Ink2, Forge.W.Medium, display: true);
+            var points = T("points", Math.Clamp(u * 0.04, 16, 64), Stage.Ink2, Forge.W.Medium, display: true);
             double room = col.Width - points.Width - u * 0.03;
-            var total = RunArt.Fit(ShareLinks.Points(run.Total), Math.Min(u * 0.24, Math.Max(40, col.Bottom - y)), D.Ink0, Forge.W.Bold, true, room, Ppd);
+            var total = RunArt.Fit(ShareLinks.Points(run.Total), Math.Min(u * 0.24, Math.Max(40, col.Bottom - y)), Stage.Ink0, Forge.W.Bold, true, room, Ppd);
             double baseline = y + total.Extent;
             double tw = RunArt.Draw(dc, total, col.X - total.Height * 0.02, baseline);
             RunArt.Draw(dc, points, col.X + tw + u * 0.02, baseline);
@@ -175,7 +177,7 @@ public sealed class PresentWindow : Window
         private void Benchmark(DrawingContext dc, Rect area, double u, bool wide)
         {
             var left = wide ? new Rect(area.X, area.Y, area.Width * 0.5, area.Height) : area;
-            double end = Heading(dc, left, u, run.Pill, D.Tone(run.PillTone), score: true);
+            double end = Heading(dc, left, u, run.Pill, Stage.Tone(run.PillTone), score: true);
             var bars = wide ? new Rect(area.X + area.Width * 0.56, area.Y, area.Width * 0.44, area.Height)
                 : new Rect(area.X, end + u * 0.02, area.Width, Math.Max(40, area.Bottom - end - u * 0.02));
             int n = Math.Max(1, run.Sections.Count);
@@ -187,9 +189,9 @@ public sealed class PresentWindow : Window
         private void Stress(DrawingContext dc, Rect area, double u, bool wide)
         {
             var left = wide ? new Rect(area.X, area.Y, area.Width * 0.38, area.Height) : area;
-            double y = Heading(dc, left, u, null, D.Teal, score: false);
+            double y = Heading(dc, left, u, null, Stage.Teal, score: false);
             double headSize = Math.Clamp(u * 0.05, 22, 90);
-            var head = T(run.StressHeadline, headSize, D.Ink0, Forge.W.Bold, display: true, maxWidth: left.Width, maxLines: 3);
+            var head = T(run.StressHeadline, headSize, Stage.Ink0, Forge.W.Bold, display: true, maxWidth: left.Width, maxLines: 3);
             dc.DrawText(head, new Point(left.X, y));
             y += head.Height + u * 0.04;
             double tileSize = Math.Clamp(u * 0.04, 16, 56), tileH = tileSize * 3.4;
@@ -205,11 +207,11 @@ public sealed class PresentWindow : Window
                 chart = new Rect(area.X, y, area.Width, Math.Max(60, tiles.Y - u * 0.04 - y));
             }
             double r = u * 0.025;
-            dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1), chart, r, r);
+            dc.DrawRoundedRectangle(Stage.Surface.Brush(), Stage.Hair.Pen(1), chart, r, r);
             double scale = Math.Clamp(u / 560, 1, 3);
             var curve = run.Curve.Select(p => (p.Seconds, p.Percent)).ToList();
             RunArt.SpeedCurve(dc, new Rect(chart.X + 14 * scale, chart.Y + 12 * scale, chart.Width - 28 * scale, chart.Height - 22 * scale),
-                [new CurveLine(curve, D.Teal, run.SlowdownSec)], run.Minutes * 60, scale, Ppd);
+                [new CurveLine(curve, Stage.Teal, run.SlowdownSec)], run.Minutes * 60, scale, Ppd);
             RunArt.Tiles(dc, tiles, run.StressTiles, tileSize, Ppd);
         }
     }

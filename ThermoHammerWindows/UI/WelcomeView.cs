@@ -10,8 +10,8 @@ namespace ThermoHammer.UI;
 // ─────────────────────────────────────────────────────────────────────────────
 // WELCOME — what ThermoHammer is and why its numbers can be trusted, on six
 // pages (the phones' WelcomeScreen / WelcomeView, worded for a PC): the
-// instrument, its five sections, the same work on every platform, scoring that
-// can't be gamed, how it compares and the heat test. The pictures are drawn live
+// instrument, its five sections, the same work on every platform, fair scoring,
+// how it compares and the heat test. The pictures are drawn live
 // and play their entrance as their page comes in. Shown on first launch; Help &
 // about (the rail, Home › More) opens it again. Arrow keys, the wheel or Next turn
 // the pages.
@@ -23,34 +23,29 @@ public sealed class WelcomeView : Grid
 
     private static readonly Page[] Pages =
     [
-        new("THERMOHAMMER", "The benchmark that tells the truth",
-            "Five sections, scored on our server, the same test on every device — and the only one that also tells you when your PC gets too hot to keep up.",
-            D.Teal),
-        new("01 · FIVE SECTIONS", "One honest score",
-            "Processor, memory and storage, 3D graphics with ray tracing, everyday apps, and AI image and sound models on the CPU and the GPU. Each test is 9,000 points on a Snapdragon 8 Elite phone.",
-            Ramp.At(0.25)),
-        new("02 · SAME WORK EVERYWHERE", "Byte-identical on every platform",
-            "Windows, Android, iPhone and Mac run the very same C++, the same 3D scenes and the same AI models. A score means the same thing on every device.",
-            D.Ice),
-        new("03 · CAN'T BE GAMED", "Scored where no one can tune for it",
-            "Makers have been caught boosting known benchmarks. Your raw results are signed and scored on our server, and only clean runs — cool, nothing else running, no power saving — reach the rankings.",
-            D.Gpu),
-        new("04 · HOW IT COMPARES", "Is your PC as fast as it should be?",
-            "Every run is compared with other units of your model and with your own past runs. If it's slower, you find out why: heat, background apps, a full drive or an update.",
-            Ramp.At(0.5)),
-        new("05 · THE HEAT TEST", "See when it starts to throttle",
-            "The stress test hammers every core for 5 to 30 minutes and charts every second: when it slows down, how far, and what caused it — with the clocks and the limits Windows reports.",
-            Ramp.At(0.68)),
+        new("Welcome to ThermoHammer", "The benchmark that tells the truth",
+            $"One test, the same on every device. It shows how fast your {ShareLinks.Device} is, and when it gets too hot to keep up.", Forge.PhaseMeasured),
+        new("1 of 5 · Five sections", "One honest score",
+            "We test the processor, memory, graphics, everyday apps and AI, and add them up into one number.", Ramp.At(0.25)),
+        new("2 of 5 · Same work everywhere", "The same test on every device",
+            "Windows, Mac, Android and iPhone do exactly the same work, so you can compare any two of them.", Forge.PhaseCooldown),
+        new("3 of 5 · Fair scoring", $"A fair score for every {ShareLinks.Device}",
+            $"Every score is worked out on our server. Only fair runs reach the rankings: a cool {ShareLinks.Device}, with nothing else running and power saving off.", Forge.PhaseCalibration),
+        new("4 of 5 · Compared with your model", $"Is your {ShareLinks.Device} as fast as it should be?",
+            $"We compare it with other {ShareLinks.Device}s of your model and with your earlier tests. If it's slower, you find out why.", Ramp.At(0.5)),
+        new("5 of 5 · Heat test", "See when it starts to slow down",
+            $"The heat test works your {ShareLinks.Device} hard for 5 to 30 minutes and shows when it slows down, and by how much.", Ramp.At(0.68)),
     ];
 
     private readonly Action onDone;
     private int page;
     private readonly WelcomeArt art = new();
-    private readonly TextBlock kicker = D.Mono("", 11, D.Teal, Forge.W.Medium);
-    private readonly TextBlock title = D.H1("", 30);
-    private readonly TextBlock body = D.Body("", 15, D.Ink1);
+    private readonly TextBlock kicker = D.Eyebrow("");
+    private readonly TightText title = D.H1("");
+    private readonly TextBlock body = D.Body("", 16);
     private readonly Flex dots = Ui.HStack(6);
     private readonly Button next;
+    private readonly TextBlock nextLabel = Ui.Text("Next", 18, D.OnInk, Forge.W.Bold, ui: true);
     private readonly Button skip;
     private readonly Flex column;
     private readonly RadialGradientBrush glow = new() { Center = new Point(0.5, 0.32), GradientOrigin = new Point(0.5, 0.32), RadiusX = 0.7, RadiusY = 0.7 };
@@ -60,17 +55,17 @@ public sealed class WelcomeView : Grid
         this.onDone = onDone;
         Background = Forge.Bg.Brush();
         Focusable = true;
-        body.LineHeight = 22;
         var glowLayer = new Border { Background = glow, IsHitTestVisible = false };
         Children.Add(glowLayer);
         skip = D.Link("Skip", onDone, D.Ink1);
-        next = Ui.Button(Ui.Text("Next  →", 16, D.Bg, Forge.W.Bold, display: true), Next, D.Teal, 16, 22, 0);
-        next.MinWidth = 140;
-        next.Height = 52;
-        var top = Ui.HStack(0, Ui.Text("ThermoHammer", 16, D.Ink0, Forge.W.Bold, display: true).Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(), skip);
+        next = Ui.Button(nextLabel, Next, D.Ink0, 34, 22, 8);
+        next.MinHeight = 60;
+        var icon = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon256.png")), Width = 28, Height = 28 };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        var top = D.Row(10, icon, Ui.Text("ThermoHammer", 17, D.Ink0, Forge.W.Bold, display: true).Grow(), skip);
         var text = Ui.VStack(10, kicker, title, body).Pad(0, 0, 0, 12);
-        var bottom = Ui.HStack(0, dots.Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(), next);
-        column = Ui.VStack(14, top, art.Grow(), text, bottom).Pad(24, 10, 24, 18);
+        var bottom = Ui.VStack(14, dots.Align(HorizontalAlignment.Center), next);
+        column = Ui.VStack(14, top, art.Grow(), text, bottom).Pad(28, 16, 28, 24);
         column.MaxWidth = 620;
         Children.Add(column);
         page = Math.Clamp(startPage, 0, Pages.Length - 1);
@@ -117,15 +112,14 @@ public sealed class WelcomeView : Grid
         var p = Pages[page];
         bool last = page == Pages.Length - 1;
         kicker.Text = p.Kicker;
-        kicker.Foreground = p.Accent.Brush();
+        kicker.Foreground = D.Readable(Ramp.Lerp(p.Accent, D.Ink0, 0.4)).Brush();   // dark enough to read
         title.Text = p.Title;
         body.Text = p.Body;
         art.Start(page);
-        glow.GradientStops = new GradientStopCollection { new(p.Accent.WithAlpha(0.16), 0), new(Colors.Transparent, 1) };
+        glow.GradientStops = new GradientStopCollection { new(p.Accent.WithAlpha(0.16), 0), new(p.Accent.WithAlpha(0), 1) };
         skip.Visibility = last ? Visibility.Hidden : Visibility.Visible;
-        next.Content = Ui.Text(last ? "Get started" : "Next  →", 16, D.Bg, Forge.W.Bold, display: true).Align(HorizontalAlignment.Center);
-        next.Background = new LinearGradientBrush(p.Accent, p.Accent.WithAlpha(0.75), 0);
-        next.MinWidth = last ? 180 : 140;
+        nextLabel.Text = last ? "Get started" : "Next";
+        System.Windows.Automation.AutomationProperties.SetName(next, nextLabel.Text);
         dots.Children.Clear();
         for (int i = 0; i < Pages.Length; i++)
             dots.Children.Add(new Border
@@ -177,9 +171,9 @@ public sealed class WelcomeArt : Instrument
         dc.Pop();
     }
 
-    /// <summary>The illustrations' words: the kit's caption type (Space Grotesk), plain sentence case.</summary>
+    /// <summary>The illustrations' words: the kit's caption type, plain sentence case.</summary>
     private static void Label(DrawingContext dc, string s, Point at, Color c, double size, bool bold = false, double ax = 0, double ay = 0) =>
-        dc.DrawText(s, size + 2, c, at, ax, ay, bold ? Forge.W.Bold : Forge.W.Medium, display: true);
+        dc.DrawText(s, Math.Max(13, size + 3), c, at, ax, ay, bold ? Forge.W.Bold : Forge.W.Medium, display: true);
 
     /// <summary>The instrument: rings of the thermal ramp turning around a glowing core, a strike every few seconds.</summary>
     private static void Reactor(DrawingContext dc, double w, double h, double t, double a)
@@ -237,7 +231,7 @@ public sealed class WelcomeArt : Instrument
     private static void Sections(DrawingContext dc, double w, double h, double t, double a)
     {
         string[] names = ["Processor", "Memory", "Graphics", "Everyday", "AI"];
-        Color[] colors = [BenchColor.Cpu, BenchColor.Mem, D.Gpu, D.Teal, BenchColor.Ai];
+        Color[] colors = [D.Cpu, D.Mem, D.Gpu, D.Ux, D.Ai];
         double gap = 10, tileH = (h * 0.72 - gap) / 2;
         for (int i = 0; i < names.Length; i++)
         {
@@ -245,7 +239,8 @@ public sealed class WelcomeArt : Instrument
             double tileW = (w - gap * (perRow - 1)) / perRow;
             double p = Stage(a, i * 0.09, 0.4), x = k * (tileW + gap), y = (i < 3 ? 0 : tileH + gap) + (1 - p) * 30;
             var rect = new Rect(x, y, tileW, tileH);
-            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), colors[i].WithAlpha(0.55 * p).Pen(1), rect, 14, 14);
+            if (p > 0.99) SoftShadow.Draw(dc, Soft.Card, rect, 18);
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), null, rect, 18, 18);
             Label(dc, names[i], new Point(x + 12, y + 10), colors[i].WithAlpha(p), 11);
             int bars = 7;
             double bw = (tileW - 24) / (bars * 1.6);
@@ -257,18 +252,17 @@ public sealed class WelcomeArt : Instrument
         }
         int total = (int)(36026 * Stage(a, 0.45, 0.55));   // about the reference phone's total
         double ty = h * 0.80;
-        Label(dc, "Total", new Point(0, ty), Forge.Ink2, 10);
+        Label(dc, "Your score", new Point(0, ty - 2), D.Ink1, 11);
         Label(dc, total.N0(), new Point(0, ty + 14), Forge.Ink0, 30, true);
-        Label(dc, "five sections, one score", new Point(w * 0.42, ty + 26), Forge.Ink2, 9);
-    }
+            }
 
     /// <summary>The same packets, in the same order, flowing from one seed into a PC, an Android phone, an iPhone and a Mac.</summary>
     private static void SameWork(DrawingContext dc, double w, double h, double t, double a)
     {
-        Color[] packet = [BenchColor.Cpu, BenchColor.Mem, D.Gpu, D.Teal, BenchColor.Ai];
+        Color[] packet = [D.Cpu, D.Mem, D.Gpu, D.Ux, D.Ai];
         var src = new Point(w / 2, h * 0.12);
-        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Ice.WithAlpha(0.6).Pen(1), new Rect(src.X - 62, src.Y - 16, 124, 32), 10, 10);
-        Label(dc, "One test, one seed", src, D.Ice, 9, ax: 0.5, ay: 0.5);
+        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Ice.WithAlpha(0.5).Pen(1.5), new Rect(src.X - 52, src.Y - 18, 104, 36), 18, 18);
+        Label(dc, "One test", src, D.Ice, 11, ax: 0.5, ay: 0.5);
         double devY = h * 0.62;
         double[] xs = [w * 0.13, w * 0.38, w * 0.62, w * 0.87];
         string[] names = ["Windows", "Android", "iPhone", "Mac"];
@@ -289,11 +283,27 @@ public sealed class WelcomeArt : Instrument
                 dc.DrawRoundedRectangle(packet[j].WithAlpha(p * (0.4 + 0.6 * Math.Sin(u * Math.PI))).Brush(), null, new Rect(px - 4, py - 4, 8, 8), 2, 2);
             }
             Device(dc, kinds[k], new Point(x, devY), p);
-            Label(dc, names[k], new Point(x, devY + 70), Forge.Ink1.WithAlpha(p), 9, ax: 0.5, ay: 0.5);
-            string shown = "26f8354e"[..(int)(8 * Stage(a, 0.55 + k * 0.05, 0.35))];
-            Label(dc, shown, new Point(x, devY), D.Ice.WithAlpha(p), 9, ax: 0.5, ay: 0.5);
+            Label(dc, names[k], new Point(x, devY + 74), D.Ink1.WithAlpha(p), 11, ax: 0.5, ay: 0.5);
+            // the same work done on every one: a tick on each screen
+            Tick(dc, new Point(x, devY - (kinds[k] == 2 ? 6 : kinds[k] == 3 ? 9 : 0)), 13, Stage(a, 0.55 + k * 0.08, 0.35));
         }
-        Label(dc, "same code · same scenes · same models · same result", new Point(w / 2, h * 0.97), Forge.Ink2.WithAlpha(a), 9, ax: 0.5, ay: 0.5);
+    }
+
+    /// <summary>A white tick on a green disc of radius [r], growing in with [p].</summary>
+    private static void Tick(DrawingContext dc, Point c, double r, double p)
+    {
+        if (p <= 0) return;
+        dc.DrawEllipse(D.Mint.WithAlpha(p).Brush(), null, c, r * p, r * p);
+        double u = r / 13;
+        var tick = new StreamGeometry();
+        using (var ctx = tick.Open())
+        {
+            ctx.BeginFigure(new Point(c.X - 5 * u, c.Y), false, false);
+            ctx.LineTo(new Point(c.X - 1 * u, c.Y + 4 * u), true, true);
+            ctx.LineTo(new Point(c.X + 6 * u, c.Y - 4 * u), true, true);
+        }
+        tick.Freeze();
+        dc.DrawGeometry(null, D.Surface.WithAlpha(p).Pen(Math.Max(1.6, 2.2 * u), cap: PenLineCap.Round), tick);
     }
 
     private static void Device(DrawingContext dc, int kind, Point c, double p)
@@ -314,13 +324,11 @@ public sealed class WelcomeArt : Instrument
         }
         else
         {
-            // a monitor on a stand, and the Windows logo's four panes
+            // a monitor on a stand
             var r = new Rect(c.X - 46, c.Y - 40, 92, 62);
             dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), col.Pen(1.5), r, 4, 4);
             dc.DrawLine(col.Pen(2), new Point(c.X, r.Bottom), new Point(c.X, r.Bottom + 10));
             dc.DrawRoundedRectangle(col.Brush(), null, new Rect(c.X - 18, r.Bottom + 10, 36, 4), 2, 2);
-            for (int q = 0; q < 4; q++)
-                dc.DrawRectangle(D.Amber.WithAlpha(0.35 * p).Brush(), null, new Rect(c.X - 11 + q % 2 * 12, r.Y + 8 + q / 2 * 12, 10, 10));
         }
     }
 
@@ -337,7 +345,7 @@ public sealed class WelcomeArt : Instrument
             for (int l = 0; l < 3; l++)
             {
                 bool on = Math.Sin(t * 5 + u * 1.7 + l * 2.3) > 0.2;
-                dc.DrawEllipse((on ? D.Teal : Forge.Ink2).WithAlpha(a).Brush(), null, new Point(r.X + 12 + l * 9, r.Y + 13), 2.5, 2.5);
+                dc.DrawEllipse((on ? D.Mint : Forge.Ink2).WithAlpha(a).Brush(), null, new Point(r.X + 12 + l * 9, r.Y + 13), 2.5, 2.5);
             }
         }
         double y = pc.Y;
@@ -351,27 +359,16 @@ public sealed class WelcomeArt : Instrument
         var lc = new Point(w / 2, y - 22);
         dc.DrawGeometry(null, D.Gpu.WithAlpha(a).Pen(2), ArcAt(new Point(lc.X, lc.Y - 4), 7, 180, 180));
         dc.DrawRoundedRectangle(D.Gpu.WithAlpha(a).Brush(), null, new Rect(lc.X - 10, lc.Y - 4, 20, 15), 3, 3);
-        Label(dc, "Signed, scored on the server", new Point(w / 2, y + 22), Forge.Ink2.WithAlpha(a), 9, ax: 0.5, ay: 0.5);
+        Label(dc, "Scored on our server", new Point(w / 2, y + 24), D.Ink1.WithAlpha(a), 11, ax: 0.5, ay: 0.5);
         string[] checks = ["Started cool", "Nothing else running", "In front the whole run", "No power saving"];
         for (int i = 0; i < checks.Length; i++)
         {
-            double p = Stage(a, 0.3 + i * 0.13, 0.3), cy = h * 0.62 + i * 26, x0 = w * 0.18;
-            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), null, new Rect(x0, cy - 10, w * 0.64, 21), 7, 7);
+            double p = Stage(a, 0.3 + i * 0.13, 0.3), cy = h * 0.60 + i * 34, x0 = w * 0.18;
+            dc.DrawRoundedRectangle(D.Surface.WithAlpha(p).Brush(), null, new Rect(x0, cy - 14, w * 0.64, 28), 14, 14);
             bool ok = p >= 1;
-            dc.DrawEllipse((ok ? D.Teal : Forge.Ink2).WithAlpha(p).Brush(), null, new Point(x0 + 14, cy), 6, 6);
-            if (ok)
-            {
-                var tick = new StreamGeometry();
-                using (var ctx = tick.Open())
-                {
-                    ctx.BeginFigure(new Point(x0 + 11, cy), false, false);
-                    ctx.LineTo(new Point(x0 + 13.5, cy + 2.5), true, true);
-                    ctx.LineTo(new Point(x0 + 17.5, cy - 2.5), true, true);
-                }
-                tick.Freeze();
-                dc.DrawGeometry(null, Forge.Bg.Pen(1.6, cap: PenLineCap.Round), tick);
-            }
-            Label(dc, checks[i], new Point(x0 + 28, cy), (ok ? Forge.Ink0 : Forge.Ink2).WithAlpha(p), 10, ay: 0.5);
+            if (ok) Tick(dc, new Point(x0 + 17, cy), 8, 1);
+            else dc.DrawEllipse(Forge.Ink2.WithAlpha(p).Brush(), null, new Point(x0 + 17, cy), 7, 7);
+            Label(dc, checks[i], new Point(x0 + 34, cy), (ok ? D.Ink0 : D.Ink1).WithAlpha(p), 12, ay: 0.5);
         }
     }
 
@@ -403,25 +400,26 @@ public sealed class WelcomeArt : Instrument
         dc.DrawGeometry(fill, null, area);
         dc.DrawRectangle(Ramp.At(0.25).WithAlpha(0.12 * grow).Brush(), null, new Rect(0.47 * w, bas - hh, 0.16 * w, hh));
         dc.DrawLine(Forge.Ink0.WithAlpha(0.6 * grow).Pen(1.5), new Point(0.55 * w, bas - hh * 1.05), new Point(0.55 * w, bas));
-        Label(dc, "Typical", new Point(0.55 * w, bas - hh * 1.12), Forge.Ink1.WithAlpha(grow), 9, ax: 0.5, ay: 0.5);
+        Label(dc, "Typical", new Point(0.55 * w, bas - hh * 1.12), D.Ink1.WithAlpha(grow), 11, ax: 0.5, ay: 0.5);
         dc.DrawLine(Forge.Ink2.Pen(1), new Point(0, bas), new Point(w, bas));
         double you = 0.08 + (0.36 - 0.08) * Stage(a, 0.45, 0.4) + 0.004 * Math.Sin(t * 2), ux = you * w;
         var accent = Ramp.At(0.5);
         dc.DrawLine(accent.Pen(2), new Point(ux, bas - hh * 0.6), new Point(ux, bas));
         dc.DrawEllipse(accent.Brush(), null, new Point(ux, bas - hh * 0.6), 6, 6);
-        Label(dc, "You · 86%", new Point(ux, bas - hh * 0.6 - 16), accent, 10, true, 0.5, 0.5);
+        Label(dc, "You · 86%", new Point(ux, bas - hh * 0.6 - 18), D.Readable(accent), 12, true, 0.5, 0.5);
         double rr = Stage(a, 0.8, 0.25);
-        var box = new Rect(0, bas + 18 + (1 - rr) * 12, w, 54);
-        dc.DrawRoundedRectangle(D.Surface.WithAlpha(rr).Brush(), accent.WithAlpha(0.5 * rr).Pen(1), box, 10, 10);
-        Label(dc, "▲ GPU 18% BELOW OTHER UNITS", new Point(12, box.Y + 9), Ramp.At(0.85).WithAlpha(rr), 10, true);
-        Label(dc, "It throttled. Check the fans and the vents.", new Point(12, box.Y + 28), Forge.Ink1.WithAlpha(rr), 10);
+        var box = new Rect(0, bas + 18 + (1 - rr) * 12, w, 62);
+        if (rr > 0.99) SoftShadow.Draw(dc, Soft.Card, box, 18);
+        dc.DrawRoundedRectangle(D.Surface.WithAlpha(rr).Brush(), null, box, 18, 18);
+        Label(dc, "Graphics 18% slower than others", new Point(18, box.Y + 10), D.EmberText.WithAlpha(rr), 12, true);
+        Label(dc, "It got too hot. Let it cool down first.", new Point(18, box.Y + 32), D.Ink1.WithAlpha(rr), 11);
     }
 
     /// <summary>Temperature climbs; performance holds, then sags at the onset — drawn as it happens, over and over.</summary>
     private static void Heat(DrawingContext dc, double w, double h, double t, double a)
     {
         double top = h * 0.1, bottom = h * 0.78;
-        for (int g = 0; g <= 4; g++) { double y = top + (bottom - top) * g / 4; dc.DrawLine(D.Hair2.Pen(1), new Point(0, y), new Point(w, y)); }
+        for (int g = 0; g <= 4; g++) { double y = top + (bottom - top) * g / 4; dc.DrawLine(D.Divider.Pen(1), new Point(0, y), new Point(w, y)); }
         double sweep = Math.Min(1, t % 7 / 6), onset = 0.42;
         double Perf(double x) => x < onset ? 0.92 - 0.02 * Math.Sin(x * 30) : 0.92 - 0.34 * (1 - Math.Exp(-(x - onset) * 6)) - 0.02 * Math.Sin(x * 30);
         static double Temp(double x) => 0.15 + 0.7 * (1 - Math.Exp(-x * 3.2));
@@ -444,14 +442,14 @@ public sealed class WelcomeArt : Instrument
         tg.GradientStops.Add(new GradientStop(Ramp.At(0.55), 0.5));
         tg.GradientStops.Add(new GradientStop(Ramp.At(0.85), 1));
         dc.DrawGeometry(null, new Pen(tg, 2.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, tp);
-        dc.DrawGeometry(null, D.Teal.Pen(2.5, cap: PenLineCap.Round), pp);
+        dc.DrawGeometry(null, D.Mint.Pen(3, cap: PenLineCap.Round), pp);
         if (sweep > onset)
         {
             double ox = onset * w;
             dc.DrawLine(Ramp.At(0.85).WithAlpha(0.8).Pen(1.5, new DashStyle([5, 4], 0)), new Point(ox, top), new Point(ox, bottom));
-            Label(dc, "Slows down at 4:12", new Point(ox + 6, top + 2), Ramp.At(0.85), 9, true);
+            Label(dc, "Slows down at 4:12", new Point(ox + 8, top + 2), D.Readable(Ramp.At(0.85)), 11, true);
         }
-        Label(dc, "Speed", new Point(0, bottom + 12), D.Teal, 10, true);
-        Label(dc, "Temperature", new Point(w * 0.5, bottom + 12), Ramp.At(0.6), 10, true);
+        Label(dc, "Speed", new Point(0, bottom + 12), D.Teal, 12, true);
+        Label(dc, "Temperature", new Point(w * 0.5, bottom + 12), D.Readable(Ramp.At(0.6)), 12, true);
     }
 }

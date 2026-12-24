@@ -29,11 +29,11 @@ public static class BenchColor
     public static readonly Color Mem = Forge.Hex(0xF2A65A);       // copper
     public static readonly Color MemWrite = Forge.Hex(0xFF7A6B);  // coral
     public static readonly Color Ai = Forge.Hex(0xC792EA);        // lavender
-    public static Color Gpu(GpuTest t) => t switch { GpuTest.LakeValley => Forge.PhaseCalibration, GpuTest.NeonCity => Ramp.At(0.85), _ => Forge.PhaseCooldown };
+    public static Color Gpu(GpuTest t) => t switch { GpuTest.LakeValley => Stage.PhaseCalibration, GpuTest.NeonCity => RampStage.At(0.85), _ => Stage.PhaseCooldown };
     public static Color Ux(UxTest t) => t switch
     {
-        UxTest.Web => Forge.PhaseMeasured, UxTest.Scroll => Forge.Hex(0x6FE3A0), UxTest.Gallery => Forge.Hex(0x7FD6E8),
-        UxTest.Photo => Forge.Hex(0xFF8FB1), UxTest.Video => Forge.Hex(0x6FA8FF), UxTest.Export => Forge.Hex(0xFFB077), _ => Ramp.At(0.55),
+        UxTest.Web => Stage.PhaseMeasured, UxTest.Scroll => Forge.Hex(0x6FE3A0), UxTest.Gallery => Forge.Hex(0x7FD6E8),
+        UxTest.Photo => Forge.Hex(0xFF8FB1), UxTest.Video => Forge.Hex(0x6FA8FF), UxTest.Export => Forge.Hex(0xFFB077), _ => RampStage.At(0.55),
     };
 }
 
@@ -41,19 +41,19 @@ public sealed class BenchmarkStage : Grid
 {
     private readonly BenchmarkEngine engine;
     private readonly TextBlock section = Ui.Text("", 9, BenchColor.Cpu, Forge.W.Bold);
-    private readonly TextBlock title = Ui.Text("", 14, Forge.Ink0, Forge.W.Black);
-    private readonly TextBlock detail = Ui.Text("", 10, Forge.Ink1);
-    private readonly TickerText rate = new(30, Forge.Ink0, Forge.W.Black);
-    private readonly TextBlock unit = Ui.Text("", 10, Forge.Ink2, Forge.W.Bold);
+    private readonly TextBlock title = Ui.Text("", 14, Stage.Ink0, Forge.W.Black);
+    private readonly TextBlock detail = Ui.Text("", 10, Stage.Ink1);
+    private readonly TickerText rate = new(30, Stage.Ink0, Forge.W.Black);
+    private readonly TextBlock unit = Ui.Text("", 10, Stage.Ink2, Forge.W.Bold);
     private readonly ContentControl center = new();
     private readonly TextBlock background = Ui.Text("KEEP THERMOHAMMER IN FRONT — A COVERED WINDOW RUNS SLOWER, SO THIS RUN IS NOW UNVERIFIED",
-        9, Ramp.At(0.5), Forge.W.Bold, wrap: true, align: TextAlignment.Center);
+        9, RampStage.At(0.5), Forge.W.Bold, wrap: true, align: TextAlignment.Center);
     private readonly BenchProgressBar bar;
     private readonly CpuLanes lanes = new();
     private readonly BlockMap blocks = new();
     private readonly StageChips chips = new();
-    private readonly TextBlock cpuCaption = Ui.Text("", 13, D.Ink2, Forge.W.Medium, display: true, wrap: true, align: TextAlignment.Center);
-    private readonly TextBlock memCaption = Ui.Text("", 13, D.Ink2, Forge.W.Medium, display: true, wrap: true, align: TextAlignment.Center);
+    private readonly TextBlock cpuCaption = Ui.Text("", 13, Stage.Ink2, Forge.W.Medium, display: true, wrap: true, align: TextAlignment.Center);
+    private readonly TextBlock memCaption = Ui.Text("", 13, Stage.Ink2, Forge.W.Medium, display: true, wrap: true, align: TextAlignment.Center);
     private readonly StageChips memChips = new();
     private readonly GpuFrameView gpuView = new();
     private readonly WebStage webStage;
@@ -65,17 +65,17 @@ public sealed class BenchmarkStage : Grid
     private string centerKey = "";
 
     // the redesign's chrome, over the old (invisible) rows
-    private readonly TextBlock stripSection = Ui.Text("", 15, D.Ink0, Forge.W.Bold, display: true);
-    private readonly TextBlock stripTest = Ui.Text("", 14, D.Ink1, Forge.W.Medium, display: true);
-    private readonly TextBlock stripStep = Ui.Text("", 13, D.Ink1, Forge.W.Medium);
-    private readonly TextBlock stripHeat = Ui.Text("", 13, D.Ink1, Forge.W.Medium);
-    private readonly System.Windows.Shapes.Ellipse stripDot = D.Dot(D.Cpu), heatDot = D.Dot(D.Teal);
+    private readonly TextBlock stripSection = Ui.Text("", 15, Stage.Ink0, Forge.W.Bold, display: true);
+    private readonly TextBlock stripTest = Ui.Text("", 14, Stage.Ink1, Forge.W.Medium, display: true);
+    private readonly TextBlock stripStep = Ui.Text("", 13, Stage.Ink1, Forge.W.Medium);
+    private readonly TextBlock stripHeat = Ui.Text("", 13, Stage.Ink1, Forge.W.Medium);
+    private readonly System.Windows.Shapes.Ellipse stripDot = D.Dot(Stage.Cpu), heatDot = D.Dot(Stage.Teal);
     private readonly SegmentProgress stripProgress = new() { Height = 6 };
-    private readonly TickerText liveRate = new(26, D.Ink0, Forge.W.Bold);
-    private readonly TextBlock liveUnit = Ui.Text("", 12, D.Ink2, Forge.W.Medium);
-    private readonly TextBlock liveDetail = Ui.Text("", 13, D.Ink1, Forge.W.Medium, display: true);
+    private readonly TickerText liveRate = new(26, Stage.Ink0, Forge.W.Bold);
+    private readonly TextBlock liveUnit = Ui.Text("", 12, Stage.Ink2, Forge.W.Medium);
+    private readonly TextBlock liveDetail = Ui.Text("", 13, Stage.Ink1, Forge.W.Medium, display: true);
     private readonly TextBlock liveBackground = Ui.Text($"Keep ThermoHammer in front — a covered window runs slower, so this run is now unverified.",
-        13, D.Amber, Forge.W.Bold, display: true, wrap: true);
+        13, Stage.Amber, Forge.W.Bold, display: true, wrap: true);
     private readonly double[] heldFractions = new double[5];
     // the wait, drawn: in the middle between tests, in a column beside a test's picture
     private const double SideWidth = 380, SideNeeds = 1180;
@@ -120,7 +120,7 @@ public sealed class BenchmarkStage : Grid
         // the testing strip, over the top of the stage on the background at 80 %
         var strip = new Border
         {
-            Background = D.Bg.WithAlpha(0.8).Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
+            Background = Stage.Bg.WithAlpha(0.8).Brush(), BorderBrush = Stage.Hair.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(24, 8, 24, 8), VerticalAlignment = VerticalAlignment.Top,
             Child = Ui.VStack(8,
                 D.Row(14, D.Row(10, stripDot, stripSection, stripTest).Grow(), stripStep, D.Row(6, heatDot, stripHeat), new HoldToAbortButton(engine.Stop)),
@@ -172,7 +172,7 @@ public sealed class BenchmarkStage : Grid
 
     private Color Accent => engine.CpuTest != null ? BenchColor.Cpu : engine.MemTest != null ? BenchColor.Mem
         : engine.GpuTest is { } g ? BenchColor.Gpu(g) : engine.UxTest is { } u ? BenchColor.Ux(u)
-        : engine.AiTest != null ? BenchColor.Ai : Forge.PhaseCooldown;
+        : engine.AiTest != null ? BenchColor.Ai : Stage.PhaseCooldown;
 
     public void Refresh()
     {
@@ -290,7 +290,7 @@ public sealed class BenchmarkStage : Grid
         UxTest.Qr => qrView,
         UxTest.Video => videoView,
         UxTest.Export => exportView,
-        _ => Ui.Text(t.Title(), 11, Forge.Ink1, align: TextAlignment.Center),
+        _ => Ui.Text(t.Title(), 11, Stage.Ink1, align: TextAlignment.Center),
     };
 
     // ── the redesign's chrome ──
@@ -330,17 +330,17 @@ public sealed class BenchmarkStage : Grid
         int idx = SectionIndex;
         if (idx >= 0) lastSection = idx;
         var fr = Fractions();
-        stripProgress.Update(Enumerable.Range(0, 5).Select(i => (D.Section(SectionKeys[i]), fr[i])).ToList());
+        stripProgress.Update(Enumerable.Range(0, 5).Select(i => (Stage.Section(SectionKeys[i]), fr[i])).ToList());
         bool preparing = engine.Current != BenchmarkEngine.Phase.Running;
         var snap = Snapshot();
-        stripDot.Fill = (preparing ? D.Ice : D.Section(SectionKeys[Math.Max(0, idx >= 0 ? idx : lastSection)])).Brush();
+        stripDot.Fill = (preparing ? Stage.Ice : Stage.Section(SectionKeys[Math.Max(0, idx >= 0 ? idx : lastSection)])).Brush();
         // "Speed test · Graphics · Lake Valley" and, at the right of it, "62% · About 2 min left" (getting ready: just that)
         stripSection.Text = "Speed test";
         stripTest.Text = preparing ? "· Getting ready" : idx >= 0 ? $"· {RunSteps.All[idx].Name} · {RunWords.Nice(TestTitle())}" : "· Next test";
         stripStep.Text = preparing ? snap.Sub : $"{snap.Percent}% · {snap.Sub}";
         var tel = Telemetry.Shared.Current;
         stripHeat.Text = tel.ZoneTempC is { } z ? $"{z:0} °C" : D.ThermalWord(tel.Thermal);
-        heatDot.Fill = (tel.ZoneTempC is { } zc ? Ramp.At(Math.Clamp((zc - 40) / 60, 0, 1)) : D.ThermalColor(tel.Thermal)).Brush();
+        heatDot.Fill = (tel.ZoneTempC is { } zc ? RampStage.At(Math.Clamp((zc - 40) / 60, 0, 1)) : Stage.ThermalColor(tel.Thermal)).Brush();
         if (live is { } l) liveRate.Show(l.v, l.u, l.f); else liveRate.Clear();
         liveUnit.Text = live?.u.ToLowerInvariant() ?? "";
         liveDetail.Text = detail.Text;
@@ -381,7 +381,7 @@ public sealed class BenchmarkStage : Grid
             ? "Bring ThermoHammer to the front. A covered window runs slower, so this run is now unverified."
             : preparing && engine.PreparingBusy ? "Another app is using the processor. The test starts when it is quiet."
             : $"Keep this window in front and leave the {ShareLinks.Device} alone. It is normal for it to get a little warm.";
-        return new RunSnapshot(percent, sub, steps, temp, word, D.ThermalColor(tel.Thermal), battery, batteryWord, tip);
+        return new RunSnapshot(percent, sub, steps, temp, word, Stage.ThermalColor(tel.Thermal), battery, batteryWord, tip);
     }
 
     /// <summary>
@@ -421,9 +421,9 @@ public sealed class StageChips : WrapPanel
         {
             bool done = i < current, now = i == current;
             // the kit's chips: mono 11 in a full-round outline; the current one tinted in the section's colour, the done ones ticked
-            var b = Ui.Box(Ui.Text((done ? "✓ " : "") + RunWords.Nice(labels[i]), 11, now ? accent : done ? D.Ink1 : D.Ink2, now ? Forge.W.Bold : Forge.W.Medium,
+            var b = Ui.Box(Ui.Text(RunWords.Nice(labels[i]), 11, now ? accent : done ? Stage.Ink1 : Stage.Ink2, now ? Forge.W.Bold : Forge.W.Medium,
                     align: TextAlignment.Center).Align(HorizontalAlignment.Center),
-                now ? accent.WithAlpha(0.12) : null, 999, 0, now ? accent.WithAlpha(0.6) : D.Hair2);
+                now ? accent.WithAlpha(0.12) : null, 999, 0, now ? accent.WithAlpha(0.6) : Stage.Hair2);
             b.Padding = new Thickness(12, 6, 12, 6);
             b.Margin = new Thickness(4);
             b.MinWidth = 110;
@@ -456,9 +456,9 @@ public sealed class CpuLanes : Instrument
             bool busy = i < Threads;
             double h = busy ? 0.55 + 0.45 * Math.Abs(Math.Sin(t * 3 + i * 0.9)) : 0.06;
             double x = x0 + i * (laneW + gap);
-            dc.DrawRoundedRectangle(Forge.Surface.Brush(), null, new Rect(x, 0, laneW, LaneH), 6, 6);
+            dc.DrawRoundedRectangle(Stage.Surface.Brush(), null, new Rect(x, 0, laneW, LaneH), 6, 6);
             dc.DrawRoundedRectangle(BenchColor.Cpu.WithAlpha(busy ? 0.35 + 0.65 * h : 0.15).Brush(), null, new Rect(x, LaneH - LaneH * h, laneW, LaneH * h), 6, 6);
-            if (lanes <= 32 || i % 2 == 0) dc.DrawText($"T{i}", 9, Forge.Ink2, new Point(x + laneW / 2, LaneH + 16), 0.5, 0.5);
+            if (lanes <= 32 || i % 2 == 0) dc.DrawText($"T{i}", 9, Stage.Ink2, new Point(x + laneW / 2, LaneH + 16), 0.5, 0.5);
         }
     }
 }
@@ -542,7 +542,7 @@ public sealed class BlockMap : Instrument
         for (int i = 0; i < heat.Length; i++)
         {
             var r = R(i);
-            dc.DrawRoundedRectangle(Forge.Surface.Brush(), null, r, 2, 2);
+            dc.DrawRoundedRectangle(Stage.Surface.Brush(), null, r, 2, 2);
             if (heat[i] > 0.02)
                 dc.DrawRoundedRectangle((written[i] ? BenchColor.MemWrite : BenchColor.Mem).WithAlpha(0.15 + 0.85 * heat[i]).Brush(), null, r, 2, 2);
         }
@@ -600,8 +600,8 @@ public sealed class BenchProgressBar : FrameworkElement
         string label = engine.CpuTest is { } c ? $"CPU TEST {c.Number()} · {c.Title()}" : engine.MemTest is { } m ? $"MEM TEST {m.Number()} · {m.Title()}"
             : engine.GpuTest is { } g ? $"GPU TEST {g.Number()} · {g.Title()}" : engine.UxTest is { } ux ? $"UX TEST {ux.Number()} · {ux.Title()}"
             : engine.AiTest is { } ai ? $"AI TEST {ai.Number()} · {ai.Title()}" : "PREPARING";
-        dc.DrawText(label, 9, Forge.Ink0, new Point(0, 0), w: Forge.W.Bold, tracking: 1.5);
-        dc.DrawText($"{(int)(done / total * 100)}%", 9, Forge.Ink1, new Point(w, 0), 1, 0);
+        dc.DrawText(label, 9, Stage.Ink0, new Point(0, 0), w: Forge.W.Bold, tracking: 1.5);
+        dc.DrawText($"{(int)(done / total * 100)}%", 9, Stage.Ink1, new Point(w, 0), 1, 0);
         double gap = 3, x = 0, start = 0;
         foreach (var (secs, color) in segs)
         {
@@ -613,7 +613,7 @@ public sealed class BenchProgressBar : FrameworkElement
             start += secs;
         }
         int remaining = Math.Max(0, (int)Math.Ceiling(total - done));
-        dc.DrawText($"ENDS IN {remaining / 60:00}:{remaining % 60:00}", 9, Forge.Ink2, new Point(0, 32), tracking: 1.5);
+        dc.DrawText($"ENDS IN {remaining / 60:00}:{remaining % 60:00}", 9, Stage.Ink2, new Point(0, 32), tracking: 1.5);
     }
 }
 
@@ -644,7 +644,8 @@ public sealed class TickerText : TextBlock
 
     public TickerText(double size, Color color, Forge.W w)
     {
-        var (family, weight) = Forge.Mono(w);
+        var (family, weight) = Forge.Face(w);
+        System.Windows.Documents.Typography.SetNumeralAlignment(this, FontNumeralAlignment.Tabular);
         FontFamily = family; FontWeight = weight; FontSize = size; Foreground = color.Brush();
         Unloaded += (_, _) => Unhook();
         Loaded += (_, _) => { if (shown != to) Hook(); };

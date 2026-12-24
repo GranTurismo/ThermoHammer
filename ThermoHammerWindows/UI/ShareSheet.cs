@@ -85,23 +85,32 @@ public static class ShareSheet
     /// <summary>The share menu: SHARE… (Windows' share sheet) first, then SAVE IMAGE… / COPY IMAGE (with an image) and COPY LINK.</summary>
     private static void Menu(string text, string url, BitmapSource? image, string? imagePath)
     {
-        var status = D.Caption("", 13, D.Teal);
+        var status = D.Label("", 15, D.Teal);
         status.TextAlignment = TextAlignment.Center;
-        void Done(string what) { status.Foreground = D.Teal.Brush(); status.Text = what; }
-        void Failed(string why) { status.Foreground = D.EmberText.Brush(); status.Text = why; }
+        status.Visibility = Visibility.Collapsed;   // no gap in the menu until there is something to say
+        void Say(string words, Color color) { status.Foreground = color.Brush(); status.Text = words; status.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
+        void Done(string what) => Say(what, D.Teal);
+        void Failed(string why) => Say(why, D.EmberText);
         FrameworkElement Item(string label, Action act, bool primary = false)
         {
             void Run() { try { act(); } catch (Exception e) { Failed(e.Message); } }
-            return primary ? D.Primary(label, Run, height: 48) : D.Secondary(label, Run, height: 48);
+            return primary ? D.Primary(label, Run) : D.Secondary(label, Run);
         }
         var col = Ui.VStack(10,
-            D.Title("Share", 20),
-            D.Caption(text, 13));
+            D.H1("Share", 24),
+            D.Body(text));
+        // the picture itself, small, so it is clear what is being shared
+        if (image != null)
+            col.Children.Add(new System.Windows.Controls.Border
+            {
+                Background = new ImageBrush(image) { Stretch = Stretch.Uniform }, CornerRadius = new CornerRadius(18), Height = 200, Width = 200.0 * image.PixelWidth / image.PixelHeight,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 6),
+            });
         col.Children.Add(Item("Share…", async () =>
         {
-            status.Text = "";
+            Say("", D.Teal);
             if (!await SystemShare(text, url, imagePath, linkOnly: image == null))
-                Failed("Windows couldn't open the share panel — use one of the options below");
+                Failed("Windows couldn't open the share panel. Use one of the options below.");
         }, primary: true));
         if (image != null && imagePath != null)
         {
@@ -120,8 +129,8 @@ public static class ShareSheet
         col.Children.Add(Item("Copy link", () => { System.Windows.Clipboard.SetText(url); Done("Link copied"); }));
         col.Children.Add(status);
         Action close = () => { };
-        col.Children.Add(D.Link("Close", () => close(), D.Ink1).Align(HorizontalAlignment.Center));
-        close = Sheets.Show(Overlays.Card(col, 380), dismissOnScrim: true);
+        col.Children.Add(D.Quiet("Close", () => close()));
+        close = Sheets.Show(Overlays.Card(col, 420), dismissOnScrim: true);
     }
 
     /// <summary>EXPORT CSV: the Save dialog, then the file as UTF-8 (no byte-order mark).</summary>

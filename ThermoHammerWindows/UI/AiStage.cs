@@ -90,7 +90,7 @@ public sealed class AiStageView : Instrument
     private void Panel(DrawingContext dc, Img? img, string label, Rect r, bool crisp)
     {
         dc.PushClip(new RectangleGeometry(r, 10, 10));
-        dc.DrawRectangle(Forge.Surface.Brush(), null, r);
+        dc.DrawRectangle(Stage.Surface.Brush(), null, r);
         if (img != null)
         {
             var bmp = Bitmap(img);
@@ -104,7 +104,7 @@ public sealed class AiStageView : Instrument
     private static void Labels(DrawingContext dc, List<(string name, float p)> labels, Rect area)
     {
         double w = 0;
-        var rows = labels.Select(l => (ft: Forge.Text($"{l.name.ToUpperInvariant()} · {Math.Round(l.p * 100)}%", 10, Forge.Ink0, Forge.W.Bold), l.p)).ToList();
+        var rows = labels.Select(l => (ft: Forge.Text($"{l.name.ToUpperInvariant()} · {Math.Round(l.p * 100)}%", 10, Stage.Ink0, Forge.W.Bold), l.p)).ToList();
         w = rows.Max(r => r.ft.WidthIncludingTrailingWhitespace) + 100 + 28;
         double h = rows.Count * 17 + 12;
         var box = new Rect(area.X + 10, area.Bottom - h - 10, w, h);

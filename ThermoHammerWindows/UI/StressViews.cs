@@ -37,23 +37,25 @@ public sealed class StressSetupView : Grid
     {
         int minutes = (int)(duration.Seconds() / 60);
         var options = Ui.VStack(18,
-            Ui.VStack(10, D.Eyebrow("How long"),
+            Ui.VStack(9, D.Title("How long", 16),
                 D.Segmented([(TestDuration.Minutes5, "5 min"), (TestDuration.Minutes15, "15 min"), (TestDuration.Minutes30, "30 min")], duration,
                     d => { duration = d; Render(); })),
-            Ui.VStack(10, D.Eyebrow("Load"),
-                D.Segmented([(StressThreadingType.Multi, "All cores · recommended"), (StressThreadingType.Single, "One core")], threading,
+            Ui.VStack(9, D.Title("Processor cores", 16),
+                D.Segmented([(StressThreadingType.Multi, "All (best)"), (StressThreadingType.Single, "Only one")], threading,
                     t => { threading = t; Render(); }),
-                D.Caption(threading == StressThreadingType.Multi
+                D.Body(threading == StressThreadingType.Multi
                     ? "Every core flat out: the most heat, the way a long export or a game loads the processor."
-                    : "One thread: how long the fastest core holds its boost.", 13, D.Ink2)),
-            D.Caption("On Windows the stress test loads the processor (CPU). The graphics are tested by the speed test.", 13, D.Ink2));
+                    : "One thread: how long the fastest core holds its boost.")),
+            D.Body("On Windows the heat test loads the processor. The graphics are tested by the speed test."));
+        var hero = Ui.VStack(8, D.IconCircle(Icons.Flame, D.Ember, 72).Align(HorizontalAlignment.Center),
+            D.H1("Heat test", 32, align: TextAlignment.Center).Pad(0, 6, 0, 0),
+            D.Body($"Works the processor hard and shows how much of its speed your {ShareLinks.Device} keeps as it heats up.", 16, align: TextAlignment.Center).Also(t => t.MaxWidth = 440));
         var col = Ui.VStack(18,
-            D.Header(close, "Heat test"),
-            D.H1("Heat test"),
-            D.Body($"Runs the processor flat out and watches how much of its speed your {ShareLinks.Device} keeps as it heats up."),
+            D.Header(close, ""),
+            hero,
             D.Card(options),
-            D.Mono($"{minutes} min, after a cool-down of up to 30 s · Keep the app open", 13, D.Ink1),
-            D.Primary("Start the heat test", () => { close(); onStart(duration, threading); }, height: 64));
+            D.Body($"About {minutes + 1} minutes, cooling down first. Keep the app open; the {ShareLinks.Device} gets warm.", 15, align: TextAlignment.Center),
+            D.Primary("Start the heat test", () => { close(); onStart(duration, threading); }));
         body.Content = D.Column(col, 640, padTop: 20);
     }
 }
@@ -64,9 +66,9 @@ public sealed class StressSetupView : Grid
 /// </summary>
 public sealed class StressLiveView : Grid
 {
-    private readonly TextBlock phase = Ui.Text("", 15, D.Ink0, Forge.W.Bold, display: true);
-    private readonly TextBlock detail = Ui.Text("", 13, D.Ink1, Forge.W.Medium);
-    private readonly TextBlock heat = Ui.Text("", 13, D.Ink1, Forge.W.Medium);
+    private readonly TextBlock phase = Ui.Text("", 16, D.Ink1, Forge.W.Medium, display: true);
+    private readonly TextBlock detail = Ui.Text("", 15, D.Ink1, Forge.W.Medium);
+    private readonly TextBlock heat = Ui.Text("", 15, D.Ink1, Forge.W.Medium);
     private readonly System.Windows.Shapes.Ellipse heatDot = D.Dot(D.Teal);
     private readonly SegmentProgress progress = new() { Height = 6 };
 
@@ -77,15 +79,15 @@ public sealed class StressLiveView : Grid
         RowDefinitions.Add(new RowDefinition());
         var strip = new Border
         {
-            Background = D.Bg.WithAlpha(0.8).Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(24, 10, 24, 12),
+            Background = D.Surface.Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(28, 12, 28, 14),
             Child = Ui.VStack(10,
-                D.Row(14, D.Row(10, D.Dot(D.Teal), D.Title("Heat test", 15), phase).Grow(), detail, D.Row(6, heatDot, heat), new HoldToAbortButton(onStop)),
+                D.Row(14, D.Row(10, D.Dot(D.Ember, 10), D.Title("Heat test"), phase).Grow(), detail, D.Row(6, heatDot, heat), new HoldToAbortButton(onStop, light: true)),
                 progress),
         };
         Children.Add(strip);
-        var left = Ui.VStack(16, D.Card(gauge, 16), cores);
-        var right = Ui.VStack(16, D.Card(ribbon, 16), thermal, xray);
+        var left = Ui.VStack(16, D.Card(gauge), cores);
+        var right = Ui.VStack(16, D.Card(Ui.VStack(8, D.Row(8, D.Title("Speed over time").Grow(), D.Caption("Higher is better")), ribbon)), thermal, xray);
         var page = D.Page(new TwoColumns(left, right) { Threshold = 860 }, 1120);
         SetRow(page, 1);
         Children.Add(page);
@@ -97,8 +99,8 @@ public sealed class StressLiveView : Grid
         {
             RunPhase.Cooldown => "· cooling down first",
             RunPhase.Warmup => "· warming up",
-            RunPhase.Calibration => "· measuring its starting speed",
-            RunPhase.Measured => "· under load",
+            RunPhase.Calibration => "· starting speed",
+            RunPhase.Measured => "· under full load",
             _ => "",
         };
         int left = Math.Max(0, (int)(s.Duration - s.Elapsed));
@@ -120,7 +122,7 @@ public sealed class StressLiveView : Grid
             _ => 1,
         };
         double measured = s.Phase == RunPhase.Measured && s.Duration > 0 ? Math.Min(1, s.Elapsed / s.Duration) : 0;
-        progress.Update([(D.Ice, cool), (D.Gpu, warm), (D.Teal, measured)]);
+        progress.Update([(D.Ice, cool), (D.Gpu, warm), (D.Mint, measured)]);
     }
 }
 
@@ -146,8 +148,8 @@ public sealed class LiveSensorsView : Grid
     {
         var left = Ui.VStack(16, constellation, horizon);
         var right = Ui.VStack(16, xray);
-        var col = Ui.VStack(18, D.Header(close, "Live sensors"), D.H1("Live sensors"),
-            D.Body($"What Windows reports about this {ShareLinks.Device} right now: each core's load, the thermal state and where the work goes."),
+        var col = Ui.VStack(18, D.Header(close, "Live sensors"),
+            D.Body($"What Windows reports about this {ShareLinks.Device} right now: each core's load, the heat level and where the work goes.", 16, align: TextAlignment.Center),
             new TwoColumns(left, right) { Threshold = 860 });
         Children.Add(D.Page(col, 1120));
         timer.Tick += (_, _) => Tick();

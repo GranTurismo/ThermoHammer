@@ -15,7 +15,7 @@ public static class HardwareCard
     private static List<SpecRow> Lines(IReadOnlyCollection<SpecRow>? rows) =>
         (rows ?? []).Where(r => !string.IsNullOrWhiteSpace(r.Label) && !string.IsNullOrWhiteSpace(r.Value)).ToList();
 
-    /// <summary>The rows alone, hairlines between them (null when there are none): a label in the quiet ink, its value in Space Grotesk on the right.</summary>
+    /// <summary>The rows alone, hairlines between them (null when there are none): a label in the quiet ink, its value on the right.</summary>
     public static FrameworkElement? Rows(IReadOnlyCollection<SpecRow>? rows)
     {
         var lines = Lines(rows);
@@ -26,7 +26,7 @@ public static class HardwareCard
             var r = lines[i];
             var value = Ui.Text(r.Value, 16, D.Ink0, Forge.W.Bold, display: true, wrap: true, align: TextAlignment.Right);
             value.MaxWidth = 320;
-            var line = D.Row(12, Ui.Text(r.Label, 15, D.Ink1, ui: true, wrap: true).Grow(), value);
+            var line = D.Row(12, D.Body(r.Label, 16).Grow(), value);
             col.Children.Add(new System.Windows.Controls.Border
             {
                 Child = line, MinHeight = 48, Padding = new Thickness(0, 11, 0, 11),
@@ -39,6 +39,6 @@ public static class HardwareCard
     public static FrameworkElement? Of(IReadOnlyCollection<SpecRow>? rows, string title = "Hardware")
     {
         if (Rows(rows) is not { } list) return null;
-        return D.Card(Ui.VStack(6, D.Eyebrow(title), list), 16);
+        return D.Card(Ui.VStack(4, D.Title(title), list));
     }
 }

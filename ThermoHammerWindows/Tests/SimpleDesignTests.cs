@@ -65,7 +65,7 @@ public class SimpleDesignTests
     public void Steps_follow_the_order_windows_runs_and_use_the_designs_words()
     {
         var rows = RunSteps.Build([1, 1, 0.4, 0, 0], current: 2, preparing: false);
-        Assert.Equal(["Processor", "Memory", "Graphics", "Smoothness", "AI features"], rows.Select(r => r.Name));
+        Assert.Equal(["Processor", "Memory", "Graphics", "Everyday apps", "AI"], rows.Select(r => r.Name));
         Assert.Equal([StepState.Done, StepState.Done, StepState.Now, StepState.Next, StepState.Waiting], rows.Select(r => r.State));
         Assert.Equal(["Done", "Done", "Testing now", "Next", "Waiting"], rows.Select(r => r.Word));
     }
@@ -97,7 +97,7 @@ public class SimpleDesignTests
         bool[] planned = RunSteps.Planned([0, 0, 40, 60, 30]);
         Assert.Equal([false, false, true, true, true], planned);
         var rows = RunSteps.Build([0, 0, 0.5, 0, 0], current: 2, preparing: false, planned);
-        Assert.Equal(["Graphics", "Smoothness", "AI features"], rows.Select(r => r.Name));
+        Assert.Equal(["Graphics", "Everyday apps", "AI"], rows.Select(r => r.Name));
         Assert.Equal([StepState.Now, StepState.Next, StepState.Waiting], rows.Select(r => r.State));
     }
 

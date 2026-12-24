@@ -78,7 +78,15 @@ public static class RunWords
     }
 
     private static readonly HashSet<string> Acronyms =
-        ["RT", "RAM", "AI", "CPU", "GPU", "UX", "QR", "MEM", "JS", "CSS", "SVG", "4K", "8K", "AV1", "HEVC", "H.264", "VP9", "NPU", "DB", "INT8", "FP16", "HDR"];
+        ["RT", "RAM", "AI", "CPU", "GPU", "UX", "QR", "MEM", "JS", "CSS", "SVG", "4K", "8K", "AV1", "HEVC", "H.264", "VP9", "NPU", "DB", "INT8", "FP16", "HDR", "JSON", "XML", "FFT", "RSA", "SHA", "AES"];
+
+    /// <summary>A CPU kernel's name in plain type: "matrix multiply", with FFT, JSON, AES-256-GCM and the like left as they are.</summary>
+    public static string Kernel(string name) =>
+        name is "FFT" or "JSON" or "XML" || name.StartsWith("AES") || name.StartsWith("SHA") || name.StartsWith("RSA") ? name : name.ToLowerInvariant();
+
+    /// <summary>Kernel names (and their numbers) in one line that starts with a capital.</summary>
+    public static string Kernels(string separator, IEnumerable<string> parts) =>
+        string.Join(separator, parts) is { Length: > 0 } s ? char.ToUpperInvariant(s[0]) + s[1..] : "";
 
     /// <summary>"NEON CITY RT" → "Neon City RT": an engine's upper-case name in title case, acronyms kept.</summary>
     public static string Nice(string upper)
@@ -104,39 +112,43 @@ public static class RunWords
     public static FrameworkElement? Range(int total, Verdict v, ModelStats? stats)
     {
         if (!v.ShowsMedian || ModelStatsCache.ForVerdict(stats) is not { } s) return null;
-        var caption = Ui.HStack(8, D.Mono($"{v.Others.N0()} verified run{(v.Others == 1 ? "" : "s")}", 12, D.Ink2).Grow(),
-            D.Mono(v.ShowsBand ? $"typical {s.P25.N0()}–{s.P75.N0()}" : $"median {s.Median.N0()}", 12, D.Ink2, align: TextAlignment.Right));
+        var caption = Ui.HStack(8, D.Mono($"{v.Others.N0()} verified run{(v.Others == 1 ? "" : "s")}", 14, D.Ink1, Forge.W.Regular).Grow(),
+            D.Mono(v.ShowsBand ? $"typical {s.P25.N0()}–{s.P75.N0()}" : $"median {s.Median.N0()}", 14, D.Ink1, Forge.W.Regular, TextAlignment.Right));
         return Ui.VStack(4, new RangeBar(total, s, v.ShowsBand), caption);
     }
 }
 
 /// <summary>
-/// The status row under a result's verdict ("Added to the rankings · Change"): an icon for how the run stands on the board, the words
-/// (<see cref="ResultStatus"/>), and the one action that goes with it — Change opens the switch on My PC; Add it / Try again send this one run.
-/// Shared by the speed test's result and the heat test's.
+/// What became of a run, as one row of the result's card: in the rankings (press it to change that on My PC), on its way, waiting for a
+/// connection, or not added, with the button that sends this one run. The words are <see cref="ResultStatus"/>'s. Shared by the speed
+/// test's result and the heat test's.
 /// </summary>
 internal static class RankStatusRow
 {
-    public static FrameworkElement View(RankStatus s, string text, Action change, Action send, bool canSend = true)
+    public static FrameworkElement View(RankStatus s, string text, Action change, Action send, bool canSend = true, string? error = null)
     {
-        FrameworkElement icon = s.State switch
+        // "Not in the rankings: only verified runs go there" → the title and its reason under it
+        var (title, note) = Split(text);
+        var (icon, tint) = s.State switch
         {
-            RankState.Sent => Icons.Of(Icons.CircleCheck, D.Teal, 24, 1.8),
-            RankState.Sending => new Spinner(D.Teal, 22),
-            RankState.Failed => Ui.Text("⚠", 18, D.Amber, Forge.W.Bold),
-            RankState.WaitingOnline => D.Dot(D.Amber, 10),
-            _ => D.Dot(D.Ink2, 10),
+            RankState.Sent => (Icons.Check, D.Teal),
+            RankState.Failed or RankState.NotRanked => (Icons.Alert, D.Amber),
+            RankState.WaitingOnline => (Icons.Cloud, D.Ink1),
+            _ => (Icons.Rankings, D.Ink1),
         };
-        FrameworkElement? action = s.Action switch
-        {
-            "Change" => D.Link("Change", change),
-            "Try again" or "Add it" => D.Small(s.Action, send, D.Teal, filled: true, enabled: canSend),
-            _ => null,
-        };
-        var row = D.Row(12, icon, Ui.Text(text, 16, D.Ink0, Forge.W.Medium, ui: true, wrap: true).Grow(), action);
-        var col = Ui.VStack(6, row);
-        if (s.State == RankState.NotSent && s.Action != null)
-            col.Children.Add(D.Caption($"Adds this {ShareLinks.Device}'s model and its scores. No name or account.", 12, D.Ink2));
-        return new Border { Child = col, Padding = new Thickness(18, 10, 12, 10), MinHeight = 56 };
+        if (s.Action == "Change") return D.ListRow(icon, tint, title, note ?? "Click to change", change);
+        if (s.State == RankState.Sending)
+            return D.FactLine(null, tint, title, note, lead: new Grid { Width = 40, Height = 40 }.Also(g => g.Children.Add(new Spinner(D.Mint, 28))));
+        Button? action = s.Action is "Try again" or "Add it" ? D.Small(s.Action, send, enabled: canSend) : null;
+        if (error != null) note = error;
+        else if (s.State == RankState.NotSent && s.Action != null) note = $"Adds this {ShareLinks.Device}'s model and its scores. No name or account.";
+        return D.FactLine(icon, tint, title, note, action);
+    }
+
+    private static (string title, string? note) Split(string s)
+    {
+        int i = s.IndexOf(": ", StringComparison.Ordinal), j = s.IndexOf(". ", StringComparison.Ordinal);
+        int at = i > 0 ? i : j;
+        return at <= 0 ? (s, null) : (s[..at], char.ToUpperInvariant(s[at + 2]) + s[(at + 3)..]);
     }
 }

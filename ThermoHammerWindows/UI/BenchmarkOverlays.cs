@@ -19,19 +19,23 @@ namespace ThermoHammer.UI;
 public sealed class HoldToAbortButton : Border
 {
     private readonly HoldToAbort ring;
-    private readonly TextBlock label = Ui.Text("Hold to cancel", 14, D.Ink0, Forge.W.Bold, ui: true);
+    private readonly TextBlock label;
 
-    public HoldToAbortButton(Action onAbort)
+    /// <summary>[light]: on the light ground (the heat test's live view); else on the dark stage.</summary>
+    public HoldToAbortButton(Action onAbort, bool light = false)
     {
-        ring = new HoldToAbort(onAbort, 32) { ToolTip = null };
+        label = Ui.Text("Hold to cancel", 15, light ? D.Ink0 : Stage.Ink0, Forge.W.Bold, ui: true);
+        ring = new HoldToAbort(onAbort, 32, light) { ToolTip = null };
         var row = D.Row(8, ring, label);
         Child = row;
         Height = 44;
         Padding = new Thickness(6, 0, 14, 0);
         CornerRadius = new CornerRadius(22);
-        Background = D.Raised.WithAlpha(0.9).Brush();
-        BorderBrush = D.Ember.WithAlpha(0.45).Brush();
-        BorderThickness = new Thickness(1);
+        Background = (light ? D.Interact : Stage.Raised.WithAlpha(0.9)).Brush();
+        if (!light) { BorderBrush = Stage.Ember.WithAlpha(0.45).Brush(); BorderThickness = new Thickness(1); }
+        // under the pointer it answers like every other button
+        MouseEnter += (_, _) => Background = (light ? Ramp.Lerp(D.Interact, D.Ink0, 0.05) : Stage.Interact).Brush();
+        MouseLeave += (_, _) => Background = (light ? D.Interact : Stage.Raised.WithAlpha(0.9)).Brush();
         Cursor = Cursors.Hand;
         AutomationProperties.SetName(this, "Cancel the test: press and hold");
         // the ring takes the capture when it is pressed; a press on the rest of the pill starts the same hold
@@ -51,13 +55,9 @@ public sealed class ManualCancelled : Grid
 {
     public ManualCancelled(Action onDismiss)
     {
-        Background = Color.FromArgb(200, 0, 0, 0).Brush();
-        var card = Overlays.Card(Ui.VStack(14,
-            D.Title("Test stopped", 20),
-            D.Body("The run was stopped by hand, so nothing was scored — a part-measured run wouldn't be fair to compare."),
-            D.Primary("OK", onDismiss, height: 48)), 400);
-        card.HorizontalAlignment = HorizontalAlignment.Center;
-        card.VerticalAlignment = VerticalAlignment.Center;
-        Children.Add(card);
+        Children.Add(Overlays.Scrim(Overlays.Card(Ui.VStack(12,
+            D.H1("Test stopped", 24),
+            D.Body("The run was stopped by hand, so nothing was scored — a part-measured run wouldn't be fair to compare.", 16),
+            D.Primary("OK", onDismiss, height: 56).Pad(0, 8, 0, 0)), 420)));
     }
 }

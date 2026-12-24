@@ -60,5 +60,12 @@ codecs: those parts need a real PC.
 
 With a window: `--autoBenchmark [--only gpu,ux,...] [--stay]`, `--autoStress`, `--screenshot <png> --after 8,40,75 [--tab leaderboard]`
 (`--screenshot` renders the WPF tree, so WebView2 and other native surfaces come out black: for those, capture the desktop).
+`--screenshot <folder> --pictures all` (or names, `--pictures home,result-below,rankings`) draws the app's screens with made-up runs, one
+`<name>.png` each, and quits (`UI/PictureMode.cs`). It prints a `FAULT` line for every text under 4.5:1 (3:1 from 24 up) against the pixels
+behind it and for every text its place cuts off. Nothing is measured, saved or sent.
+
+The look: light ground, white cards, ink buttons, green for "good" and "go", orange only for heat; Geist throughout. The tokens are in
+`UI/Forge.cs` and `UI/Design.cs` (`D`), the shadows in `UI/Soft.cs`. The live test stage, Present and the shared picture stay dark and take
+their colours from `Stage` and `RampStage` in `UI/Forge.cs`, never from `D`.
 `ThermoHammer.exe thermohammer://challenge/<run id>` is what Windows runs for a challenge link (the packaged app registers the scheme):
 with the app already open, the link goes to that window (`SingleInstance.cs`) and the second process quits.

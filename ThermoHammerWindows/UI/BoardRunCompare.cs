@@ -7,7 +7,7 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 /// <summary>
-/// Two stress runs side by side (redesign polish B2): run A (teal) and run B (ice) are picked from drop-downs over this PC's runs and
+/// Two heat tests side by side: run A (green) and run B (blue) are picked from drop-downs over this PC's runs and
 /// the online rankings that have the same threading as the runs it was opened with; then how much of its speed each kept, both
 /// curves each against its own starting speed over its whole length, and the tiles. Only numbers without units are compared: one
 /// platform's work per second means nothing next to another's, so raw speeds never stand side by side.
@@ -25,8 +25,8 @@ public sealed class RunComparison : Grid
     private readonly Action close;
     private readonly ContentControl body = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
 
-    private static Color ColorA => D.Teal;
-    private static Color ColorB => D.Ice;
+    private static Color ColorA => BenchmarkCompareView.ColorA;
+    private static Color ColorB => BenchmarkCompareView.ColorB;
 
     /// <param name="known">The online rankings as the page already has them (fetched again only when empty).</param>
     public RunComparison(PendingTestResult? runA, PendingTestResult? runB, IEnumerable<HammerDto> known, Action close)
@@ -88,7 +88,7 @@ public sealed class RunComparison : Grid
         if (preA != null && !all.Any(r => StressBoard.Same(r, preA))) all.Insert(0, preA);
         if (preB != null && !all.Any(r => StressBoard.Same(r, preB))) all.Insert(0, preB);
         runs = all;
-        var header = D.Header(close, "Compare stress runs");
+        var header = D.Header(Icons.Close, "Close", close, "Compare heat tests");
         if (runs.Count == 0) { body.Content = D.Column(Ui.VStack(20, header, Empty()), 860); return; }
         a ??= runs[0];
         b ??= runs.Count > 1 ? runs[1] : runs[0];
@@ -98,19 +98,19 @@ public sealed class RunComparison : Grid
         bool same = CompareWords.SameModel(runA.Name, runB.Name);
         var pickers = Pair(Selector(same ? "This run" : "Run A", ColorA, a, r => { a = r; Show(); }),
             Selector(same ? "That run" : "Run B", ColorB, b, r => { b = r; Show(); }));
-        var col = Ui.VStack(20, header, D.Caption($"Runs on {Threads(threading)} can be compared with each other.", 13, D.Ink2), pickers);
+        var col = Ui.VStack(20, header, D.Body($"Runs on {Threads(threading)} can be compared with each other.", align: TextAlignment.Center), pickers);
         if (Waiting(runA) || Waiting(runB))
         {
             bool lost = (Waiting(runA) && failed.Contains(runA.SessionId)) || (Waiting(runB) && failed.Contains(runB.SessionId));
             col.Children.Add(lost
-                ? Ui.VStack(10, D.Caption("Couldn't load that run's curve.", 14, D.Amber),
+                ? Ui.VStack(10, D.Body("Couldn't load that run's curve.", 15, D.Amber),
                     D.Small("Try again", () => { failed.Clear(); asked.Clear(); Show(); }).Align(HorizontalAlignment.Left))
-                : D.Row(10, new Spinner(D.Teal, 22), D.Caption("Loading both runs…", 14, D.Ink1)));
+                : D.Row(10, new Spinner(D.Mint, 22), D.Body("Loading both runs…")));
             body.Content = D.Column(col, 860);
             return;
         }
 
-        col.Children.Add(D.H1(CompareWords.StressHeadline(runA.Name, runA.FinalStability, runB.Name, runB.FinalStability, same), 26));
+        col.Children.Add(D.H1(CompareWords.StressHeadline(runA.Name, runA.FinalStability, runB.Name, runB.FinalStability, same), 26).Pad(4, 0));
 
         // both curves, each against its own start, over the longer run's minutes
         var curveA = Curve(runA);
@@ -120,32 +120,32 @@ public sealed class RunComparison : Grid
         string NameOf(PendingTestResult r, bool isA) => same ? (isA ? "This run" : "That run") : r.Name;
         var legend = new WrapPanel();
         foreach (var (r, c, isA) in new[] { (runA, ColorA, true), (runB, ColorB, false) })
-            legend.Children.Add(D.Row(6, D.Dot(c), D.Caption(NameOf(r, isA), 12, D.Ink1)).Also(x => x.Margin = new Thickness(0, 0, 18, 4)));
-        legend.Children.Add(D.Caption("% of its own starting speed", 12, D.Ink2).Also(x => x.Margin = new Thickness(0, 0, 0, 4)));
+            legend.Children.Add(D.Row(6, D.Dot(c, 9), D.Caption(NameOf(r, isA))).Also(x => x.Margin = new Thickness(0, 0, 18, 4)));
+        legend.Children.Add(D.Caption("Shown as % of each run's own starting speed").Also(x => x.Margin = new Thickness(0, 0, 0, 4)));
         var chartCol = Ui.VStack(12, chart, legend);
         // a run whose stored curve stops early (its app sent only part of it) is drawn as far as it goes, and said so
         foreach (var (r, isA) in new[] { (runA, true), (runB, false) })
             if (r.Stamps.Count > 0 && Covered(r) < Minutes(r) * 60 * 0.9)
-                chartCol.Children.Add(D.Caption($"{NameOf(r, isA)}'s curve covers only its first {StressSlowdown.Clock((int)Covered(r))} of {Minutes(r)} min.", 12, D.Amber));
-        col.Children.Add(D.Card(chartCol, 18));
+                chartCol.Children.Add(D.Caption($"{NameOf(r, isA)}'s curve covers only its first {StressSlowdown.Clock((int)Covered(r))} of {Minutes(r)} min.", 14, D.Amber));
+        col.Children.Add(D.Card(chartCol));
 
         // the tiles: stability, the first slowdown, the length (Windows and the board keep no temperatures, so no "hottest")
         string Slow(PendingTestResult r) => Slowdown(r) is { } s ? StressSlowdown.Clock(s) : Covered(r) >= 70 ? "None" : "—";
         var tiles = new UniformGrid { Columns = 3 };
-        tiles.Children.Add(Tile("Stability", $"{runA.FinalStability.F(1)}%", $"{runB.FinalStability.F(1)}%").Pad(0, 0, 6, 0));
+        tiles.Children.Add(Tile("Speed kept", $"{runA.FinalStability.F(1)}%", $"{runB.FinalStability.F(1)}%").Pad(0, 0, 6, 0));
         tiles.Children.Add(Tile("First slowdown", Slow(runA), Slow(runB)).Pad(6, 0, 6, 0));
         tiles.Children.Add(Tile("Length", $"{Minutes(runA)} min", $"{Minutes(runB)} min").Pad(6, 0, 0, 0));
         col.Children.Add(tiles);
-        col.Children.Add(D.Caption("Stability: average speed ÷ starting speed. First slowdown: min:sec in, when it stayed below 90% of its first minute for 10 s.", 12, D.Ink2));
-        col.Children.Add(D.Row(8, D.Small("⇄ Swap sides", () => { (a, b) = (b, a); Show(); }), Ui.Spacer(), D.Small("Close", close)));
+        col.Children.Add(D.Caption("Speed kept: average speed ÷ starting speed. First slowdown: minutes and seconds in, when it stayed below 90% of its first minute for 10 s.", align: TextAlignment.Center));
+        col.Children.Add(Ui.HStack(12, D.Secondary("Swap sides", () => { (a, b) = (b, a); Show(); }, height: 60).Grow(), D.Primary("Close", close).Grow()));
         body.Content = D.Column(col, 860);
     }
 
-    /// <summary>One measure for both runs, side by side: A's value by a teal dot, B's by an ice dot.</summary>
+    /// <summary>One measure for both runs, side by side: A's value by a green dot, B's by a blue one.</summary>
     private static FrameworkElement Tile(string label, string va, string vb)
     {
-        FrameworkElement V(string v, Color c) => D.Row(8, D.Dot(c), D.Mono(v, 20, D.Ink0, Forge.W.Bold));
-        return D.Card(Ui.VStack(10, D.Eyebrow(label), V(va, ColorA), V(vb, ColorB)), 16);
+        FrameworkElement V(string v, Color c) => D.Row(8, D.Dot(c, 9), D.Mono(v, 20, D.Ink0, Forge.W.Bold));
+        return D.Card(Ui.VStack(8, D.Eyebrow(label, D.Ink1), V(va, ColorA), V(vb, ColorB)), 18, radius: 22);
     }
 
     private static Grid Pair(UIElement left, UIElement right)
@@ -160,19 +160,19 @@ public sealed class RunComparison : Grid
         return g;
     }
 
-    private FrameworkElement Empty() => D.Card(Ui.VStack(10, D.Title("No runs to compare yet", 18),
-        D.Caption($"Runs on {Threads(threading)} are compared only with runs on {Threads(threading)}. Run a heat test, or pick runs on the Stays fast rankings.", 14),
-        D.Small("Close", close).Align(HorizontalAlignment.Left)), 20);
+    private FrameworkElement Empty() => D.Card(Ui.VStack(10, D.Title("No runs to compare yet"),
+        D.Body($"Runs on {Threads(threading)} are compared only with runs on {Threads(threading)}. Run a heat test, or pick runs on the Stays fast rankings."),
+        D.Small("Close", close).Align(HorizontalAlignment.Left)));
 
     /// <summary>One side's card: its dot and label, and a drop-down over every run that can be compared (this PC's, then the online rankings).</summary>
     private Grid Selector(string label, Color accent, PendingTestResult current, Action<PendingTestResult> choose)
     {
-        var head = D.Row(8, D.Dot(accent, 10), D.Mono(label, 12, accent, Forge.W.Bold),
-            inFlight.Contains(current.SessionId) ? new Spinner(accent, 14) : null);
+        var head = D.Row(8, D.Dot(accent, 10), D.Mono(label, 14, accent, Forge.W.Bold),
+            inFlight.Contains(current.SessionId) ? new Spinner(accent, 18) : null);
 
-        var line = D.Row(8, Ui.VStack(2, D.Title(current.Name, 15).Also(t => t.TextTrimming = TextTrimming.CharacterEllipsis),
-            D.Mono($"{(current.SessionId > 0 ? "On the rankings" : "On this PC")} · {StressCurve.Minutes(current.TestDurationType)} min · {current.FinalStability.F(1)}%",
-                11, D.Ink2)).Grow(), Ui.Text("⌄", 15, D.Ink2));
+        var line = D.Row(8, Ui.VStack(2, D.Title(current.Name, 16),
+            D.Caption($"{(current.SessionId > 0 ? "On the rankings" : "On this PC")} · {StressCurve.Minutes(current.TestDurationType)} min · {current.FinalStability.F(1)}%")).Grow(),
+            Icons.Of(Icons.ChevronDown, D.Ink1, 16, 2.2));
 
         var items = Ui.VStack(0);
         var scroller = new ScrollViewer
@@ -180,15 +180,20 @@ public sealed class RunComparison : Grid
             Content = items, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = 340, Focusable = false,
         };
-        var menu = Ui.Box(scroller, D.Raised, 12, 4, D.Hair2);
+        // a white panel on its shadow; the popup is bigger than it by the room the shadow needs
+        var menu = new SoftBorder
+        {
+            Child = scroller, Background = D.Surface.Brush(), CornerRadius = new CornerRadius(22), Padding = new Thickness(6), Soft = Soft.Lifted,
+            Margin = new Thickness(26, 8, 26, 40),
+        };
         var popup = new Popup
         {
-            Child = menu, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
+            Child = menu, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade, HorizontalOffset = -26,
         };
         var lazy = new LazyRows(scroller, items);
         long closedAt = 0;
         // a click on the button while the menu is open closes it (the popup takes that mouse-down): it must not open again on the click
-        var trigger = Ui.Button(line, () => { if (Environment.TickCount64 - closedAt > 250) popup.IsOpen = true; }, D.Interact, 12, 12, 10, stroke: D.Hair);
+        var trigger = Ui.Button(line, () => { if (Environment.TickCount64 - closedAt > 250) popup.IsOpen = true; }, D.Interact, 18, 14, 10);
         trigger.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         popup.PlacementTarget = trigger;
 
@@ -196,9 +201,9 @@ public sealed class RunComparison : Grid
         {
             var r = runs[i];
             bool on = StressBoard.Same(r, current);
-            var text = Ui.VStack(2, D.Title(r.Name, 14, on ? accent : D.Ink0),
-                D.Mono($"{(r.SessionId > 0 ? "On the rankings" : "On this PC")} · {StressCurve.Minutes(r.TestDurationType)} min · stability {r.FinalStability.F(1)}%", 11, D.Ink2));
-            var button = Ui.Button(text, () => { popup.IsOpen = false; choose(r); }, on ? accent.WithAlpha(0.12) : Colors.Transparent, 8, 10, 8);
+            var text = Ui.VStack(2, D.Title(r.Name, 15, on ? accent : D.Ink0),
+                D.Caption($"{(r.SessionId > 0 ? "On the rankings" : "On this PC")} · {StressCurve.Minutes(r.TestDurationType)} min · kept {r.FinalStability.F(1)}%"));
+            var button = Ui.Button(text, () => { popup.IsOpen = false; choose(r); }, on ? D.Tint(accent) : Colors.Transparent, 16, 12, 8);
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             return button;
         }
@@ -211,7 +216,7 @@ public sealed class RunComparison : Grid
         popup.Closed += (_, _) => closedAt = Environment.TickCount64;
 
         var g = new Grid();
-        g.Children.Add(D.Card(Ui.VStack(10, head, trigger), 16, accent.WithAlpha(0.35)));
+        g.Children.Add(D.Card(Ui.VStack(10, head, trigger), 18));
         g.Children.Add(popup);
         return g;
     }

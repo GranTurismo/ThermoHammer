@@ -61,25 +61,25 @@ public static class ShareCard
     private static void Draw(DrawingContext dc, ShowcaseRun run)
     {
         double w = Width, right = w - M, room = w - 2 * M;
-        dc.DrawRectangle(D.Bg.Brush(), null, new Rect(0, 0, w, Height));
+        dc.DrawRectangle(Stage.Bg.Brush(), null, new Rect(0, 0, w, Height));
 
         RunArt.Brand(dc, M, M, 56, Ppd);
-        if (run.Verified) RunArt.Chip(dc, "Verified", D.Ink1, right, M + 28 - 23, 24, Ppd);
+        if (run.Verified) RunArt.Chip(dc, "Verified", Stage.Ink1, right, M + 28 - 23, 24, Ppd);
 
         // the model (up to two lines) and where and when it ran
-        var name = T(run.Device, 68, D.Ink0, Forge.W.Bold, display: true, maxWidth: room, maxLines: 2);
+        var name = T(run.Device, 68, Stage.Ink0, Forge.W.Bold, display: true, maxWidth: room, maxLines: 2);
         double y = M + 56 + 48;
         dc.DrawText(name, new Point(M, y));
         y += name.Height + 12;
-        var sub = T(run.SubLine, 28, D.Ink2, maxWidth: room, maxLines: 1);
+        var sub = T(run.SubLine, 28, Stage.Ink2, maxWidth: room, maxLines: 1);
         dc.DrawText(sub, new Point(M, y));
         y += sub.Height + 32;
 
         // the foot, from the bottom up: the link, the challenge
         double linkBase = Height - M;
-        RunArt.Draw(dc, T(ShareLinks.Display(run.Url), 30, D.Teal, Forge.W.Bold, maxWidth: room), M, linkBase);
+        RunArt.Draw(dc, T(ShareLinks.Display(run.Url), 30, Stage.Teal, Forge.W.Bold, maxWidth: room), M, linkBase);
         double challengeBase = linkBase - 60;
-        RunArt.Draw(dc, T(ShareLinks.Challenge, 42, D.Ink0, Forge.W.Bold, display: true, maxWidth: room), M, challengeBase);
+        RunArt.Draw(dc, T(ShareLinks.Challenge, 42, Stage.Ink0, Forge.W.Bold, display: true, maxWidth: room), M, challengeBase);
         double bottom = challengeBase - 42 - 48;
 
         if (run.Stress) Stress(dc, run, y, bottom);
@@ -90,12 +90,12 @@ public static class ShareCard
     {
         double room = Width - 2 * M;
         // the verdict pill (never the model's name), or else what the server found worth telling
-        if (run.Pill != null) top += RunArt.Pill(dc, run.Pill, D.Tone(run.PillTone), M, top, 28, room, Ppd).Height + 36;
-        else if (!string.IsNullOrWhiteSpace(run.Note)) top += RunArt.Pill(dc, run.Note!, D.Teal, M, top, 28, room, Ppd).Height + 36;
+        if (run.Pill != null) top += RunArt.Pill(dc, run.Pill, Stage.Tone(run.PillTone), M, top, 28, room, Ppd).Height + 36;
+        else if (!string.IsNullOrWhiteSpace(run.Note)) top += RunArt.Pill(dc, run.Note!, Stage.Teal, M, top, 28, room, Ppd).Height + 36;
 
         // the score, huge, and "points" beside it (under it when the number takes the width)
-        var points = T("points", 40, D.Ink2, Forge.W.Medium, display: true);
-        var total = RunArt.Fit(ShareLinks.Points(run.Total), 210, D.Ink0, Forge.W.Bold, true, room, Ppd);
+        var points = T("points", 40, Stage.Ink2, Forge.W.Medium, display: true);
+        var total = RunArt.Fit(ShareLinks.Points(run.Total), 210, Stage.Ink0, Forge.W.Bold, true, room, Ppd);
         double totalBase = top + total.Extent;   // digits have no descenders: the extent is their height
         double tw = RunArt.Draw(dc, total, M - 4, totalBase);
         double after = totalBase + 24;
@@ -111,16 +111,16 @@ public static class ShareCard
     private static void Stress(DrawingContext dc, ShowcaseRun run, double top, double bottom)
     {
         double room = Width - 2 * M;
-        var head = T(run.StressHeadline, 64, D.Ink0, Forge.W.Bold, display: true, maxWidth: room, maxLines: 2);
+        var head = T(run.StressHeadline, 64, Stage.Ink0, Forge.W.Bold, display: true, maxWidth: room, maxLines: 2);
         dc.DrawText(head, new Point(M, top));
         double y = top + head.Height + 40;
 
         double tilesH = 150;
         var tiles = new Rect(M, bottom - tilesH, room, tilesH);
         var card = new Rect(M, y, room, Math.Max(200, tiles.Y - 32 - y));
-        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1.5), card, 28, 28);
+        dc.DrawRoundedRectangle(Stage.Surface.Brush(), Stage.Hair.Pen(1.5), card, 28, 28);
         var curve = run.Curve.Select(p => (p.Seconds, p.Percent)).ToList();
-        RunArt.SpeedCurve(dc, new Rect(card.X + 28, card.Y + 24, card.Width - 56, card.Height - 44), [new CurveLine(curve, D.Teal, run.SlowdownSec)],
+        RunArt.SpeedCurve(dc, new Rect(card.X + 28, card.Y + 24, card.Width - 56, card.Height - 44), [new CurveLine(curve, Stage.Teal, run.SlowdownSec)],
             run.Minutes * 60, 2.2, Ppd);
         RunArt.Tiles(dc, tiles, run.StressTiles, 44, Ppd);
     }

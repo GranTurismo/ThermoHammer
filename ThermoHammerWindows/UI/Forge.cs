@@ -9,8 +9,12 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THERMOHAMMER FORGE — design tokens (Windows port of the phones' Forge system)
-// "The forge is dark. The metal glows. The instrument tells the truth beautifully."
+// THERMOHAMMER FORGE — design tokens (Windows port of the phones' system)
+//
+//   Forge   the light ground every screen stands on: white cards, near-black ink,
+//           green for "good, you, go", orange only for heat and slowdown.
+//   Stage   the same names on the near-black of the live tests, Present and the
+//           shared picture. Those files read Stage and RampStage, never Forge.
 // ─────────────────────────────────────────────────────────────────────────────
 
 public static class Forge
@@ -18,19 +22,18 @@ public static class Forge
     public static Color Hex(uint rgb, double alpha = 1) =>
         Color.FromArgb((byte)Math.Round(alpha * 255), (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
-    // the simpler design's ground and card (#0A0E12, #121820) and its text colours (#F2F6F8, #A3B2BB; the quiet #8A9BA5 is D.Ink2)
-    public static readonly Color Bg = Hex(0x0A0E12);        // the ground
-    public static readonly Color Surface = Hex(0x121820);   // card surface
-    public static readonly Color Raised = Hex(0x1A232D);    // raised panels / overlay cards
-    public static readonly Color Interact = Hex(0x1F2A35);  // interactive elements
-    public static readonly Color Hairline = Color.FromArgb(18, 255, 255, 255);
-    public static readonly Color Ink0 = Hex(0xF2F6F8);      // primary data text
-    public static readonly Color Ink1 = Hex(0xA3B2BB);      // secondary text
-    public static readonly Color Ink2 = Hex(0x5A6B73);      // engraved labels / annotations
+    public static readonly Color Bg = Hex(0xF7F9FA);         // the ground
+    public static readonly Color Surface = Hex(0xFFFFFF);    // cards
+    public static readonly Color Inset = Hex(0xF1F4F5);      // a quiet well inside a card
+    public static readonly Color Interact = Hex(0xE9EDEF);   // grey buttons, tracks, plain icon circles
+    public static readonly Color Hairline = Hex(0xE6EAED);
+    public static readonly Color Ink0 = Hex(0x101418);       // text
+    public static readonly Color Ink1 = Hex(0x56606B);       // secondary text
+    public static readonly Color Ink2 = Hex(0x626C78);       // quiet text: captions, labels, chevrons
 
-    public static readonly Color PhaseCooldown = Hex(0x5BC8FF);    // ice blue — shedding heat
-    public static readonly Color PhaseCalibration = Hex(0x9D7BFF); // arc violet
-    public static readonly Color PhaseMeasured = Hex(0x3DE8C2);    // forge teal
+    public static readonly Color PhaseCooldown = Hex(0x0B66A0);
+    public static readonly Color PhaseCalibration = Hex(0x5B45C9);
+    public static readonly Color PhaseMeasured = Hex(0x0AA37D);
 
     public static Color WithAlpha(this Color c, double a) => Color.FromArgb((byte)Math.Round(Math.Clamp(a, 0, 1) * c.A), c.R, c.G, c.B);
 
@@ -60,32 +63,33 @@ public static class Forge
 
     public static Color AttributionColor(Attribution a) => a switch
     {
-        Attribution.Thermal => Ramp.At(0.62), Attribution.Contention => D.Amber, Attribution.Unknown => Ink2, _ => Ramp.At(0.05),
+        Attribution.Thermal => D.EmberText, Attribution.Contention => D.Amber, Attribution.Unknown => D.Ink1, _ => D.Teal,
     };
 
-    // ── typography — the phones' bundled JetBrains Mono + Space Grotesk ──
+    // ── typography — Geist for everything on screen; JetBrains Mono only for the numbers on the dark pictures ──
 
     private static readonly Uri FontBase = new("pack://application:,,,/");
-    // The fonts are instances of variable fonts: their weights are 400 / 436 / 558 / 800 (mono) and 500 / 700 (display),
-    // and Medium and ExtraBold carry their own legacy family name — both ways of naming them are listed.
+    // Geist Medium and SemiBold also carry a legacy family name of their own: both ways of naming them are listed
+    private static readonly FontFamily Regular = new(FontBase, "./Fonts/#Geist");
+    private static readonly FontFamily MediumFamily = new(FontBase, "./Fonts/#Geist Medium, ./Fonts/#Geist");
+    private static readonly FontFamily SemiBoldFamily = new(FontBase, "./Fonts/#Geist SemiBold, ./Fonts/#Geist");
+    // JetBrains Mono is instances of a variable font: their weights are 400 / 436 / 558 / 800
     private static readonly FontFamily MonoFamily = new(FontBase, "./Fonts/#JetBrains Mono");
     private static readonly FontFamily MonoMediumFamily = new(FontBase, "./Fonts/#JetBrains Mono Medium, ./Fonts/#JetBrains Mono");
     private static readonly FontFamily MonoBlackFamily = new(FontBase, "./Fonts/#JetBrains Mono ExtraBold, ./Fonts/#JetBrains Mono");
-    private static readonly FontFamily DisplayMediumFamily = new(FontBase, "./Fonts/#Space Grotesk Light Medium, ./Fonts/#Space Grotesk Light");
-    private static readonly FontFamily DisplayBoldFamily = new(FontBase, "./Fonts/#Space Grotesk Light");
 
+    /// <summary>400, 500, 600, 700.</summary>
     public enum W { Regular, Medium, Bold, Black }
 
-    // body text: the platform's own UI font (the design's Inter is not bundled): Segoe UI Variable on Windows 11, Segoe UI before it
-    private static readonly FontFamily BodyFamily = new("Segoe UI Variable Text, Segoe UI");
-
-    public static (FontFamily, FontWeight) Body(W w = W.Regular) => w switch
+    /// <summary>Geist in the weight: every text on screen.</summary>
+    public static (FontFamily, FontWeight) Face(W w = W.Regular) => w switch
     {
-        W.Medium => (BodyFamily, FontWeights.Medium), W.Bold => (BodyFamily, FontWeights.SemiBold), W.Black => (BodyFamily, FontWeights.Bold),
-        _ => (BodyFamily, FontWeights.Normal),
+        W.Medium => (MediumFamily, FontWeights.Medium), W.Bold => (SemiBoldFamily, FontWeights.SemiBold), W.Black => (Regular, FontWeights.Bold),
+        _ => (Regular, FontWeights.Normal),
     };
 
-    public static (FontFamily, FontWeight) Mono(W w = W.Regular) => w switch
+    /// <summary>JetBrains Mono: the numbers on the dark pictures (the share card, Present).</summary>
+    public static (FontFamily, FontWeight) PictureMono(W w = W.Regular) => w switch
     {
         W.Medium => (MonoMediumFamily, FontWeight.FromOpenTypeWeight(436)),
         W.Bold => (MonoFamily, FontWeight.FromOpenTypeWeight(558)),
@@ -93,8 +97,7 @@ public static class Forge
         _ => (MonoFamily, FontWeights.Normal),
     };
 
-    public static (FontFamily, FontWeight) Display(bool bold = false) =>
-        bold ? (DisplayBoldFamily, FontWeights.Bold) : (DisplayMediumFamily, FontWeight.FromOpenTypeWeight(500));
+    public static (FontFamily, FontWeight) Display(bool bold = false) => Face(bold ? W.Bold : W.Medium);
 
     /// <summary>The app's design unit (the phones' points) in WPF device-independent pixels.</summary>
     public const double Scale = 1.0;
@@ -106,7 +109,7 @@ public static class Forge
 
     public static FormattedText Text(string s, double size, Color color, W w = W.Regular, bool display = false)
     {
-        var (family, weight) = display ? Display(w >= W.Bold) : Mono(w);
+        var (family, weight) = display ? Display(w >= W.Bold) : Face(w);
         return new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), size, color.Brush(), PixelsPerDip);
     }
@@ -139,8 +142,36 @@ public static class Forge
     public static string F(this double v, int d = 1) => v.ToString("F" + d, CultureInfo.InvariantCulture);
 }
 
-/// <summary>The Thermal Ramp — continuous position 0..1. t=0 cool teal → t=1 molten.</summary>
-public static class Ramp
+/// <summary>The dark stage: the live tests, Present and the shared picture. The same names as Forge and D.</summary>
+public static class Stage
+{
+    public static readonly Color Bg = Forge.Hex(0x0A0E12), Surface = Forge.Hex(0x121820), Raised = Forge.Hex(0x18212A), Interact = Forge.Hex(0x1C2833);
+    public static readonly Color Hairline = Color.FromArgb(18, 255, 255, 255), Hair = Hairline, Divider = Hairline;   // white 7 %
+    public static readonly Color Hair2 = Color.FromArgb(46, 255, 255, 255);    // white 18 %
+    public static readonly Color Track = Color.FromArgb(26, 255, 255, 255);    // white 10 %
+    public static readonly Color Ink0 = Forge.Hex(0xF2F6F8), Ink1 = Forge.Hex(0xA3B2BB), Ink2 = Forge.Hex(0x8A9BA5);
+    public static readonly Color Teal = Forge.Hex(0x3DE8C2), OnTeal = Forge.Hex(0x06090B), Amber = Forge.Hex(0xFFB545),
+        Ember = Forge.Hex(0xFF8A5C), EmberText = Forge.Hex(0xFFB08A), Ice = Forge.Hex(0x5BC8FF);
+    public static readonly Color StepOff = Forge.Hex(0x3A4650);                // the empty ring of a step that has not started
+    public static readonly Color PhaseCooldown = Ice, PhaseCalibration = Forge.Hex(0x9D7BFF), PhaseMeasured = Teal;
+    public static readonly Color Cpu = Forge.Hex(0xE8C547), Mem = Forge.Hex(0xF2A65A), Gpu = Forge.Hex(0x9D7BFF), Ux = Teal, Ai = Forge.Hex(0xC792EA);
+
+    /// <summary>A section's bright colour by its key (cpu, mem, gpu, ux, ai).</summary>
+    public static Color Section(string key) => key.ToLowerInvariant() switch
+    {
+        "cpu" => Cpu, "mem" => Mem, "gpu" => Gpu, "ux" => Ux, "ai" => Ai, _ => Ink1,
+    };
+
+    public static Color Tone(VerdictTone t) => t switch { VerdictTone.Good => Teal, VerdictTone.Attention => Amber, _ => Ink1 };
+
+    public static Color ThermalColor(ThermalLevel t) => t switch
+    {
+        ThermalLevel.Fair => Amber, ThermalLevel.Serious or ThermalLevel.Critical => EmberText, _ => Teal,
+    };
+}
+
+/// <summary>The thermal ramp on the dark stage.</summary>
+public static class RampStage
 {
     private static readonly (double p, Color c)[] stops =
     [
@@ -148,7 +179,24 @@ public static class Ramp
         (0.68, Forge.Hex(0xFF6A3D)), (0.85, Forge.Hex(0xFF3D5E)), (1.00, Forge.Hex(0xFFE9D6)),
     ];
 
-    public static Color At(double t)
+    public static Color At(double t) => Ramp.On(stops, t);
+
+    /// <summary>Delivered-capacity % (100 perfect) → ramp position.</summary>
+    public static Color ForCapacity(double pct) => At(Math.Clamp((100 - pct) / 55, 0, 1));
+}
+
+/// <summary>The thermal ramp on the light ground — 0 cool green → 1 deep red. For lines, bars and fills; text in it takes <see cref="D.Readable"/>.</summary>
+public static class Ramp
+{
+    private static readonly (double p, Color c)[] stops =
+    [
+        (0.00, Forge.Hex(0x0AA37D)), (0.25, Forge.Hex(0x5F9A12)), (0.50, Forge.Hex(0xC98200)),
+        (0.68, Forge.Hex(0xD9480F)), (0.85, Forge.Hex(0xD11F3F)), (1.00, Forge.Hex(0x8E1230)),
+    ];
+
+    public static Color At(double t) => On(stops, t);
+
+    internal static Color On((double p, Color c)[] stops, double t)
     {
         double c = Math.Clamp(t, 0, 1);
         for (int i = 0; i < stops.Length - 1; i++)
@@ -256,17 +304,18 @@ public sealed class Flex : Panel
 /// <summary>Small builders, so screens read like the phones' SwiftUI.</summary>
 public static class Ui
 {
-    /// <summary>[display]: Space Grotesk (headings, big numbers); [ui]: the body font (Segoe UI); neither: JetBrains Mono (older screens' numbers).</summary>
+    /// <summary>[display]: headings and big numbers (500 or 600); [ui]: running text; neither: numbers and short facts, their figures all one width so they line up.</summary>
     public static TextBlock Text(string s, double size, Color color, Forge.W w = Forge.W.Regular, bool display = false,
         bool wrap = false, TextAlignment align = TextAlignment.Left, bool ui = false)
     {
-        var (family, weight) = ui ? Forge.Body(w) : display ? Forge.Display(w >= Forge.W.Bold) : Forge.Mono(w);
+        var (family, weight) = display ? Forge.Display(w >= Forge.W.Bold) : Forge.Face(w);
         var t = new TextBlock
         {
             Text = s, FontFamily = family, FontWeight = weight, FontSize = size, Foreground = color.Brush(),
             TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextAlignment = align,
             TextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis,
         };
+        if (!ui && !display) System.Windows.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
         return t;
     }
 
@@ -302,22 +351,26 @@ public static class Ui
 
     public static Border Box(UIElement child, Color? bg = null, double radius = 12, double pad = 0, Color? stroke = null, double strokeWidth = 1)
     {
-        return new Border
+        return new SoftBorder
         {
             Child = child, Background = (bg ?? Colors.Transparent).Brush(), CornerRadius = new CornerRadius(radius),
             Padding = new Thickness(pad), BorderBrush = stroke?.Brush(), BorderThickness = new Thickness(stroke != null ? strokeWidth : 0),
         };
     }
 
-    /// <summary>A flat button: label on a fill, a hand cursor, and a lighter fill under the pointer.</summary>
+    /// <summary>
+    /// A flat button: a label on a fill, a hand cursor, darker under the pointer and while pressed (lighter on a dark fill), a 2 px ring when the
+    /// keyboard is on it. [soft]: the shadow it stands on. [fade]: a disabled one fades; false when it changes its colours instead.
+    /// </summary>
     public static Button Button(UIElement content, Action onClick, Color bg, double radius = 8, double padH = 12, double padV = 9,
-        bool enabled = true, Color? stroke = null)
+        bool enabled = true, Color? stroke = null, Soft soft = Soft.None, bool fade = true)
     {
         var b = new Button
         {
-            Content = content, Background = bg.Brush(), Cursor = Cursors.Hand, IsEnabled = enabled, Focusable = false,
-            Padding = new Thickness(padH, padV, padH, padV), Template = FlatTemplate(radius, stroke),
+            Content = content, Background = bg.Brush(), Cursor = Cursors.Hand, IsEnabled = enabled,
+            Padding = new Thickness(padH, padV, padH, padV), Template = FlatTemplate(radius, stroke, soft, fade, bg.A > 200 && 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B < 130),
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            FocusVisualStyle = FocusRing(radius),
         };
         b.Click += (_, _) => onClick();
         return b;
@@ -327,40 +380,67 @@ public static class Ui
         double radius = 8, double padV = 9, bool enabled = true, Color? stroke = null) =>
         Button(Text(label, size, fg, w, align: TextAlignment.Center).Align(HorizontalAlignment.Center), onClick, bg, radius, 12, padV, enabled, stroke);
 
-    private static readonly Dictionary<(double, Color?), ControlTemplate> templates = [];
+    private static readonly Dictionary<(double, Color), Style> rings = [];
 
-    private static ControlTemplate FlatTemplate(double radius, Color? stroke)
+    /// <summary>What the keyboard's focus looks like: a 2 px ring just outside the control, ink on the light screens.</summary>
+    public static Style FocusRing(double radius, Color? color = null)
     {
-        if (templates.TryGetValue((radius, stroke), out var t)) return t;
-        var border = new FrameworkElementFactory(typeof(Border), "bd");
+        var key = (radius, color ?? Forge.Ink0);
+        if (rings.TryGetValue(key, out var s)) return s;
+        var ring = new FrameworkElementFactory(typeof(SoftBorder));
+        ring.SetValue(Border.BorderBrushProperty, key.Item2.Brush());
+        ring.SetValue(Border.BorderThicknessProperty, new Thickness(2));
+        ring.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius >= 900 ? 900 : radius + 3));
+        ring.SetValue(FrameworkElement.MarginProperty, new Thickness(-3));
+        ring.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        s = new Style(typeof(Control));
+        s.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(Control)) { VisualTree = ring }));
+        s.Seal();
+        return rings[key] = s;
+    }
+
+    private static readonly Dictionary<(double, Color?, Soft, bool, bool), ControlTemplate> templates = [];
+
+    private static ControlTemplate FlatTemplate(double radius, Color? stroke, Soft soft, bool fade, bool dark)
+    {
+        var key = (radius, stroke, soft, fade, dark);
+        if (templates.TryGetValue(key, out var t)) return t;
+        static System.Windows.Data.Binding Of(string path) => new(path) { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent };
+        var border = new FrameworkElementFactory(typeof(SoftBorder), "bd");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
-        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetValue(SoftBorder.SoftProperty, soft);
+        border.SetBinding(Border.BackgroundProperty, Of("Background"));
         if (stroke is { } s)
         {
             border.SetValue(Border.BorderBrushProperty, s.Brush());
             border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         }
+        var tint = new FrameworkElementFactory(typeof(SoftBorder), "tint");
+        tint.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+        tint.SetValue(Border.BackgroundProperty, (dark ? Colors.White : Forge.Ink0).Brush());
+        tint.SetValue(UIElement.OpacityProperty, 0.0);
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
-        content.SetBinding(HorizontalAlignmentProperty(), new System.Windows.Data.Binding("HorizontalContentAlignment") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        content.SetBinding(FrameworkElement.VerticalAlignmentProperty, new System.Windows.Data.Binding("VerticalContentAlignment") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        border.AppendChild(content);
-        t = new ControlTemplate(typeof(Button)) { VisualTree = border };
-        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.85));
-        var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
-        pressed.Setters.Add(new Setter(UIElement.OpacityProperty, 0.7));
-        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45));
-        t.Triggers.Add(hover);
-        t.Triggers.Add(pressed);
-        t.Triggers.Add(disabled);
+        content.SetBinding(FrameworkElement.MarginProperty, Of("Padding"));
+        content.SetBinding(FrameworkElement.HorizontalAlignmentProperty, Of("HorizontalContentAlignment"));
+        content.SetBinding(FrameworkElement.VerticalAlignmentProperty, Of("VerticalContentAlignment"));
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        grid.AppendChild(border);
+        grid.AppendChild(tint);
+        grid.AppendChild(content);
+        t = new ControlTemplate(typeof(Button)) { VisualTree = grid };
+        void On(DependencyProperty p, bool value, DependencyProperty set, object to, string? target)
+        {
+            var trigger = new Trigger { Property = p, Value = value };
+            trigger.Setters.Add(target == null ? new Setter(set, to) : new Setter(set, to, target));
+            t.Triggers.Add(trigger);
+        }
+        On(UIElement.IsMouseOverProperty, true, UIElement.OpacityProperty, dark ? 0.12 : 0.04, "tint");
+        On(System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, true, UIElement.OpacityProperty, dark ? 0.22 : 0.055, "tint");
+        if (fade) On(UIElement.IsEnabledProperty, false, UIElement.OpacityProperty, 0.6, null);
         t.Seal();
-        templates[(radius, stroke)] = t;
+        templates[key] = t;
         return t;
     }
-
-    private static DependencyProperty HorizontalAlignmentProperty() => FrameworkElement.HorizontalAlignmentProperty;
 
     public static ScrollViewer Scroll(UIElement content, bool horizontal = false) => new()
     {

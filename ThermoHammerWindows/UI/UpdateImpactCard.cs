@@ -26,13 +26,10 @@ public sealed class UpdateImpactCard : Grid
     private static FrameworkElement PromptCard(UpdateImpact.Prompt p, Action<RunRecord> retest, Action dismiss)
     {
         string now = p.NowOsVersion != p.Last.OsVersion || string.IsNullOrEmpty(p.NowOsBuild) ? p.NowOsVersion : $"{p.NowOsVersion} ({p.NowOsBuild})";
-        var col = Ui.VStack(12,
-            D.Row(8, D.Dot(D.Ice), D.Eyebrow("Update detected · heat test", D.Ice)),
-            D.Title($"Windows {now} is new since your last heat test", 17),
-            D.Caption($"Your last one kept {p.Last.Capacity:0.0}% of its speed ({Settings(p.Last)}, {Date(p.Last.Timestamp)}). " +
-                $"Run the same test to see whether the update changed how your {ShareLinks.Device} holds up under load.", 13),
-            D.Row(10, D.Small("Run the same test", () => retest(p.Last), D.Teal, filled: true), D.Link("Not now", dismiss, D.Ink1)));
-        return D.Card(col, 20, D.Ice.WithAlpha(0.35));
+        return HomeCard.View(Icons.Update, D.Ice, $"Windows {now} is new since your last heat test",
+            $"Your last one kept {p.Last.Capacity:0.0}% of its speed ({Settings(p.Last)}, {Date(p.Last.Timestamp)}). " +
+            $"Run the same test to see whether the update changed how your {ShareLinks.Device} holds up.",
+            D.Small("Run the same test", () => retest(p.Last), D.Teal), dismiss);
     }
 
     private static FrameworkElement ComparisonCard(UpdateImpact.Comparison c, Action<RunRecord> retest, Action dismiss)
@@ -42,25 +39,24 @@ public sealed class UpdateImpactCard : Grid
         {
             UpdateImpact.Verdict.Slower => "Lower after the update", UpdateImpact.Verdict.Faster => "Higher after the update", _ => "No clear change",
         };
-        var head = Ui.HStack(8, D.Eyebrow("Heat test · after the update").Align(HorizontalAlignment.Left, VerticalAlignment.Center), Ui.Spacer(),
-            D.Icon("✕", "Dismiss", dismiss, 13));
-        var sides = Ui.HStack(12, Side("Before", c.Before, false).Grow(), Ui.Text("→", 18, D.Ink2).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
+        var head = D.Row(8, D.Title("Heat test after the update").Grow(), D.Icon(Icons.Close, "Dismiss", dismiss));
+        var sides = Ui.HStack(12, Side("Before", c.Before, false).Grow(), Icons.Of(Icons.Arrow, D.Ink2, 20).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
             Side("After", c.After, true).Grow());
         var rows = new List<UIElement>
         {
             head, D.Pill($"{verdict} · {Signed(c.DeltaPts)} pts", tint), sides,
-            D.Caption(c.Verdict == UpdateImpact.Verdict.NoClearChange
+            D.Body(c.Verdict == UpdateImpact.Verdict.NoClearChange
                 ? $"Within normal run-to-run variation (±{c.ThresholdPts:0} pts). Nothing here shows the update changed your {ShareLinks.Device}."
-                : $"Bigger than normal run-to-run variation (±{c.ThresholdPts:0} pts) for this {ShareLinks.Device} and test.", 13),
+                : $"Bigger than normal run-to-run variation (±{c.ThresholdPts:0} pts) for this {ShareLinks.Device} and test."),
             D.Caption("Same PC, same settings, clean runs only. This shows what changed after the update — not what caused it. " +
-                      "Room temperature, dust in the fans and the power plan still matter.", 12, D.Ink2),
+                      "Room temperature, dust in the fans and the power plan still matter."),
         };
         if (c.Weak)
         {
-            rows.Add(D.Caption($"Based on {Runs(c.Before.Runs.Count)} before and {Runs(c.After.Runs.Count)} after — run again to confirm.", 13, D.Amber));
+            rows.Add(D.Caption($"Based on {Runs(c.Before.Runs.Count)} before and {Runs(c.After.Runs.Count)} after — run again to confirm.", 14, D.Amber));
             rows.Add(D.Small("Run again to confirm", () => retest(c.Before.Latest), D.Teal).Align(HorizontalAlignment.Left));
         }
-        return D.Card(Ui.VStack(12, [.. rows]), 20, tint.WithAlpha(0.35));
+        return D.Card(Ui.VStack(12, [.. rows]));
     }
 
     private static FrameworkElement Side(string tag, UpdateImpact.Side side, bool right)
@@ -68,9 +64,9 @@ public sealed class UpdateImpactCard : Grid
         var a = right ? TextAlignment.Right : TextAlignment.Left;
         var h = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         var col = Ui.VStack(3, D.Eyebrow(tag).Align(h),
-            D.Mono($"{side.Median:0.0}%", 24, D.Ink0, Forge.W.Bold, a),
-            D.Caption($"Windows {side.Latest.OsVersion}" + (string.IsNullOrEmpty(side.Latest.OsBuild) ? "" : $" ({side.Latest.OsBuild})"), 12).Also(t => t.TextAlignment = a),
-            D.Mono(side.Runs.Count == 1 ? "1 run" : $"median of {side.Runs.Count} runs", 11, D.Ink2, align: a));
+            D.Num($"{side.Median:0.0}%", 26, align: a),
+            D.Caption($"Windows {side.Latest.OsVersion}" + (string.IsNullOrEmpty(side.Latest.OsBuild) ? "" : $" ({side.Latest.OsBuild})"), 14).Also(t => t.TextAlignment = a),
+            D.Mono(side.Runs.Count == 1 ? "1 run" : $"median of {side.Runs.Count} runs", 14, D.Ink1, Forge.W.Regular, a));
         return col;
     }
 
@@ -81,6 +77,23 @@ public sealed class UpdateImpactCard : Grid
         $"{(r.DurationType switch { 0 => "5 min", 1 => "15 min", 2 => "30 min", _ => "?" })}, {(r.ThreadingType == 0 ? "1 thread" : "multi-thread")}";
     private static string Date(double ts) =>
         DateTimeOffset.FromUnixTimeMilliseconds((long)(ts * 1000)).LocalDateTime.ToString("d MMM", CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// The cards that come and go on Home (a challenge, its answer, an update, runs waiting to be sent), all alike: an icon on its circle, a
+/// title, one line, what to press, and a small cross that puts it away.
+/// </summary>
+public static class HomeCard
+{
+    public static SoftBorder View(string icon, Color tint, string title, string? text, FrameworkElement action, Action? dismiss, string dismissName = "Not now")
+    {
+        var words = Ui.VStack(2, D.Title(title, 17));
+        if (text != null) words.Children.Add(D.Body(text));
+        words.Children.Add(action.Align(HorizontalAlignment.Left).Pad(0, 10, 0, 0));
+        var g = D.Row(14, D.IconCircle(icon, tint).Also(e => e.VerticalAlignment = VerticalAlignment.Top), words.Grow(),
+            dismiss != null ? D.Icon(Icons.Close, dismissName, dismiss).Also(e => { e.VerticalAlignment = VerticalAlignment.Top; e.Margin = new Thickness(0, -8, -8, 0); }) : null);
+        return D.Card(g, 20);
+    }
 }
 
 public static class UiExtensions

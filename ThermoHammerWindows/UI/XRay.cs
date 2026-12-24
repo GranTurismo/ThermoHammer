@@ -32,8 +32,7 @@ public sealed class ThermalXRay : Instrument
 
     private sealed record Node(Region Region, string Label, bool Left, double Slot, Func<Rect, Point> Anchor);
 
-    private const double BodyW = 200, Aspect = 0.80, Pad = 16, HeaderH = 48, FooterH = 92, CalloutH = 38;
-    private static double BodyH => BodyW / Aspect;
+    private const double BodyW = 200, BodyH = 292, Pad = 20, HeaderH = 66;
 
     private static Point At(Rect b, double ux, double uy) => new(b.X + ux * b.Width, b.Y + uy * b.Height);
     private static Rect R(Rect b, double x0, double y0, double x1, double y1) => new(At(b, x0, y0), At(b, x1, y1));
@@ -49,14 +48,14 @@ public sealed class ThermalXRay : Instrument
 
     private static readonly Node[] Nodes =
     [
-        new(Region.Board, "Board sensor", true, 0.12, b => Mid(Board(b))),
-        new(Region.Cpu, "Processor", true, 0.32, b => At(b, 0.30, 0.17)),
-        new(Region.Gpu, "Graphics", true, 0.58, b => At(b, 0.18, 0.58)),
-        new(Region.Storage, "Storage", true, 0.80, b => Mid(Storage(b))),
-        new(Region.Power, "Power", false, 0.12, b => Mid(Power(b))),
-        new(Region.Mem, "Memory", false, 0.32, b => Mid(Ram(b))),
-        new(Region.Skin, "Thermal state", false, 0.55, b => At(b, 1.0, 0.47)),
-        new(Region.Battery, "Battery", false, 0.82, b => Mid(Battery(b))),
+        new(Region.Board, "Board sensor", true, 0.11, b => Mid(Board(b))),
+        new(Region.Cpu, "Processor", true, 0.37, b => At(b, 0.30, 0.17)),
+        new(Region.Gpu, "Graphics", true, 0.63, b => At(b, 0.18, 0.58)),
+        new(Region.Storage, "Storage", true, 0.89, b => Mid(Storage(b))),
+        new(Region.Power, "Power", false, 0.11, b => Mid(Power(b))),
+        new(Region.Mem, "Memory", false, 0.37, b => Mid(Ram(b))),
+        new(Region.Skin, "Heat level", false, 0.63, b => At(b, 1.0, 0.47)),
+        new(Region.Battery, "Battery", false, 0.89, b => Mid(Battery(b))),
     ];
 
     private StressState state = new();
@@ -68,8 +67,24 @@ public sealed class ThermalXRay : Instrument
 
     public ThermalXRay()
     {
-        Height = HeaderH + Pad * 2 + BodyH + FooterH + 24;
         Cursor = Cursors.Arrow;
+    }
+
+    private const string Note = "Windows doesn't tell apps how hot the processor or the graphics are. Coloured parts show what it does report: its heat limits, " +
+        "each core's speed and work, board sensors where there are any, memory and power. Nothing is guessed. Striped parts have no sensor.";
+
+    private static FormattedText Wrapped(string s, double size, Color c, double width, Forge.W w = Forge.W.Regular)
+    {
+        var t = Forge.Text(s, size, c, w);
+        t.MaxTextWidth = Math.Max(40, width);
+        return t;
+    }
+
+    // as tall as its note needs at this width (the last line is kept for the worst-moment hint)
+    protected override Size MeasureOverride(Size available)
+    {
+        double w = double.IsInfinity(available.Width) ? 520 : available.Width;
+        return new Size(w, HeaderH + Pad + BodyH + Pad + 24 + Wrapped(Note, 13, D.Ink1, w - 2 * Pad).Height + 24 + Pad - 6);
     }
 
     public void Update(StressState s, ClusterTopology t, int active, TelemetrySample telemetry)
@@ -98,7 +113,7 @@ public sealed class ThermalXRay : Instrument
         var o = new Dictionary<Region, Lit>();
         var level = PeakMode ? (ThermalLevel)Math.Max((int)state.Thermal, state.Stamps.Max(s => s.ThermalState)) : state.Thermal;
         o[Region.Skin] = new Lit(D.ThermalColor(level), new[] { 0.15, 0.4, 0.7, 1.0 }[(int)level], D.ThermalWord(level),
-            tel.PerfLimitPct is { } l ? $"speed limit {l:0}%, not °C" : "from the firmware, not °C", PeakMode ? "Worst thermal state" : null);
+            tel.PerfLimitPct is { } l ? $"speed limit {l:0}%" : "not a temperature", PeakMode ? "Worst heat level" : null);
         o[Region.Cpu] = CpuLit();
         if (tel.ZoneTempC is { } z)
         {
@@ -112,7 +127,7 @@ public sealed class ThermalXRay : Instrument
         o[Region.Power] = new Lit(D.Ice, 0.3, tel.OnAc ? "Plugged in" : "Battery",
             tel.BatterySaver ? "battery saver" : tel.PowerMode.ToLowerInvariant(), "Power");
         if (tel.HasBattery && tel.BatteryPct is { } b)
-            o[Region.Battery] = new Lit(D.Ice, 0, $"{b}%", tel.Charging ? "charging, no temperature" : tel.OnAc ? "plugged in, no temperature" : "no temperature sensor",
+            o[Region.Battery] = new Lit(D.Ice, 0, $"{b}%", tel.Charging ? "charging" : tel.OnAc ? "plugged in" : "in use",
                 "Battery level", FillLevel: b / 100.0);
         else
             o[Region.Battery] = new Lit(D.Ink2, 0, "None", "a plugged-in PC", "Battery", Dormant: true);
@@ -132,18 +147,18 @@ public sealed class ThermalXRay : Instrument
         {
             case RunPhase.Idle:
                 return tel.HasClocks
-                    ? new Lit(D.Teal, 0.15, clock, $"clock now, base {tel.BaseMhz / 1000:0.0} GHz", "Processor clock", Cores: new double[n])
+                    ? new Lit(D.Mint, 0.15, clock, $"clock now, base {tel.BaseMhz / 1000:0.0} GHz", "Processor clock", Cores: new double[n])
                     : new Lit(D.Ink2, 0, "Idle", "run a test to light it", "Processor", Cores: new double[n], Dormant: true);
             case RunPhase.Cooldown:
                 return new Lit(D.Ice, 0, "Cooling", "no load yet", "Processor", Cores: new double[n], Dormant: true);
             case RunPhase.Warmup:
             case RunPhase.Calibration:
                 return new Lit(D.Gpu, 0.2, state.Phase == RunPhase.Warmup ? "Warming up" : "Measuring",
-                    clock.Length > 0 ? $"its starting speed · {clock}" : "its starting speed", "Processor", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
+                    clock.Length > 0 ? $"starting speed · {clock}" : "starting speed", "Processor", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
             default:
                 double cap = state.BaselineIps > 0 ? Math.Min(110, state.LiveIps / state.BaselineIps * 100) : 100;
                 return new Lit(Ramp.ForCapacity(cap), Math.Clamp((100 - cap) / 55, 0, 1), $"{cap:0}%",
-                    clock.Length > 0 ? $"of its starting speed · {clock}" : "of its starting speed", "Processor speed", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
+                    clock.Length > 0 ? $"of its start · {clock}" : "of starting speed", "Processor speed", Cores: state.WorkerRatios, ActiveCores: activeWorkers);
         }
     }
 
@@ -152,14 +167,14 @@ public sealed class ThermalXRay : Instrument
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1), new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), 18, 18);
+        Panel(dc, w, h);
         var lit = LitRegions();
         int reporting = lit.Values.Count(l => !l.Dormant);
 
         // header
-        dc.DrawText("Inside the PC", 15, D.Ink0, new Point(16, 14), w: Forge.W.Bold, display: true);
-        dc.DrawText($"{reporting} of {Nodes.Length} parts report to Windows", 12, reporting >= 3 ? D.Teal : D.Ink1, new Point(16, 34));
-        peakChip = DrawChip(dc, "Worst", PeakMode, w - 16, HasRunData);
+        dc.DrawText($"Inside the {ShareLinks.Device}", 17, D.Ink0, new Point(Pad, Pad - 2), w: Forge.W.Bold, display: true);
+        dc.DrawText($"{reporting} of {Nodes.Length} parts report to Windows", 14, reporting >= 3 ? D.Teal : D.Ink1, new Point(Pad, Pad + 22));
+        peakChip = DrawChip(dc, "Worst", PeakMode, w - Pad, HasRunData);
         liveChip = DrawChip(dc, "Live", !PeakMode, peakChip.X - 6, true);
 
         var body = new Rect((w - BodyW) / 2, HeaderH + Pad, BodyW, BodyH);
@@ -174,40 +189,44 @@ public sealed class ThermalXRay : Instrument
             double x = node.Left ? gutter - 10 : w - gutter + 10;
             double ax = node.Left ? 1 : 0;
             bool live = l != null && !l.Dormant;
-            dc.DrawText(l?.Label ?? node.Label, 11, live ? D.Ink1 : D.Ink2, new Point(x, cy - 18), ax, 0, Forge.W.Medium, display: true);
+            double room = gutter - 10 - Pad / 2;
+            void Text(string s, double size, Color c, double y, Forge.W weight, bool big = false)
+            {
+                var t = big ? Forge.Text(s, size, c, weight, display: true) : Forge.Text(s, size, c, weight);
+                t.MaxTextWidth = room;
+                t.TextAlignment = node.Left ? TextAlignment.Right : TextAlignment.Left;
+                dc.DrawText(t, new Point(node.Left ? x - room : x, y));
+            }
+            Text(l?.Label ?? node.Label, 13, D.Ink1, cy - 30, Forge.W.Medium);
             if (l != null)
             {
-                dc.DrawText(l.Value, l.Value.Length > 8 ? 12 : 15, l.Dormant ? D.Ink1 : l.Color, new Point(x, cy - 3), ax, 0, Forge.W.Bold);
-                if (l.Caption.Length > 0) dc.DrawText(l.Caption, 10, D.Ink2, new Point(x, cy + 14), ax, 0);
+                Text(l.Value, l.Value.Length > 8 ? 14 : 17, l.Dormant ? D.Ink1 : D.Readable(l.Color), cy - (l.Value.Length > 8 ? 13 : 15), Forge.W.Bold, true);
+                if (l.Caption.Length > 0) Text(l.Caption, 13, D.Ink1, cy + 5, Forge.W.Regular);
             }
-            else
-            {
-                dc.DrawText("no sensor", 11, D.Ink2.WithAlpha(0.75), new Point(x, cy - 2), ax, 0);
-            }
+            else Text("no sensor", 13, D.Ink2, cy - 13, Forge.W.Regular);
         }
 
         // footer: the ramp, and what the lights are
         double fy = body.Bottom + Pad + 6;
-        dc.DrawText("cool", 10, D.Ink2, new Point(16, fy), 0, 0.5);
+        dc.DrawText("Cool", 13, D.Ink1, new Point(Pad, fy), 0, 0.5);
         var ramp = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
         foreach (var t in new[] { 0, 0.25, 0.5, 0.68, 0.85, 1.0 }) ramp.GradientStops.Add(new GradientStop(Ramp.At(t), t));
-        dc.DrawRoundedRectangle(ramp, null, new Rect(50, fy - 2, w - 110, 4), 2, 2);
-        dc.DrawText("slowed", 10, D.Ink2, new Point(w - 16, fy), 1, 0.5);
-        var note = Forge.Text("Windows gives apps no CPU or GPU temperatures. Lit regions show what it does publish: the firmware's " +
-            "limits (the thermal state), each core's clock and the work it delivers, ACPI zones where the PC has them, memory and power. " +
-            "Nothing is estimated. Hatched: no readable sensor.", 11, D.Ink2);
-        note.MaxTextWidth = w - 32;
-        dc.DrawText(note, new Point(16, fy + 12));
-        if (PeakMode) dc.DrawText("The worst of the run. Click Live to go back.", 11, D.Teal, new Point(16, h - 20), w: Forge.W.Medium);
+        double from = Pad + Forge.Text("Cool", 13, D.Ink1).Width + 12, to = w - Pad - Forge.Text("Slowed", 13, D.Ink1).Width - 12;
+        if (to > from) dc.DrawRoundedRectangle(ramp, null, new Rect(from, fy - 3, to - from, 6), 3, 3);
+        dc.DrawText("Slowed", 13, D.Ink1, new Point(w - Pad, fy), 1, 0.5);
+        var note = Wrapped(Note, 13, D.Ink1, w - 2 * Pad);
+        dc.DrawText(note, new Point(Pad, fy + 16));
+        if (PeakMode) dc.DrawText("The worst moment of the run. Click Live to go back.", 13, D.Teal, new Point(Pad, fy + 20 + note.Height), w: Forge.W.Medium);
     }
 
     private static Rect DrawChip(DrawingContext dc, string text, bool selected, double right, bool enabled)
     {
-        var tint = (selected ? D.Teal : D.Ink1).WithAlpha(enabled ? 1 : 0.4);
-        var t = Forge.Text(text, 11, tint, Forge.W.Medium);
-        var r = new Rect(right - t.Width - 22, 14, t.Width + 22, 24);
-        dc.DrawRoundedRectangle(selected ? D.Teal.WithAlpha(0.12).Brush() : null, (selected ? D.Teal.WithAlpha(0.4) : D.Hair2).Pen(1), r, 12, 12);
-        dc.DrawText(text, 11, tint, new Point(r.X + r.Width / 2, r.Y + r.Height / 2), 0.5, 0.5, Forge.W.Medium);
+        // the chosen one white on ink, as every filter
+        var tint = selected ? D.OnInk : enabled ? D.Ink0 : D.Ink2;
+        var t = Forge.Text(text, 14, tint, Forge.W.Medium);
+        var r = new Rect(right - t.Width - 26, Pad - 2, t.Width + 26, 32);
+        dc.DrawRoundedRectangle((selected ? D.Ink0 : D.Interact).Brush(), null, r, 16, 16);
+        dc.DrawText(text, 14, tint, new Point(r.X + r.Width / 2, r.Y + r.Height / 2), 0.5, 0.5, Forge.W.Medium);
         return r;
     }
 
@@ -215,8 +234,7 @@ public sealed class ThermalXRay : Instrument
     {
         var bodyGeo = new RectangleGeometry(b, b.Width * 0.06, b.Width * 0.06);
         bodyGeo.Freeze();
-        var glass = new LinearGradientBrush(D.Raised.WithAlpha(0.75), D.Surface.WithAlpha(0.95), 90);
-        dc.DrawGeometry(glass, null, bodyGeo);
+        dc.DrawGeometry(D.Inset.Brush(), null, bodyGeo);
 
         // traces under the parts
         var trace = D.Ink2.WithAlpha(0.18).Pen(0.8);
@@ -278,10 +296,10 @@ public sealed class ThermalXRay : Instrument
             dc.PushClip(bodyGeo);
             var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
             g.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
-            g.GradientStops.Add(new GradientStop(D.Teal.WithAlpha(0.10), 0.5));
-            g.GradientStops.Add(new GradientStop(D.Teal.WithAlpha(0.32), 1));
+            g.GradientStops.Add(new GradientStop(D.Mint.WithAlpha(0.08), 0.5));
+            g.GradientStops.Add(new GradientStop(D.Mint.WithAlpha(0.22), 1));
             dc.DrawRectangle(g, null, new Rect(b.X, y - band, b.Width, band));
-            dc.DrawLine(D.Teal.WithAlpha(0.7).Pen(1), new Point(b.X, y), new Point(b.Right, y));
+            dc.DrawLine(D.Mint.WithAlpha(0.7).Pen(1), new Point(b.X, y), new Point(b.Right, y));
             dc.Pop();
         }
     }

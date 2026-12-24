@@ -78,8 +78,8 @@ public sealed record ShowcaseRun
     {
         get
         {
-            var tiles = new List<(string, string, Color?)> { ("Stability", $"{Capacity.F(1)}%", Ramp.ForCapacity(Capacity)) };
-            if (SlowdownSec is { } s) tiles.Add(("First slowdown", StressSlowdown.Clock(s), D.Amber));
+            var tiles = new List<(string, string, Color?)> { ("Stability", $"{Capacity.F(1)}%", RampStage.ForCapacity(Capacity)) };
+            if (SlowdownSec is { } s) tiles.Add(("First slowdown", StressSlowdown.Clock(s), Stage.Amber));
             else if (CurveSeconds >= 70) tiles.Add(("First slowdown", "None", null));
             tiles.Add(("Length", $"{Minutes} min", null));
             return tiles;
@@ -166,7 +166,7 @@ public static class RunArt
 {
     public static FormattedText Text(string s, double size, Color color, Forge.W w, bool display, double ppd, double maxWidth = 0, int maxLines = 0)
     {
-        var (family, weight) = display ? Forge.Display(w >= Forge.W.Bold) : Forge.Mono(w);
+        var (family, weight) = display ? Forge.Display(w >= Forge.W.Bold) : Forge.PictureMono(w);
         var t = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal),
             size, color.Brush(), ppd);
         // too long: cut between words ("…"), never inside one; a single token (a link) can only be cut inside
@@ -218,7 +218,7 @@ public static class RunArt
     /// <summary>The brand: the app's mark ([size] square, rounded) and "ThermoHammer" beside it, top-left at ([x], [y]). Returns the width.</summary>
     public static double Brand(DrawingContext dc, double x, double y, double size, double ppd, double ax = 0)
     {
-        var name = Text("ThermoHammer", size * 0.6, D.Ink0, Forge.W.Bold, true, ppd);
+        var name = Text("ThermoHammer", size * 0.6, Stage.Ink0, Forge.W.Bold, true, ppd);
         double gap = size * 0.32, width = size + gap + name.WidthIncludingTrailingWhitespace;
         double left = x - width * ax;
         if (icon.Value is { } img)
@@ -227,7 +227,7 @@ public static class RunArt
             dc.DrawImage(img, new Rect(left, y, size, size));
             dc.Pop();
         }
-        else dc.DrawRoundedRectangle(D.Teal.Brush(), null, new Rect(left, y, size, size), size * 0.22, size * 0.22);
+        else dc.DrawRoundedRectangle(Stage.Teal.Brush(), null, new Rect(left, y, size, size), size * 0.22, size * 0.22);
         dc.DrawText(name, new Point(left + size + gap, y + (size - name.Height) / 2));
         return width;
     }
@@ -251,7 +251,7 @@ public static class RunArt
         var t = Text(text, size, color, Forge.W.Medium, false, ppd);
         double h = size * 1.9, w = t.WidthIncludingTrailingWhitespace + size * 1.6;
         var r = new Rect(right - w, y, w, h);
-        dc.DrawRoundedRectangle(null, D.Hair2.Pen(Math.Max(1, size / 12)), r, h / 2, h / 2);
+        dc.DrawRoundedRectangle(null, Stage.Hair2.Pen(Math.Max(1, size / 12)), r, h / 2, h / 2);
         dc.DrawText(t, new Point(r.X + size * 0.8, y + (h - t.Height) / 2));
         return w;
     }
@@ -265,21 +265,21 @@ public static class RunArt
         if (sections.Count == 0) return;
         double top = Math.Max(2 * BenchmarkScore.RefPoints, sections.Max(s => s.Score));
         double row = area.Height / sections.Count, bar = Math.Max(4, size * 0.34);
-        double nameW = SectionScores.Keys.Max(k => Text(D.SectionName(k), size, D.Ink1, Forge.W.Medium, true, ppd).WidthIncludingTrailingWhitespace) + size * 0.9;
-        double valueW = Text("88,888", size, D.Ink0, Forge.W.Bold, false, ppd).Width + size * 0.9;
+        double nameW = SectionScores.Keys.Max(k => Text(D.SectionName(k), size, Stage.Ink1, Forge.W.Medium, true, ppd).WidthIncludingTrailingWhitespace) + size * 0.9;
+        double valueW = Text("88,888", size, Stage.Ink0, Forge.W.Bold, false, ppd).Width + size * 0.9;
         double trackX = area.X + nameW, trackW = Math.Max(10, area.Width - nameW - valueW);
         double refX = trackX + Math.Clamp(BenchmarkScore.RefPoints / top, 0, 1) * trackW;
         for (int i = 0; i < sections.Count; i++)
         {
             var (key, score) = sections[i];
-            var c = D.Section(key);
+            var c = Stage.Section(key);
             double mid = area.Y + row * (i + 0.5), baseline = mid + size * 0.34;
-            Draw(dc, Text(D.SectionName(key), size, D.Ink1, Forge.W.Medium, true, ppd), area.X, baseline);
-            dc.DrawRoundedRectangle(D.Ink0.WithAlpha(0.07).Brush(), null, new Rect(trackX, mid - bar / 2, trackW, bar), bar / 2, bar / 2);
+            Draw(dc, Text(D.SectionName(key), size, Stage.Ink1, Forge.W.Medium, true, ppd), area.X, baseline);
+            dc.DrawRoundedRectangle(Stage.Ink0.WithAlpha(0.07).Brush(), null, new Rect(trackX, mid - bar / 2, trackW, bar), bar / 2, bar / 2);
             double len = Math.Clamp(score / top, 0, 1) * trackW;
             if (len > 0) dc.DrawRoundedRectangle(c.Brush(), null, new Rect(trackX, mid - bar / 2, Math.Max(bar, len), bar), bar / 2, bar / 2);
-            dc.DrawLine(D.Ink1.WithAlpha(0.5).Pen(Math.Max(1, size / 16)), new Point(refX, mid - bar * 1.1), new Point(refX, mid + bar * 1.1));
-            Draw(dc, Text(ShareLinks.Points(score), size, D.Ink0, Forge.W.Bold, false, ppd), area.Right, baseline, 1);
+            dc.DrawLine(Stage.Ink1.WithAlpha(0.5).Pen(Math.Max(1, size / 16)), new Point(refX, mid - bar * 1.1), new Point(refX, mid + bar * 1.1));
+            Draw(dc, Text(ShareLinks.Points(score), size, Stage.Ink0, Forge.W.Bold, false, ppd), area.Right, baseline, 1);
         }
     }
 
@@ -288,56 +288,59 @@ public static class RunArt
     /// [endSec] (at least every line's last point: each whole curve is drawn), the first slowdown dashed. One line: teal with a fill and the
     /// slowdown labelled; more: each in its colour. [size] scales text and lines (1 = 11 px labels, as on screen).
     /// </summary>
-    public static void SpeedCurve(DrawingContext dc, Rect area, IReadOnlyList<CurveLine> lines, double endSec, double size, double ppd)
+    public static void SpeedCurve(DrawingContext dc, Rect area, IReadOnlyList<CurveLine> lines, double endSec, double size, double ppd, bool light = false)
     {
         if (area.Width < 60 * size || area.Height < 40 * size) return;
-        double label = 11 * size;
+        // on a light screen: the screen's own type and colours, 13 px labels; on the dark pictures the stage's
+        double label = (light ? 13 : 11) * size;
+        var (ink, quiet, line, amber) = light ? (D.Ink1, D.Ink1, D.Divider, D.Amber) : (Stage.Ink1, Stage.Ink2, Stage.Divider, Stage.Amber);
+        FormattedText Label(string s, Color c, Forge.W w = Forge.W.Regular) => light ? Forge.Text(s, label, c, w) : Text(s, label, c, w, false, ppd);
         var all = lines.SelectMany(l => l.Points).ToList();
         double end = Math.Max(60, Math.Max(endSec, lines.Where(l => l.Points.Count > 0).Select(l => l.Points[^1].Sec).DefaultIfEmpty(0).Max()));
         double yLo = Math.Min(50, all.Count > 0 ? Math.Floor(all.Min(c => c.Pct) / 25) * 25 : 50);
         double yHi = Math.Max(100, all.Count > 0 ? all.Max(c => c.Pct) : 100);
-        double left = area.X + Text("100%", label, D.Ink2, Forge.W.Regular, false, ppd).Width + 10 * size;
-        double right = area.Right - 10 * size, top = area.Y + 20 * size, bottom = area.Bottom - 24 * size;
+        double left = area.X + Label("100%", quiet).Width + 10 * size;
+        double right = area.Right - 10 * size, top = area.Y + (light ? 24 : 20) * size, bottom = area.Bottom - (light ? 28 : 24) * size;
         double Y(double v) => top + (bottom - top) * (1 - (v - yLo) / Math.Max(1, yHi - yLo));
         double X(double s) => left + (right - left) * Math.Clamp(s / end, 0, 1);
-        var grid = D.Divider.Pen(Math.Max(1, size));
+        var grid = line.Pen(Math.Max(1, size));
         for (double v = yLo; v <= 100.01; v += 25)
         {
             double y = Y(v);
-            dc.DrawLine(v == 100 ? D.Ink1.WithAlpha(0.35).Pen(Math.Max(1, size), new DashStyle([4, 4], 0)) : grid, new Point(left, y), new Point(right, y));
-            Draw(dc, Text($"{v:0}%", label, D.Ink2, Forge.W.Regular, false, ppd), left - 8 * size, y + label * 0.35, 1);
+            dc.DrawLine(v == 100 ? ink.WithAlpha(0.35).Pen(Math.Max(1, size), new DashStyle([4, 4], 0)) : grid, new Point(left, y), new Point(right, y));
+            Draw(dc, Label($"{v:0}%", quiet), left - 8 * size, y + label * 0.35, 1);
         }
         int minutes = Math.Max(1, (int)Math.Ceiling(end / 60 - 0.01));
         int step = minutes <= 6 ? 1 : minutes <= 15 ? 5 : 10;
         double timeBase = area.Bottom - 4 * size;
         for (int m = 0; m <= minutes; m += step)
-            Draw(dc, Text(m == minutes ? $"{m} min" : $"{m}", label, D.Ink2, Forge.W.Regular, false, ppd), X(m * 60), timeBase,
+            Draw(dc, Label(m == minutes ? $"{m} min" : $"{m}", quiet), X(m * 60), timeBase,
                 m == 0 ? 0 : m == minutes ? 1 : 0.5);
         if (minutes % step != 0)
-            Draw(dc, Text($"{minutes} min", label, D.Ink2, Forge.W.Regular, false, ppd), X(minutes * 60), timeBase, 1);
+            Draw(dc, Label($"{minutes} min", quiet), X(minutes * 60), timeBase, 1);
         bool single = lines.Count == 1;
         foreach (var l in lines)
         {
             if (l.SlowdownSec is not { } s) continue;
             double x = X(s);
-            var c = single ? D.Amber : l.Color;
+            var c = single ? amber : l.Color;
             dc.DrawLine(c.WithAlpha(0.8).Pen(Math.Max(1, 1.5 * size), new DashStyle([3, 3], 0)), new Point(x, top - 4 * size), new Point(x, bottom));
             if (single)
-                Draw(dc, Text($"first slowdown {StressSlowdown.Clock(s)}", label, D.Amber, Forge.W.Medium, false, ppd), Math.Min(x + 4 * size, right),
-                    area.Y + label, x > right - 140 * size ? 1 : 0);
+                Draw(dc, Label($"{(light ? "First" : "first")} slowdown {StressSlowdown.Clock(s)}", amber, Forge.W.Medium), Math.Min(x + 4 * size, right),
+                    area.Y + label, x > right - (light ? 160 : 140) * size ? 1 : 0);
         }
         foreach (var l in lines)
         {
             var pts = l.Points;
             if (pts.Count == 0) continue;
-            var line = new StreamGeometry();
-            using (var c = line.Open())
+            var path = new StreamGeometry();
+            using (var c = path.Open())
             {
                 c.BeginFigure(new Point(X(pts[0].Sec), Y(pts[0].Pct)), false, false);
                 if (pts.Count == 1) c.LineTo(new Point(X(pts[0].Sec) + 2 * size, Y(pts[0].Pct)), true, true);
                 foreach (var p in pts.Skip(1)) c.LineTo(new Point(X(p.Sec), Y(p.Pct)), true, true);
             }
-            line.Freeze();
+            path.Freeze();
             if (single && pts.Count > 1)
             {
                 var fill = new StreamGeometry();
@@ -348,11 +351,11 @@ public static class RunArt
                     c.LineTo(new Point(X(pts[^1].Sec), bottom), true, true);
                 }
                 fill.Freeze();
-                dc.DrawGeometry(new LinearGradientBrush(l.Color.WithAlpha(0.22), l.Color.WithAlpha(0), 90), null, fill);
+                dc.DrawGeometry(new LinearGradientBrush(l.Color.WithAlpha(light ? 0.14 : 0.22), l.Color.WithAlpha(0), 90), null, fill);
             }
-            var pen = new Pen(l.Color.Brush(), Math.Max(1.5, 2 * size)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var pen = new Pen(l.Color.Brush(), Math.Max(1.5, (light ? 2.5 : 2) * size)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
-            dc.DrawGeometry(null, pen, line);
+            dc.DrawGeometry(null, pen, path);
         }
     }
 
@@ -365,10 +368,10 @@ public static class RunArt
         {
             var (label, value, color) = tiles[i];
             var box = new Rect(area.X + i * (w + gap), area.Y, w, area.Height);
-            dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(Math.Max(1, size / 22)), box, r, r);
+            dc.DrawRoundedRectangle(Stage.Surface.Brush(), Stage.Hair.Pen(Math.Max(1, size / 22)), box, r, r);
             double pad = size * 0.75;
-            Eyebrow(dc, label, size * 0.5, D.Ink2, box.X + pad, box.Y + pad + size * 0.45, ppd);
-            var v = Fit(value, size * 1.25, color ?? D.Ink0, Forge.W.Bold, false, box.Width - 2 * pad, ppd);
+            Eyebrow(dc, label, size * 0.5, Stage.Ink2, box.X + pad, box.Y + pad + size * 0.45, ppd);
+            var v = Fit(value, size * 1.25, color ?? Stage.Ink0, Forge.W.Bold, false, box.Width - 2 * pad, ppd);
             Draw(dc, v, box.X + pad, box.Bottom - pad - size * 0.1);
         }
     }

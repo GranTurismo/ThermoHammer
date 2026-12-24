@@ -44,7 +44,7 @@ public sealed class WebStage : Grid
     private CoreWebView2Environment? env;
     private string? page;
     private int generation;
-    private readonly TextBlock note = Ui.Text("", 10, Forge.Ink1, align: TextAlignment.Center);
+    private readonly TextBlock note = Ui.Text("", 10, Stage.Ink1, align: TextAlignment.Center);
 
     public WebStage(BenchmarkEngine engine)
     {
@@ -290,20 +290,20 @@ public sealed class VideoStageView : BgraFrameView
         dc.DrawRoundedRectangle(Color.FromArgb(158, 6, 9, 11).Brush(), null, r, 10, 10);
         double y = r.Y + 9;
         dc.DrawText("▶", 8, Accent, new Point(r.X + 12, y), w: Forge.W.Bold);
-        dc.DrawText($"{Tc(o.PositionS)} / {Tc(o.DurationS)}", 8, Forge.Ink0, new Point(r.X + 28, y), w: Forge.W.Bold);
+        dc.DrawText($"{Tc(o.PositionS)} / {Tc(o.DurationS)}", 8, Stage.Ink0, new Point(r.X + 28, y), w: Forge.W.Bold);
         string speed = o.Speed > 0 ? $"×{o.Speed:0.0} REAL TIME" : "×— REAL TIME";
-        var sp = Forge.Text(speed, 8, Forge.Bg, Forge.W.Bold);
+        var sp = Forge.Text(speed, 8, Stage.Bg, Forge.W.Bold);
         double right = r.Right - 12;
         var pill = new Rect(right - sp.WidthIncludingTrailingWhitespace - 12, y - 3, sp.WidthIncludingTrailingWhitespace + 12, sp.Height + 6);
         dc.DrawRoundedRectangle(Accent.Brush(), null, pill, 5, 5);
         dc.DrawText(sp, new Point(pill.X + 6, pill.Y + 3));
-        dc.DrawText($"{o.Mbps} MBPS", 8, Forge.Ink1, new Point(pill.X - 10, y), 1, 0, Forge.W.Bold);
-        var fmt = Forge.Text($"{o.Format}", 8, Forge.Ink1, Forge.W.Bold);
+        dc.DrawText($"{o.Mbps} MBPS", 8, Stage.Ink1, new Point(pill.X - 10, y), 1, 0, Forge.W.Bold);
+        var fmt = Forge.Text($"{o.Format}", 8, Stage.Ink1, Forge.W.Bold);
         dc.DrawText(fmt, new Point(pill.X - 10 - 70 - fmt.WidthIncludingTrailingWhitespace, y));
         double track = r.Width - 24, f = o.DurationS > 0 ? Math.Clamp(o.PositionS / o.DurationS, 0, 1) : 0, ty = r.Bottom - 14;
-        dc.DrawRoundedRectangle(Forge.Ink2.WithAlpha(0.35).Brush(), null, new Rect(r.X + 12, ty - 1.5, track, 3), 1.5, 1.5);
+        dc.DrawRoundedRectangle(Stage.Ink2.WithAlpha(0.35).Brush(), null, new Rect(r.X + 12, ty - 1.5, track, 3), 1.5, 1.5);
         dc.DrawRoundedRectangle(Accent.Brush(), null, new Rect(r.X + 12, ty - 1.5, track * f, 3), 1.5, 1.5);
-        dc.DrawEllipse(Forge.Ink0.Brush(), null, new Point(r.X + 12 + track * f, ty), 4.5, 4.5);
+        dc.DrawEllipse(Stage.Ink0.Brush(), null, new Point(r.X + 12 + track * f, ty), 4.5, 4.5);
     }
 }
 
@@ -320,38 +320,38 @@ public sealed class ExportDialog : Instrument
     protected override void OnRender(DrawingContext dc)
     {
         var r = new Rect(0, 0, ActualWidth, ActualHeight);
-        dc.DrawRoundedRectangle(Forge.Surface.WithAlpha(0.94).Brush(), Accent.WithAlpha(0.35).Pen(1), r, 14, 14);
+        dc.DrawRoundedRectangle(Stage.Surface.WithAlpha(0.94).Brush(), Accent.WithAlpha(0.35).Pen(1), r, 14, 14);
         if (stage is not { } st) return;
         var j = st.Job;
         double x = 16, w = r.Width - 32, y = 13;
         int active = Math.Max(0, st.Queue.FindIndex(q => q.Job == j));
         bool ok = st.Step is "ENCODING" or "FINISHING THE FILE" or "CHECKING QUALITY";
         dc.DrawText($"⤓ EXPORTING  {active + 1} OF {st.Queue.Count}", 8, Accent, new Point(x, y), w: Forge.W.Bold, tracking: 1);
-        var sp = Forge.Text(st.SpeedText, 8, Forge.Bg, Forge.W.Bold);
+        var sp = Forge.Text(st.SpeedText, 8, Stage.Bg, Forge.W.Bold);
         var pill = new Rect(x + w - sp.WidthIncludingTrailingWhitespace - 12, y - 3, sp.WidthIncludingTrailingWhitespace + 12, sp.Height + 6);
         dc.DrawRoundedRectangle(Accent.Brush(), null, pill, 5, 5);
         dc.DrawText(sp, new Point(pill.X + 6, pill.Y + 3));
         y += 24;
-        dc.DrawText(j.FileName(), 12, Forge.Ink0, new Point(x, y), w: Forge.W.Black);
+        dc.DrawText(j.FileName(), 12, Stage.Ink0, new Point(x, y), w: Forge.W.Black);
         y += 20;
-        dc.DrawText($"{j.Label()} · {j.Width()}×{j.Height()} · {j.Fps()} FPS · {j.Mbps()} MBPS · {(st.Hardware ? "HARDWARE" : "SOFTWARE")}", 8, Forge.Ink1, new Point(x, y));
+        dc.DrawText($"{j.Label()} · {j.Width()}×{j.Height()} · {j.Fps()} FPS · {j.Mbps()} MBPS · {(st.Hardware ? "HARDWARE" : "SOFTWARE")}", 8, Stage.Ink1, new Point(x, y));
         y += 22;
         double barW = w - 56;
-        dc.DrawRoundedRectangle(Forge.Ink2.WithAlpha(0.3).Brush(), null, new Rect(x, y, barW, 11), 5.5, 5.5);
+        dc.DrawRoundedRectangle(Stage.Ink2.WithAlpha(0.3).Brush(), null, new Rect(x, y, barW, 11), 5.5, 5.5);
         if (st.Progress > 0.001)
             dc.DrawRoundedRectangle(new LinearGradientBrush(Accent.WithAlpha(0.7), Accent, 0), null, new Rect(x, y, Math.Max(11, barW * st.Progress), 11), 5.5, 5.5);
-        dc.DrawText($"{(int)(st.Progress * 100)}%", 15, Forge.Ink0, new Point(x + w, y - 3), 1, 0, Forge.W.Black);
+        dc.DrawText($"{(int)(st.Progress * 100)}%", 15, Stage.Ink0, new Point(x + w, y - 3), 1, 0, Forge.W.Black);
         y += 22;
-        dc.DrawText($"{st.FramesDone} / {j.Frames()} FRAMES · {st.ElapsedS:0.0} S · {st.TimeLeftText}{st.Step}", 8, ok ? Forge.Ink1 : Ramp.At(0.85), new Point(x, y));
+        dc.DrawText($"{st.FramesDone} / {j.Frames()} FRAMES · {st.ElapsedS:0.0} S · {st.TimeLeftText}{st.Step}", 8, ok ? Stage.Ink1 : RampStage.At(0.85), new Point(x, y));
         y += 22;
-        dc.DrawLine(Forge.Hairline.Pen(1), new Point(x, y), new Point(x + w, y));
+        dc.DrawLine(Stage.Hairline.Pen(1), new Point(x, y), new Point(x + w, y));
         y += 9;
         double colW = w / Math.Max(1, st.Queue.Count);
         for (int i = 0; i < st.Queue.Count; i++)
         {
             var item = st.Queue[i];
             string mark = item.State switch { ExportStage.State.Done => "✓", ExportStage.State.Active => "●", ExportStage.State.Skipped => "✗", _ => "○" };
-            var color = item.State switch { ExportStage.State.Done => Accent, ExportStage.State.Active => Forge.Ink0, ExportStage.State.Skipped => Ramp.At(0.85), _ => Forge.Ink2 };
+            var color = item.State switch { ExportStage.State.Done => Accent, ExportStage.State.Active => Stage.Ink0, ExportStage.State.Skipped => RampStage.At(0.85), _ => Stage.Ink2 };
             dc.DrawText($"{mark} {item.Job.Res()} {item.Job.Label()}", 8, color, new Point(x + i * colW, y), w: Forge.W.Bold);
             string sub = item.State switch
             {
@@ -359,7 +359,7 @@ public sealed class ExportDialog : Instrument
                 ExportStage.State.Active => st.Fps > 0 ? $"{st.Fps:0} FPS" : "…",
                 ExportStage.State.Skipped => "0 POINTS", _ => "QUEUED",
             };
-            dc.DrawText(sub, 7, Forge.Ink2, new Point(x + i * colW, y + 13));
+            dc.DrawText(sub, 7, Stage.Ink2, new Point(x + i * colW, y + 13));
         }
     }
 }

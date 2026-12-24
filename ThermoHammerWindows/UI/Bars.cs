@@ -8,14 +8,14 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE REDESIGN'S BARS AND CHARTS — the typical-range bar (the model's quartiles,
-// not a histogram: the server has quartiles), sections against a typical unit as
-// diverging bars, the run's five-part progress, the score over time and the
-// stress test's speed. Every one carries a text description for screen readers.
+// THE BARS AND CHARTS — the result's gauge (where a score falls among the same
+// model), the typical-range bar, sections against a typical unit with the
+// difference in words, the run's five-part progress, the score over time and the
+// heat test's speed. Every one carries a text description for screen readers.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// The typical-range bar: a track, the p25–p75 band in teal 35 % ([band]), a dashed median tick, and "You" (an ink0 line and label) at
+/// The typical-range bar: a track, the p25–p75 band in green ([band]), a dashed median tick, and "You" (an ink line under an ink pill) at
 /// the run's total, on a scale from min(total, p25) × 0.9 to max(total, best) × 1.02.
 /// </summary>
 public sealed class RangeBar : FrameworkElement
@@ -29,7 +29,7 @@ public sealed class RangeBar : FrameworkElement
     public RangeBar(int total, VerdictStats stats, bool band)
     {
         this.total = total; this.stats = stats; this.band = band;
-        Height = 52;
+        Height = 62;
         AutomationProperties.SetName(this, band
             ? $"Your run {total.N0()}; typical for this model {stats.P25.N0()} to {stats.P75.N0()}; median {stats.Median.N0()}"
             : $"Your run {total.N0()}; median of this model {stats.Median.N0()}");
@@ -41,123 +41,126 @@ public sealed class RangeBar : FrameworkElement
         if (w <= 0) return;
         var (lo, hi) = ResultVerdict.RangeScale(total, stats);
         double X(double v) => Math.Clamp((v - lo) / (hi - lo), 0, 1) * w;
-        double ty = 26, th = 10;
-        dc.DrawRoundedRectangle(Color.FromArgb(20, 255, 255, 255).Brush(), null, new Rect(0, ty, w, th), th / 2, th / 2);
+        double mid = 44, th = 10;
+        dc.DrawRoundedRectangle(D.Track.Brush(), null, new Rect(0, mid - th / 2, w, th), th / 2, th / 2);
         if (band)
-            dc.DrawRoundedRectangle(D.Teal.WithAlpha(0.35).Brush(), null, new Rect(X(stats.P25), ty, Math.Max(3, X(stats.P75) - X(stats.P25)), th), th / 2, th / 2);
-        var dash = new DashStyle([2, 2], 0);
+            dc.DrawRoundedRectangle(D.Mint.WithAlpha(0.45).Brush(), null, new Rect(X(stats.P25), mid - th / 2, Math.Max(3, X(stats.P75) - X(stats.P25)), th), th / 2, th / 2);
         double mx = Math.Round(X(stats.Median)) + 0.5;
-        dc.DrawLine(D.Ink1.Pen(1.5, dash), new Point(mx, ty - 6), new Point(mx, ty + th + 6));
-        double yx = Math.Round(X(total)) + 0.5;
-        dc.DrawLine(D.Ink0.Pen(2), new Point(yx, ty - 8), new Point(yx, ty + th + 8));
-        var ft = Forge.Text("You", 12, D.Ink0, Forge.W.Bold, display: true);
-        double lx = Math.Clamp(yx - ft.Width / 2, 0, Math.Max(0, w - ft.Width));
-        dc.DrawText(ft, new Point(lx, 2));
+        dc.DrawLine(D.Ink0.WithAlpha(0.45).Pen(1, new DashStyle([3, 3], 0)), new Point(mx, mid - 14), new Point(mx, mid + 14));
+        double yx = Math.Round(X(total));
+        dc.DrawLine(D.Ink0.Pen(2, cap: PenLineCap.Round), new Point(yx, 20), new Point(yx, mid + 14));
+        double lw = 44, lx = Math.Clamp(yx - lw / 2, 0, Math.Max(0, w - lw));
+        dc.DrawRoundedRectangle(D.Ink0.Brush(), null, new Rect(lx, 0, lw, 22), 11, 11);
+        dc.DrawText("You", 13, D.OnInk, new Point(lx + lw / 2, 11), 0.5, 0.5, Forge.W.Bold);
         _ = h;
     }
 }
 
-/// <summary>Sections against a typical unit of the model: teal to the right for faster, amber to the left for slower, the % beside.</summary>
+/// <summary>
+/// Sections as rows: the name over its points, a bar that leaves a centre line to the right (faster than a typical unit) or the left (slower),
+/// and the difference in words. Green when faster, grey for the few percent every unit varies by, amber from 10 % slower.
+/// </summary>
 public static class SectionBars
 {
+    /// <summary>"3% faster", "12% slower", "the same".</summary>
+    public static string Words(double pct)
+    {
+        string n = Math.Abs(pct).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        return pct > 0.05 ? $"{n}% faster" : pct < -0.05 ? $"{n}% slower" : "the same";
+    }
+
+    public static Color WordsColor(double pct) => pct > 0.05 ? D.Teal : pct <= -10 ? D.Amber : D.Ink1;
+    private static Color Fill(double pct) => pct > 0 ? D.Mint : pct <= -10 ? D.Amber : D.Ink2;
+
     /// <summary>One row per section that has a median: (key, this run's score, the model's median).</summary>
     public static FrameworkElement Diverging(IReadOnlyList<(string key, int score, int median)> rows)
     {
-        var diffs = rows.Select(r => (r.key, pct: ResultVerdict.SectionDiff(r.score, r.median) ?? 0)).ToList();
-        double scale = Math.Max(10, diffs.Count == 0 ? 10 : diffs.Max(d => Math.Abs(d.pct)));
-        var col = Ui.VStack(12);
-        foreach (var (key, pct) in diffs)
+        var col = Ui.VStack(0);
+        foreach (var (key, score, median) in rows)
         {
-            var color = pct >= 0 ? D.Teal : D.Amber;
-            string words = pct > 0 ? "faster" : pct < 0 ? "slower" : "the same";
-            var bar = new DiffBar(pct / scale, color) { Height = 12 };
-            AutomationProperties.SetName(bar, $"{D.SectionName(key)}: {Math.Abs(pct)}% {words} than a typical unit");
-            col.Children.Add(Line(key, bar, ResultVerdict.DiffText(pct), pct < 0 ? D.Amber : pct > 0 ? D.Teal : D.Ink1));
+            int pct = ResultVerdict.SectionDiff(score, median) ?? 0;
+            var bar = new DiffBar(pct / 25.0, Fill(pct));
+            AutomationProperties.SetName(bar, $"{D.SectionName(key)}: {Words(pct)} than a typical unit");
+            Add(col, Line(D.SectionName(key), $"{score.N0()} points", bar, 110, Words(pct), WordsColor(pct), false));
         }
         return col;
     }
 
-    /// <summary>Any changes in % as diverging bars: (label, dot colour, change, bold) — the update's Overall and sections on My PC.</summary>
-    public static FrameworkElement Percent(IReadOnlyList<(string label, Color dot, double pct, bool bold)> rows)
+    /// <summary>Any changes in % as the same rows: (label, change, bold) — the update's Overall and sections on My PC.</summary>
+    public static FrameworkElement Percent(IReadOnlyList<(string label, double pct, bool bold)> rows)
     {
-        double scale = Math.Max(5, rows.Count == 0 ? 5 : rows.Max(r => Math.Abs(r.pct)));
-        var col = Ui.VStack(12);
-        foreach (var (label, dot, pct, bold) in rows)
+        var col = Ui.VStack(0);
+        foreach (var (label, pct, bold) in rows)
         {
-            var color = pct >= 0 ? D.Teal : D.Amber;
-            var bar = new DiffBar(pct / scale, color) { Height = bold ? 14 : 12 };
-            string text = BenchmarkUpdateImpact.Pct(Math.Abs(pct));
-            string value = pct > 0.05 ? $"+{text}%" : pct < -0.05 ? $"−{text}%" : "0%";
-            AutomationProperties.SetName(bar, $"{label}: {value}");
-            col.Children.Add(Line(label, dot, bar, value, pct < -0.05 ? D.Amber : pct > 0.05 ? D.Teal : D.Ink1, bold));
+            var bar = new DiffBar(pct / 25.0, Fill(pct));
+            AutomationProperties.SetName(bar, $"{label}: {Words(pct)}");
+            Add(col, Line(label, null, bar, 110, Words(pct), WordsColor(pct), bold));
         }
         return col;
     }
 
-    /// <summary>The first of its model: each section as a plain bar against the 9,000-point reference.</summary>
+    /// <summary>Nothing to compare with: each section as a plain bar in its colour, the longest section (at least the 9,000 reference) the whole track.</summary>
     public static FrameworkElement Plain(IReadOnlyList<(string key, int score)> rows)
     {
-        double max = Math.Max(BenchmarkScore.RefPoints * 1.25, rows.Count == 0 ? 0 : rows.Max(r => r.score));
-        var col = Ui.VStack(12);
+        double max = FullBar(rows);
+        var col = Ui.VStack(0);
         foreach (var (key, score) in rows)
         {
-            var bar = new PlainBar(score / max, BenchmarkScore.RefPoints / max, D.Section(key)) { Height = 12 };
-            AutomationProperties.SetName(bar, $"{D.SectionName(key)}: {score.N0()} points; the reference is {BenchmarkScore.RefPoints.N0()}");
-            col.Children.Add(Line(key, bar, score.N0(), D.Ink0));
+            var bar = new PlainBar(score / max, D.Section(key));
+            AutomationProperties.SetName(bar, $"{D.SectionName(key)}: {score.N0()} points");
+            Add(col, Line(D.SectionName(key), $"{score.N0()} points", bar, 190, null, D.Ink0, false));
         }
         return col;
     }
 
-    private static FrameworkElement Line(string key, FrameworkElement bar, string value, Color valueColor) =>
-        Line(D.SectionName(key), D.Section(key), bar, value, valueColor, false);
+    /// <summary>What a full plain bar stands for.</summary>
+    public static int FullBar(IReadOnlyList<(string key, int score)> rows) => (int)Math.Max(BenchmarkScore.RefPoints, rows.Count == 0 ? 0 : rows.Max(r => r.score));
 
-    private static FrameworkElement Line(string label, Color dot, FrameworkElement bar, string value, Color valueColor, bool bold)
+    private static void Add(Flex col, UIElement row)
     {
-        var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-        g.ColumnDefinitions.Add(new ColumnDefinition());
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
-        var name = D.Row(8, D.Dot(dot), Ui.Text(label, 14, bold ? D.Ink0 : D.Ink1, bold ? Forge.W.Bold : Forge.W.Medium, display: true));
-        g.Children.Add(name);
-        bar.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(bar, 1);
-        g.Children.Add(bar);
-        var v = D.Mono(value, 14, valueColor, Forge.W.Bold, TextAlignment.Right);
-        v.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(v, 2);
-        g.Children.Add(v);
-        return g;
+        if (col.Children.Count > 0) col.Children.Add(Ui.Line(D.Divider));
+        col.Children.Add(row);
     }
 
-    /// <summary>[share] −1…1 of the half width from the centre line.</summary>
+    private static FrameworkElement Line(string label, string? under, FrameworkElement bar, double barWidth, string? value, Color valueColor, bool bold)
+    {
+        var words = Ui.VStack(1, D.Title(label, 17));
+        if (under != null) words.Children.Add(D.Mono(under, 14, D.Ink1, Forge.W.Regular));
+        words.VerticalAlignment = VerticalAlignment.Center;
+        bar.Width = barWidth;
+        bar.Height = 24;
+        var row = D.Row(12, words.Grow(), bar);
+        if (value != null) row.Children.Add(D.Mono(value, 15, valueColor, bold ? Forge.W.Black : Forge.W.Bold, TextAlignment.Right).Size(w: 98).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
+        row.MinHeight = 58;
+        row.Margin = new Thickness(0, 4, 0, 4);
+        return row;
+    }
+
+    /// <summary>[share] −1…1 of the half width from the centre line; a small difference still shows as a dot.</summary>
     private sealed class DiffBar(double share, Color color) : FrameworkElement
     {
         protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
 
         protected override void OnRender(DrawingContext dc)
         {
-            double w = ActualWidth, h = ActualHeight, c = Math.Round(w / 2) + 0.5;
-            dc.DrawRoundedRectangle(Color.FromArgb(12, 255, 255, 255).Brush(), null, new Rect(0, 0, w, h), h / 2, h / 2);
-            double len = Math.Abs(share) * (w / 2 - 2);
-            if (len >= 1)
-                dc.DrawRoundedRectangle(color.Brush(), null, share >= 0 ? new Rect(c, 1, len, h - 2) : new Rect(c - len, 1, len, h - 2), (h - 2) / 2, (h - 2) / 2);
-            dc.DrawLine(D.Ink2.Pen(1), new Point(c, -2), new Point(c, h + 2));
+            double w = ActualWidth, h = ActualHeight, c = w / 2, t = 8, gap = 3, room = c - gap;
+            dc.DrawRoundedRectangle(D.Hair2.Brush(), null, new Rect(c - 1, 2, 2, h - 4), 1, 1);
+            if (share == 0) return;
+            double len = Math.Clamp(Math.Abs(share) * room, t, room);
+            dc.DrawRoundedRectangle(color.Brush(), null, new Rect(share > 0 ? c + gap : c - gap - len, (h - t) / 2, len, t), t / 2, t / 2);
         }
     }
 
-    /// <summary>[fill] 0…1 of the width, with the reference tick at [reference].</summary>
-    private sealed class PlainBar(double fill, double reference, Color color) : FrameworkElement
+    /// <summary>[fill] 0…1 of the width.</summary>
+    private sealed class PlainBar(double fill, Color color) : FrameworkElement
     {
         protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
 
         protected override void OnRender(DrawingContext dc)
         {
-            double w = ActualWidth, h = ActualHeight;
-            dc.DrawRoundedRectangle(Color.FromArgb(12, 255, 255, 255).Brush(), null, new Rect(0, 0, w, h), h / 2, h / 2);
-            double len = Math.Clamp(fill, 0, 1) * w;
-            if (len >= 1) dc.DrawRoundedRectangle(color.Brush(), null, new Rect(0, 1, len, h - 2), (h - 2) / 2, (h - 2) / 2);
-            double rx = Math.Round(reference * w) + 0.5;
-            dc.DrawLine(D.Ink1.Pen(1.5, new DashStyle([2, 2], 0)), new Point(rx, -3), new Point(rx, h + 3));
+            double w = ActualWidth, h = ActualHeight, t = 8;
+            dc.DrawRoundedRectangle(D.Track.Brush(), null, new Rect(0, (h - t) / 2, w, t), t / 2, t / 2);
+            dc.DrawRoundedRectangle(color.Brush(), null, new Rect(0, (h - t) / 2, w * Math.Clamp(fill, 0.03, 1), t), t / 2, t / 2);
         }
     }
 }
@@ -194,7 +197,7 @@ public sealed class SegmentProgress : FrameworkElement
 }
 
 /// <summary>
-/// This PC's benchmark totals, one point per run, evenly spaced: a teal line through the runs on normal settings, hollow amber points for
+/// This PC's benchmark totals, one point per run, evenly spaced: a green line through the runs on normal settings, hollow amber points for
 /// runs made with power saving on, and a dashed amber marker where Windows' version changed, labelled with the new version.
 /// </summary>
 public sealed class TotalsChart : FrameworkElement
@@ -223,18 +226,18 @@ public sealed class TotalsChart : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight;
         if (points.Count == 0 || w < 60) return;
-        double left = 40, right = 12, top = 22, bottom = 26;
+        double left = 46, right = 12, top = 24, bottom = 28;
         int hi = points.Max(p => p.Total), lo = points.Min(p => p.Total);
         double span = Math.Max(1, hi - lo), pad = span * 0.15 + (hi == lo ? hi * 0.05 : 0);
         double yLo = Math.Max(0, lo - pad), yHi = hi + pad;
         double Y(double v) => top + (h - top - bottom) * (1 - (v - yLo) / (yHi - yLo));
         double X(int i) => points.Count == 1 ? (left + w - right) / 2 : left + (w - left - right) * i / (points.Count - 1);
-        var grid = Color.FromArgb(15, 255, 255, 255).Pen(1);
+        var grid = D.Divider.Pen(1);
         for (int g = 0; g <= 2; g++)
         {
             double v = yLo + (yHi - yLo) * g / 2, y = Math.Round(Y(v)) + 0.5;
             dc.DrawLine(grid, new Point(left, y), new Point(w - right, y));
-            dc.DrawText(K(v), 11, D.Ink2, new Point(left - 8, y), 1, 0.5);
+            dc.DrawText(K(v), 13, D.Ink1, new Point(left - 8, y), 1, 0.5);
         }
         // where Windows changed: between the two runs, labelled with the new version
         var dash = D.Amber.WithAlpha(0.8).Pen(1.5, new DashStyle([3, 3], 0));
@@ -243,7 +246,7 @@ public sealed class TotalsChart : FrameworkElement
             if (!OsChanged(i)) continue;
             double x = Math.Round((X(i - 1) + X(i)) / 2) + 0.5;
             dc.DrawLine(dash, new Point(x, top - 4), new Point(x, h - bottom));
-            dc.DrawText($"Windows {points[i].Os}", 11, D.Amber, new Point(Math.Min(x + 4, w - 4), 2), x + 4 > w - 120 ? 1 : 0, 0, Forge.W.Medium);
+            dc.DrawText($"Windows {points[i].Os}", 13, D.Amber, new Point(Math.Min(x + 4, w - 4), 2), x + 4 > w - 140 ? 1 : 0, 0, Forge.W.Medium);
         }
         // the line through the normal runs
         var normal = Enumerable.Range(0, points.Count).Where(i => !points[i].PowerSaving).ToList();
@@ -256,15 +259,15 @@ public sealed class TotalsChart : FrameworkElement
                 foreach (int i in normal.Skip(1)) c.LineTo(new Point(X(i), Y(points[i].Total)), true, true);
             }
             path.Freeze();
-            var pen = new Pen(D.Teal.Brush(), 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var pen = new Pen(D.Mint.Brush(), 2.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
             dc.DrawGeometry(null, pen, path);
         }
         for (int i = 0; i < points.Count; i++)
         {
             var c = new Point(X(i), Y(points[i].Total));
-            if (points[i].PowerSaving) dc.DrawEllipse(D.Bg.Brush(), D.Amber.Pen(2), c, 4.5, 4.5);
-            else dc.DrawEllipse(D.Teal.Brush(), D.Bg.Pen(2), c, 5, 5);
+            if (points[i].PowerSaving) dc.DrawEllipse(D.Surface.Brush(), D.Amber.Pen(2), c, 4.5, 4.5);
+            else dc.DrawEllipse(D.Mint.Brush(), D.Surface.Pen(2), c, 5, 5);
         }
         // months under the first point of each
         string? lastMonth = null;
@@ -273,14 +276,14 @@ public sealed class TotalsChart : FrameworkElement
             string m = points[i].At.ToString("MMM", CultureInfo.InvariantCulture);
             if (m == lastMonth) continue;
             lastMonth = m;
-            dc.DrawText(m, 11, D.Ink2, new Point(X(i), h - 6), points.Count == 1 ? 0.5 : i == 0 ? 0 : i == points.Count - 1 ? 1 : 0.5, 1);
+            dc.DrawText(m, 13, D.Ink1, new Point(X(i), h - 6), points.Count == 1 ? 0.5 : i == 0 ? 0 : i == points.Count - 1 ? 1 : 0.5, 1);
         }
     }
 }
 
 /// <summary>
-/// Speed over time, as % of each run's own starting speed (RunArt.SpeedCurve): the stress result's one teal curve with its first
-/// slowdown, or two runs (compare: A teal, B ice), each drawn over its whole length. The pointer reads out the values under it.
+/// Speed over time, as % of each run's own starting speed (RunArt.SpeedCurve): one green curve with its first
+/// slowdown, or two runs (compare: A green, B blue), each drawn over its whole length. The pointer reads out the values under it.
 /// </summary>
 public sealed class SpeedChart : FrameworkElement
 {
@@ -291,7 +294,7 @@ public sealed class SpeedChart : FrameworkElement
     private double? pointerX;
 
     public SpeedChart(IReadOnlyList<(double sec, double pct)> curve, int minutes, int? slowdownSec)
-        : this([new CurveLine(curve, D.Teal, slowdownSec)], minutes) { }
+        : this([new CurveLine(curve, D.Mint, slowdownSec)], minutes) { }
 
     public SpeedChart(IReadOnlyList<CurveLine> lines, int minutes)
     {
@@ -312,10 +315,10 @@ public sealed class SpeedChart : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));   // the whole chart takes the pointer
-        RunArt.SpeedCurve(dc, new Rect(0, 0, w, h), lines, End, 1, Forge.PixelsPerDip);
+        RunArt.SpeedCurve(dc, new Rect(0, 0, w, h), lines, End, 1, Forge.PixelsPerDip, light: true);
         if (pointerX is not { } px) return;
         // the plot's left edge as SpeedCurve lays it out: the "100%" label and its gap
-        double left = Forge.Text("100%", 11, D.Ink2).Width + 10, right = w - 10;
+        double left = Forge.Text("100%", 13, D.Ink1).Width + 10, right = w - 10;
         if (px < left || px > right) return;
         double sec = (px - left) / (right - left) * End;
         var parts = new List<(string, Color)>();
@@ -326,14 +329,15 @@ public sealed class SpeedChart : FrameworkElement
             parts.Add(($"{near.Pct:0}%", l.Color));
         }
         if (parts.Count == 0) return;
-        dc.DrawLine(D.Ink1.WithAlpha(0.4).Pen(1, new DashStyle([3, 3], 0)), new Point(px, 16), new Point(px, h - 24));
+        dc.DrawLine(D.Ink1.WithAlpha(0.4).Pen(1, new DashStyle([3, 3], 0)), new Point(px, 22), new Point(px, h - 26));
         string clock = StressSlowdown.Clock((int)sec);
-        var texts = new List<FormattedText> { Forge.Text(clock, 11, D.Ink1, Forge.W.Medium) };
-        texts.AddRange(parts.Select(p => Forge.Text(p.Item1, 11, p.Item2, Forge.W.Bold)));
+        var texts = new List<FormattedText> { Forge.Text(clock, 13, D.Ink1, Forge.W.Medium) };
+        texts.AddRange(parts.Select(p => Forge.Text(p.Item1, 13, D.Readable(p.Item2), Forge.W.Bold)));
         double width = texts.Sum(t => t.Width) + 10 * (texts.Count - 1) + 16, x = Math.Clamp(px - width / 2, 0, Math.Max(0, w - width));
-        dc.DrawRoundedRectangle(D.Raised.Brush(), D.Hair2.Pen(1), new Rect(x, 0, width, 18), 9, 9);
+        SoftShadow.Draw(dc, Soft.Segment, new Rect(x, 0, width, 22), 11);
+        dc.DrawRoundedRectangle(D.Surface.Brush(), D.Hair.Pen(1), new Rect(x, 0, width, 22), 11, 11);
         double at = x + 8;
-        foreach (var t in texts) { dc.DrawText(t, new Point(at, 9 - t.Height / 2)); at += t.Width + 10; }
+        foreach (var t in texts) { dc.DrawText(t, new Point(at, 11 - t.Height / 2)); at += t.Width + 10; }
     }
 }
 
@@ -346,38 +350,7 @@ internal sealed class ChartPeer(FrameworkElement owner) : System.Windows.Automat
 }
 
 /// <summary>
-/// A thin bar for a list row: a track (white 8 %) with [Fraction] of it filled in [Fill]. Drawn, 4 high, as wide as it is given; the row's
-/// words carry the value, so it has nothing to say to a screen reader.
-/// </summary>
-public sealed class FractionBar : FrameworkElement
-{
-    public double Fraction { get; }
-    public Color Fill { get; }
-    private static readonly Brush Track = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
-
-    public FractionBar(double fraction, Color fill)
-    {
-        Fraction = Math.Clamp(fraction, 0, 1);
-        Fill = fill;
-        Height = 4;
-        IsHitTestVisible = false;
-        SnapsToDevicePixels = true;
-        Track.Freeze();
-    }
-
-    protected override Size MeasureOverride(Size available) => new(double.IsInfinity(available.Width) ? 0 : available.Width, 4);
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double w = ActualWidth;
-        if (w <= 0) return;
-        dc.DrawRoundedRectangle(Track, null, new Rect(0, 0, w, 4), 2, 2);
-        if (Fraction > 0) dc.DrawRoundedRectangle(Fill.Brush(), null, new Rect(0, 0, Math.Max(4, w * Fraction), 4), 2, 2);
-    }
-}
-
-/// <summary>
-/// My PC's score line: one point per run, oldest to newest, a mint line over a faint fill, the newest run a dot, the month under the first run of
+/// My PC's score line: one point per run, oldest to newest, a green line over a faint fill, the newest run a dot, the month under the first run of
 /// each (the points come from <see cref="ScoresSpark"/>). Plain on purpose: the detailed chart (power saving, Windows changes) is further down.
 /// </summary>
 public sealed class ScoreSpark : FrameworkElement
@@ -410,7 +383,7 @@ public sealed class ScoreSpark : FrameworkElement
                 c.LineTo(new Point(pts[^1].X, bottom + 4), false, false);
             }
             area.Freeze();
-            dc.DrawGeometry(D.Teal.WithAlpha(0.14).Brush(), null, area);
+            dc.DrawGeometry(D.Mint.WithAlpha(0.14).Brush(), null, area);
             var line = new StreamGeometry();
             using (var c = line.Open())
             {
@@ -418,58 +391,75 @@ public sealed class ScoreSpark : FrameworkElement
                 foreach (var p in pts.Skip(1)) c.LineTo(p, true, true);
             }
             line.Freeze();
-            var pen = new Pen(D.Teal.Brush(), 2.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var pen = new Pen(D.Mint.Brush(), 2.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
             dc.DrawGeometry(null, pen, line);
         }
-        dc.DrawEllipse(D.Teal.Brush(), null, pts[^1], 5, 5);
+        dc.DrawEllipse(D.Mint.Brush(), null, pts[^1], 5.5, 5.5);
         foreach (var (index, label) in ScoresSpark.Months(runs.Select(r => r.At).ToList()))
-            dc.DrawText(label, 12, D.Ink2, new Point(pts[index].X, h - 4), runs.Count == 1 ? 0.5 : index == 0 ? 0 : index == runs.Count - 1 ? 1 : 0.5, 1);
+            dc.DrawText(label, 14, D.Ink1, new Point(pts[index].X, h - 2), runs.Count == 1 ? 0.5 : index == 0 ? 0 : index == runs.Count - 1 ? 1 : 0.5, 1);
     }
 }
 
 /// <summary>
-/// The result's Slower · Typical · Faster bar: a track filled in mint up to where this run falls among its model's runs, a tick at Typical, a
-/// round "You" marker on it, the three words under it (<see cref="ResultGauge"/> gives the position, 0…1; there is no number on it, only a place).
-/// Drawn at a fixed 76 high: it holds no wrapping text, so a long window or a big title never squeezes it.
+/// The result's gauge: a 220° arc filled up to where this run falls among its model's runs (<see cref="ResultGauge"/> gives the place, 0…1), a
+/// white knob on it, a tick at a typical unit, "Slower" and "Faster" at the ends and the score in the middle. Amber when it is below typical.
 /// </summary>
-public sealed class VerdictBar : FrameworkElement
+public sealed class SpeedGauge : Grid
 {
-    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
-
-    private readonly double position;
-
-    public VerdictBar(double position, string model)
+    public SpeedGauge(double position, string model, bool below, UIElement score)
     {
-        this.position = Math.Clamp(position, 0, 1);
-        Height = 76;
-        string where = this.position < 0.4 ? "on the slower side" : this.position > 0.6 ? "on the faster side" : "typical";
-        AutomationProperties.SetName(this, $"Where your score falls among other {model}s, slower to faster: {where}");
+        position = Math.Clamp(position, 0, 1);
+        Width = 340; Height = 250;
+        HorizontalAlignment = HorizontalAlignment.Center;
+        var arc = new Arc(position, below ? D.Amber : D.Mint);
+        string where = position < 0.4 ? "on the slower side" : position > 0.6 ? "on the faster side" : "typical";
+        AutomationProperties.SetName(arc, $"Where your score falls among other {model}s, slower to faster: {where}");
+        Children.Add(arc);
+        Children.Add(new Border { Child = score, Padding = new Thickness(46, 40, 46, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        Children.Add(Ui.Text("Slower", 14, D.Ink1, ui: true).Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(16, 0, 0, 0));
+        Children.Add(Ui.Text("Faster", 14, D.Ink1, ui: true).Align(HorizontalAlignment.Right, VerticalAlignment.Bottom).Pad(0, 0, 16, 0));
     }
 
-    protected override void OnRender(DrawingContext dc)
+    private sealed class Arc(double position, Color fill) : FrameworkElement
     {
-        double w = ActualWidth;
-        if (w < 80) return;
-        double trackY = 34, edge = 14;
-        double x = edge + (w - 2 * edge) * position;
-        var track = new Rect(0, trackY - 4, w, 8);
-        dc.DrawRoundedRectangle(Color.FromArgb(30, 255, 255, 255).Brush(), null, track, 4, 4);
-        dc.DrawRoundedRectangle(D.Teal.Brush(), null, new Rect(0, trackY - 4, Math.Max(8, x), 8), 4, 4);
-        // Typical: a thin tick in the middle
-        dc.DrawLine(D.Ink2.Pen(2), new Point(w / 2, trackY - 9), new Point(w / 2, trackY + 9));
-        // You: a light disc with a mint ring, its label above
-        dc.DrawEllipse(D.Ink0.Brush(), D.Teal.Pen(3), new Point(x, trackY), 11, 11);
-        dc.DrawText("You", 14, D.Ink0, new Point(x, 2), x < 24 ? 0 : x > w - 24 ? 1 : 0.5, 0, Forge.W.Bold);
-        dc.DrawText("Slower", 14, D.Ink1, new Point(0, 72), 0, 1);
-        dc.DrawText("Typical", 14, D.Ink1, new Point(w / 2, 72), 0.5, 1);
-        dc.DrawText("Faster", 14, D.Ink1, new Point(w, 72), 1, 1);
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new ChartPeer(this);
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double u = ActualWidth / 320, r = 130 * u;
+            var c = new Point(160 * u, 150 * u);
+            Point At(double f, double radius)
+            {
+                double a = (160 + 220 * f) * Math.PI / 180;
+                return new Point(c.X + radius * Math.Cos(a), c.Y + radius * Math.Sin(a));
+            }
+            void Sweep(double to, Color color)
+            {
+                if (to <= 0) return;
+                var g = new StreamGeometry();
+                using (var k = g.Open())
+                {
+                    k.BeginFigure(At(0, r), false, false);
+                    k.ArcTo(At(to, r), new Size(r, r), 0, 220 * to > 180, SweepDirection.Clockwise, true, false);
+                }
+                g.Freeze();
+                dc.DrawGeometry(null, color.Pen(16 * u, cap: PenLineCap.Round), g);
+            }
+            Sweep(1, D.Track);
+            Sweep(position, fill);
+            // a typical unit is the middle of the scale
+            dc.DrawLine(D.Ink0.WithAlpha(0.55).Pen(2.5 * u, cap: PenLineCap.Round), At(0.5, r + 12 * u), At(0.5, r + 19 * u));
+            var knob = At(position, r);
+            dc.DrawEllipse(fill.Brush(), null, knob, 18.5 * u, 18.5 * u);
+            dc.DrawEllipse(D.Surface.Brush(), null, knob, 11.5 * u, 11.5 * u);
+        }
     }
 }
 
 /// <summary>
 /// The heat result's "Speed over time" (Heat.dc.html): the run's speed as % of its start, a gridline at 100 %, the middle and the lowest
-/// 20 % step (<see cref="HeatChartMath"/>), mint until the slowdown starts and ember after it, a dashed marker "Starts slowing at 8 min" and a
+/// 20 % step (<see cref="HeatChartMath"/>), green until the slowdown starts and orange after it, a dashed marker "Starts slowing at 8 min" and a
 /// dot at the end with its value. Drawn at a fixed 230 high: its words are drawn text, so nothing in it wraps or clips.
 /// </summary>
 public sealed class HeatChart : FrameworkElement
@@ -493,7 +483,7 @@ public sealed class HeatChart : FrameworkElement
 
     private static Pen Line(Color c)
     {
-        var pen = new Pen(c.Brush(), 2.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var pen = new Pen(c.Brush(), 3) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         pen.Freeze();
         return pen;
     }
@@ -520,8 +510,7 @@ public sealed class HeatChart : FrameworkElement
         double lowest = curve.Count > 0 ? curve.Min(c => c.pct) : 100;
         int[] grid = HeatChartMath.Gridlines(lowest);
         double low = grid[2];
-        dc.DrawRoundedRectangle(Color.FromArgb(10, 255, 255, 255).Brush(), null, new Rect(left, top, right - left, bottom - top), 6, 6);
-        var gridPen = Color.FromArgb(26, 255, 255, 255).Pen(1);
+        var gridPen = D.Divider.Pen(1);
         foreach (int g in grid)
         {
             double y = Math.Round(HeatChartMath.Y(g, low, top, bottom)) + 0.5;
@@ -530,8 +519,21 @@ public sealed class HeatChart : FrameworkElement
         }
         Point P((double sec, double pct) c) => new(HeatChartMath.X(c.sec, end, left, right), HeatChartMath.Y(c.pct, low, top, bottom));
         var (mint, ember) = HeatChartMath.Split(curve, slowdownSec);
-        Poly(dc, mint.Select(P).ToList(), Line(D.Teal));
+        Poly(dc, mint.Select(P).ToList(), Line(D.Mint));
         Poly(dc, ember.Select(P).ToList(), Line(D.Ember));
+        var line = curve.Select(P).ToList();
+        // words at [x], at the first of [ys] where the line keeps 6 px away from them, else at the one it leaves most room (on white, so they read)
+        void Label(FormattedText t, double x, params double[] ys)
+        {
+            double Room(double y) => line.Where(p => p.X > x - 6 && p.X < x + t.Width + 6).Select(p => Math.Max(y - p.Y, p.Y - (y + t.Height))).DefaultIfEmpty(99).Min();
+            double at = ys.FirstOrDefault(y => Room(y) >= 6, double.NaN);
+            if (double.IsNaN(at))
+            {
+                at = ys.MaxBy(Room);
+                if (Room(at) < 1) dc.DrawRoundedRectangle(D.Surface.WithAlpha(0.88).Brush(), null, new Rect(x - 4, at - 1, t.Width + 8, t.Height + 2), 6, 6);
+            }
+            dc.DrawText(t, new Point(x, at));
+        }
         // the slowdown: a dashed marker with its words, on the side with room
         if (slowdownSec is { } s && ember.Count > 0)
         {
@@ -539,16 +541,21 @@ public sealed class HeatChart : FrameworkElement
             dc.DrawLine(D.Ember.WithAlpha(0.7).Pen(1.5, new DashStyle([3, 3], 0)), new Point(x, top), new Point(x, bottom));
             string words = $"Starts slowing at {HeatWords.Minutes(s)}";
             double room = right - x - 12;
-            bool onRight = Forge.Text(words, 14, D.EmberText, Forge.W.Medium).Width <= room;
-            dc.DrawText(words, 14, D.EmberText, new Point(onRight ? x + 8 : x - 8, bottom - 8), onRight ? 0 : 1, 1, Forge.W.Medium);
+            var text = Forge.Text(words, 14, D.EmberText, Forge.W.Medium);
+            bool onRight = text.Width <= room;
+            Label(text, onRight ? x + 8 : x - 8 - text.Width, bottom - 8 - text.Height, top + 4);
         }
         // the end of the line: a dot and its value
         if (curve.Count > 0)
         {
             var last = P(curve[^1]);
-            var color = slowdownSec != null && ember.Count > 0 ? D.Ember : D.Teal;
+            var color = slowdownSec != null && ember.Count > 0 ? D.Ember : D.Mint;
             dc.DrawEllipse(color.Brush(), null, last, 5, 5);
-            dc.DrawText($"{curve[^1].pct:0}%", 15, D.Ink0, new Point(last.X, last.Y - 10), last.X > left + 60 ? 1 : 0, 1, Forge.W.Bold);
+            // above the end of the line or under it, wherever the line itself is not
+            var value = Forge.Text($"{curve[^1].pct:0}%", 15, D.Ink0, Forge.W.Bold);
+            double over = last.Y - 12 - value.Height, under = last.Y + 14;
+            double[] places = under + value.Height > bottom - 2 ? [over, over - 16] : over < top ? [under, under + 16] : [over, under, over - 16, under + 16];
+            Label(value, last.X > left + 60 ? last.X - value.Width : last.X, places);
         }
         // the time axis: Start, the middle, the end
         dc.DrawText("Start", 14, D.Ink1, new Point(left, h - 4), 0, 1);

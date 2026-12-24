@@ -80,7 +80,7 @@ public static class RunSteps
     /// <summary>The benchmark's sections in the order Windows runs them, with the words the design uses.</summary>
     public static readonly (string Key, string Name)[] All =
     [
-        ("cpu", "Processor"), ("mem", "Memory"), ("gpu", "Graphics"), ("ux", "Smoothness"), ("ai", "AI features"),
+        ("cpu", "Processor"), ("mem", "Memory"), ("gpu", "Graphics"), ("ux", "Everyday apps"), ("ai", "AI"),
     ];
 
     /// <summary>

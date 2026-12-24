@@ -12,7 +12,7 @@ namespace ThermoHammer.UI;
 // screen. The words are the server's or ShareLinks'/Challenges' (the phones' too).
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// <summary>A run's highlights as the server words them: the first one prominent in teal, the others smaller.</summary>
+/// <summary>A run's highlights as the server words them: the first one prominent in green, the others smaller.</summary>
 public static class HighlightLines
 {
     /// <summary>Null when there are none (an older server, or nothing worth telling).</summary>
@@ -25,7 +25,7 @@ public static class HighlightLines
         var col = Ui.VStack(4, first);
         foreach (var h in lines.Skip(1))
         {
-            var t = D.Caption(h.Text, 13);
+            var t = D.Body(h.Text);
             t.TextAlignment = align;
             col.Children.Add(t);
         }
@@ -43,12 +43,8 @@ public sealed class ChallengeCard : Grid
 
     public ChallengeCard(PendingChallenge challenge, Action onTake, Action onNotNow)
     {
-        var accent = Accent;
-        var col = Ui.VStack(12,
-            D.Row(8, D.Dot(accent), D.Eyebrow("Challenge", accent)),
-            D.Title(Challenges.CardText(challenge.Opponent), 16),
-            D.Row(10, D.Small("Take the challenge", onTake, accent, filled: true), D.Link("Not now", onNotNow, D.Ink1)));
-        Children.Add(D.Card(col, 20, accent.WithAlpha(0.45)));
+        Children.Add(HomeCard.View(Icons.Compare, Accent, "You're challenged", Challenges.CardText(challenge.Opponent),
+            D.Small("Take the challenge", onTake, Accent), onNotNow));
     }
 }
 
@@ -60,12 +56,8 @@ public sealed class ChallengeAnswerCard : Grid
 {
     public ChallengeAnswerCard(ChallengeAnswer answer, int unseen, Action onOk)
     {
-        var accent = BenchmarkCompareView.ColorA;
-        var head = Ui.HStack(8, D.Row(8, D.Dot(accent), D.Eyebrow("Challenge answered", accent)).Grow(),
-            unseen > 1 ? D.Mono(Challenges.MoreText(unseen), 12, D.Ink1).Align(HorizontalAlignment.Right, VerticalAlignment.Center) : null);
-        var col = Ui.VStack(12, head, D.Title(answer.Text, 16),
-            D.Row(10, D.Small("See the duel", () => D.Open(ShareLinks.Run(answer.Answer.Id)), accent), D.Small("OK", onOk)));
-        Children.Add(D.Card(col, 20, accent.WithAlpha(0.45)));
+        var actions = Ui.HStack(8, D.Small("See the duel", () => D.Open(ShareLinks.Run(answer.Answer.Id)), D.Teal), D.Small("OK", onOk));
+        Children.Add(HomeCard.View(Icons.Compare, D.Teal, unseen > 1 ? $"Challenge answered · {Challenges.MoreText(unseen)}" : "Challenge answered", answer.Text, actions, null));
     }
 }
 
@@ -81,28 +73,28 @@ public static class DuelBlock
         Color mine = BenchmarkCompareView.ColorA, theirs = BenchmarkCompareView.ColorB;
         var headColor = duel.Won switch { true => mine, false => theirs, null => D.Ink0 };
         var col = Ui.VStack(10,
-            D.Row(8, D.Dot(ChallengeCard.Accent), D.Eyebrow("Challenge", ChallengeCard.Accent)),
+            D.Eyebrow("Challenge", D.Ink1, 15),
             D.Title(duel.Headline, 22, headColor),
-            D.Caption(duel.Detail, 13),
+            D.Body(duel.Detail),
             Legend(myName, duel.Opponent.DeviceModel, mine, theirs).Pad(0, 4, 0, 0));
         foreach (var s in duel.Sections ?? []) col.Children.Add(Row(s, mine, theirs));
-        col.Children.Add(D.Small("Send it back", onSendBack, theirs, filled: true).Pad(0, 6, 0, 0));
-        return D.Card(col, 20, theirs.WithAlpha(0.45));
+        col.Children.Add(D.Secondary("Send it back", onSendBack).Pad(0, 6, 0, 0));
+        return D.Card(col);
     }
 
     /// <summary>Which colour is which: this PC on the left, the challenger on the right.</summary>
     private static FrameworkElement Legend(string myName, string theirName, Color mine, Color theirs)
     {
         var row = Ui.HStack(8,
-            Ui.HStack(6, Dot(mine), Ui.Text(myName, 13, mine, Forge.W.Bold, display: true).Grow()).Grow(),
-            D.Mono("vs", 11, D.Ink2),
-            Ui.HStack(6, Ui.Text(theirName, 13, theirs, Forge.W.Bold, display: true, align: TextAlignment.Right).Grow(), Dot(theirs)).Grow());
+            Ui.HStack(6, Dot(mine), Ui.Text(myName, 15, mine, Forge.W.Bold, display: true, wrap: true).Grow()).Grow(),
+            D.Mono("vs", 14, D.Ink1),
+            Ui.HStack(6, Ui.Text(theirName, 15, theirs, Forge.W.Bold, display: true, wrap: true, align: TextAlignment.Right).Grow(), Dot(theirs)).Grow());
         row.Stretch = false;
         foreach (FrameworkElement c in row.Children) c.VerticalAlignment = VerticalAlignment.Center;
         return row;
     }
 
-    private static Ellipse Dot(Color c) => new() { Width = 7, Height = 7, Fill = c.Brush(), VerticalAlignment = VerticalAlignment.Center };
+    private static Ellipse Dot(Color c) => new() { Width = 8, Height = 8, Fill = c.Brush(), VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>One section as the compare screen draws it: its name, my score, a bar from the centre toward the leader with "+N%", their score.</summary>
     private static FrameworkElement Row(DuelSection s, Color mine, Color theirs)
@@ -113,10 +105,10 @@ public static class DuelBlock
         foreach (var w in new[] { new GridLength(96), new GridLength(64), new GridLength(1, GridUnitType.Star), new GridLength(64) })
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         void Put(FrameworkElement e, int column) { e.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(e, column); g.Children.Add(e); }
-        Put(Ui.Text(s.Title, 12, D.Ink1, Forge.W.Bold, display: true), 0);
-        Put(D.Mono(s.Mine.N0(), 13, lead is { Even: false, ALeads: true } ? mine : D.Ink1, Forge.W.Bold, TextAlignment.Right), 1);
+        Put(Ui.Text(D.SectionName(s.Key) is { Length: > 0 } known ? known : RunWords.Nice(s.Title), 14, D.Ink1, Forge.W.Medium, ui: true), 0);
+        Put(D.Mono(s.Mine.N0(), 15, lead is { Even: false, ALeads: true } ? mine : D.Ink1, Forge.W.Bold, TextAlignment.Right), 1);
         Put(new CenterBar(lead, leader, 50) { Height = 24, Margin = new Thickness(10, 0, 10, 0) }, 2);
-        Put(D.Mono(s.Theirs.N0(), 13, lead is { Even: false, ALeads: false } ? theirs : D.Ink1, Forge.W.Bold), 3);
+        Put(D.Mono(s.Theirs.N0(), 15, lead is { Even: false, ALeads: false } ? theirs : D.Ink1, Forge.W.Bold), 3);
         return g;
     }
 }

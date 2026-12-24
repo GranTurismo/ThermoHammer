@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ThermoHammer" Width="1300" Height="860" MinWidth="1000" MinHeight="680"
-        Background="#0A0E12" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        Background="#F7F9FA" UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         WindowStartupLocation="CenterScreen" Icon="Assets/AppIcon256.png">
-    <Grid x:Name="Root" Background="#0A0E12" />
+    <Grid x:Name="Root" Background="#F7F9FA" />
 </Window>

@@ -7,14 +7,14 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RANKINGS (Rankings.dc.html) — one list, two ways to read it: Speed (each
-// model's best verified score) or Stays fast (how much of its speed a heat test
-// kept). Under the switch, where this PC stands ("Your Surface #14 of 86 · Top
+// RANKINGS — one list, two ways to read it: Speed (each model's best verified
+// score) or Stays fast (how much of its speed a heat test kept). Under the
+// switch, where this PC stands (a green card: "Your Surface · #14 of 86 · Top
 // 16%") and a short list: the top few, a "···" gap and this PC's row with its
-// neighbour, each with a score bar. "Show all" opens the full list; the platform
-// chips, "Same chip as mine", the search and the heat test's own filters sit in
-// one quiet Filter control. A row opens the run's details; Compare, Take the
-// challenge, the runs waiting to be sent and the way into My PC stay where they were.
+// neighbour. "Show all" opens the full list; the platform chips, "Same chip as
+// mine", the search and the heat test's own filters sit behind the Filter button
+// beside the title. A row opens the run's details; Compare, Take the challenge,
+// the runs waiting to be sent and the way into My PC stay where they were.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>The Rankings tab: the benchmark board (Speed, the default) or the stress test board (Stays fast), filtered by platform and chip.</summary>
@@ -23,8 +23,8 @@ public sealed class LeaderboardTab : Grid
     private int board;
     private int? platform;                       // null: every platform
     private bool sameChip, filterOpen;
-    private readonly ContentControl tabs = new(), filterRow = new(), panel = new(), body = new();
-    private readonly TextBlock subtitle = Ui.Text("", 15, D.Ink1, ui: true, wrap: true);
+    private readonly ContentControl tabs = new() { Focusable = false }, filterButton = new() { Focusable = false }, panel = new() { Focusable = false }, body = new() { Focusable = false };
+    private readonly TextBlock subtitle = D.Body("");
     private readonly ScrollViewer scroll;
     private readonly Grid popup = new();
     private readonly ContentControl floatBar = new() { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 16, 24, 20) };
@@ -43,11 +43,11 @@ public sealed class LeaderboardTab : Grid
         stress = new StressBoard(scroll, popup, floatBar, ShowFilter);
         searchBenchmark = Search("Search a model, chip or GPU", q => { benchmark.Query = q; ShowFilter(); });
         searchStress = Search("Search a model, maker or Windows version", q => { stress.Query = q; ShowFilter(); });
-        panelBenchmark = D.Card(Ui.VStack(14, D.Eyebrow("Platform"), chipsBenchmark, searchBenchmark.view));
-        panelStress = D.Card(Ui.VStack(14, D.Eyebrow("Platform"), chipsStress, Ui.VStack(8, D.Eyebrow("Heat test"), stress.Filters), searchStress.view));
-        var reload = D.Icon("↻", "Reload the rankings", () => { if (board == 0) benchmark.Reload(); else stress.Reload(); }, 18, D.Ink1);
-        var page = Ui.VStack(16, D.Row(8, D.H1("Rankings").Grow(), reload), subtitle, tabs, filterRow, panel, body);
-        scroll.Content = D.Column(page, 640, padH: 24, padTop: 28, padBottom: 40);
+        panelBenchmark = D.Card(Ui.VStack(12, searchBenchmark.view, D.Eyebrow("Platform", D.Ink1), chipsBenchmark)).Also(b => b.Padding = new Thickness(20, 20, 20, 12));
+        panelStress = D.Card(Ui.VStack(12, searchStress.view, D.Eyebrow("Platform", D.Ink1), chipsStress, D.Eyebrow("Heat test", D.Ink1), stress.Filters)).Also(b => b.Padding = new Thickness(20, 20, 20, 12));
+        var reload = D.Round(Icons.Update, "Reload the rankings", () => { if (board == 0) benchmark.Reload(); else stress.Reload(); });
+        var page = Ui.VStack(16, Ui.VStack(4, D.Row(10, D.H1("Rankings", 34).Grow(), filterButton, reload), subtitle).Pad(4, 0, 0, 0), tabs, panel, body);
+        scroll.Content = D.Column(page, 640);
         Children.Add(scroll);
         Children.Add(floatBar);
         Children.Add(popup);
@@ -92,15 +92,15 @@ public sealed class LeaderboardTab : Grid
     private void ShowFilter()
     {
         int active = ActiveFilters;
-        var color = active > 0 ? D.Teal : D.Ink1;
-        var head = D.Row(10, Icons.Of(Icons.Filter, color, 20, 2), Ui.Text("Filter", 15, color, Forge.W.Bold, ui: true),
-            active > 0 ? D.Badge($"{active} on", D.Teal) : null, Ui.Spacer(), Icons.Of(filterOpen ? Icons.ChevronUp : Icons.ChevronDown, D.Ink2, 18, 2));
-        var toggle = Ui.Button(head, () => { filterOpen = !filterOpen; ShowFilter(); }, D.Surface, 14, 14, 8, stroke: D.Hair);
-        toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        toggle.MinHeight = 44;
+        var color = active > 0 ? D.OnInk : D.Ink0;
+        var head = D.Row(8, Icons.Of(Icons.Filter, color, 20, 2), Ui.Text(active > 0 ? $"Filter · {active} on" : "Filter", 16, color, Forge.W.Bold, ui: true),
+            Icons.Of(filterOpen ? Icons.ChevronUp : Icons.ChevronDown, color, 16, 2.2));
+        var toggle = Ui.Button(head, () => { filterOpen = !filterOpen; ShowFilter(); }, active > 0 ? D.Ink0 : D.Surface, 24, 18, 8, soft: Soft.Round);
+        toggle.MinHeight = 48;
         System.Windows.Automation.AutomationProperties.SetName(toggle,
             $"Filter, {(active == 0 ? "none on" : active + " on")}, {(filterOpen ? "open" : "closed")}");
-        filterRow.Content = toggle;
+        filterButton.Content = toggle;
+        panel.Visibility = filterOpen ? Visibility.Visible : Visibility.Collapsed;   // closed, it takes no room
         if (!filterOpen) { panel.Content = null; return; }
         (board == 0 ? chipsBenchmark : chipsStress).Content = Chips();
         panel.Content = board == 0 ? panelBenchmark : panelStress;
@@ -130,7 +130,7 @@ public sealed class LeaderboardTab : Grid
 
     /// <summary>A spinner with its caption under it: what a detail shows while its numbers come from the server.</summary>
     internal static FrameworkElement Loading(string caption, double pad = 60) =>
-        Ui.VStack(12, new Spinner(D.Teal).Align(HorizontalAlignment.Center), D.Caption(caption, 13, D.Ink2).Align(HorizontalAlignment.Center)).Pad(pad);
+        Ui.VStack(12, new Spinner(D.Mint).Align(HorizontalAlignment.Center), D.Body(caption).Align(HorizontalAlignment.Center)).Pad(pad);
 
     /// <summary>A failed or empty load: what happened, and Try again when it can help.</summary>
     internal static FrameworkElement Problem(string text, Action? retry) => Ui.VStack(12,
@@ -142,87 +142,93 @@ public sealed class LeaderboardTab : Grid
     {
         var box = new TextBox
         {
-            FontFamily = Forge.Body().Item1, FontSize = 15, Foreground = D.Ink0.Brush(), CaretBrush = D.Ink0.Brush(),
+            FontFamily = Forge.Face().Item1, FontSize = 16, Foreground = D.Ink0.Brush(), CaretBrush = D.Teal.Brush(),
             VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
         };
         System.Windows.Automation.AutomationProperties.SetName(box, hint);
-        var hintText = D.Caption(hint, 15, D.Ink2);
+        var hintText = Ui.Text(hint, 16, D.Ink2, ui: true);
         hintText.IsHitTestVisible = false;
         hintText.VerticalAlignment = VerticalAlignment.Center;
         box.TextChanged += (_, _) => { hintText.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; changed(box.Text); };
         var g = new Grid();
         g.Children.Add(hintText);
         g.Children.Add(box);
-        var row = D.Row(10, Ui.Text("⌕", 16, D.Ink2), g.Grow());
-        var b = Ui.Box(row, D.Bg, 14, 0, D.Hair);
-        b.Padding = new Thickness(14, 0, 14, 0);
-        b.MinHeight = 44;
+        var row = D.Row(10, Icons.Of(Icons.Search, D.Ink1, 20, 2), g.Grow());
+        // the whole field is the target, and a ring shows where the keyboard is
+        var b = Ui.Box(row, D.Interact, 24, 0, D.Interact, 2);
+        b.Padding = new Thickness(16, 0, 16, 0);
+        b.MinHeight = 48;
+        b.Cursor = Cursors.IBeam;
+        b.MouseLeftButtonDown += (_, e) => { if (!box.IsKeyboardFocusWithin) { box.Focus(); e.Handled = true; } };
+        box.GotKeyboardFocus += (_, _) => b.BorderBrush = D.Ink0.Brush();
+        box.LostKeyboardFocus += (_, _) => b.BorderBrush = D.Interact.Brush();
         return (b, box);
     }
 
     /// <summary>
-    /// One row of the list: the place, the name over its bar, the value in a column of fixed width (so the bars line up). This PC's row is mint
-    /// (a tinted ground, mint place, bar and value); a picked run has its comparison colour round it. [first]: no hairline above it.
+    /// One row of the list: the place, the name, the value at the right, its figures lined up. This PC's row stands on a green ground, bolder;
+    /// a picked run has its comparison colour round it. [tail]: the compare mark.
     /// </summary>
-    internal static FrameworkElement ListRow(int rank, string name, string value, double bar, bool mine, bool first, Action onClick, string spoken,
+    internal static FrameworkElement ListRow(int rank, string name, string value, bool mine, Action onClick, string spoken,
         Color? picked = null, FrameworkElement? tail = null)
     {
-        var place = Ui.Text(rank.ToString(), 15, mine ? D.Teal : D.Ink2, Forge.W.Bold, display: true).Size(34);
-        place.VerticalAlignment = VerticalAlignment.Center;
-        var words = Ui.VStack(7, Ui.Text(name, 16, D.Ink0, Forge.W.Medium, ui: true, wrap: true), new FractionBar(bar, mine ? D.Teal : D.Ink2.WithAlpha(0.7)));
-        var score = Ui.Text(value, 18, mine ? D.Teal : D.Ink0, Forge.W.Bold, display: true, align: TextAlignment.Right).Size(96);
-        score.VerticalAlignment = VerticalAlignment.Center;
-        var row = D.Row(12, place, words.Grow(), score, tail);
-        var b = Ui.Button(row, onClick, mine ? D.Teal.WithAlpha(0.12) : Colors.Transparent, 0, 16, 12, stroke: picked);
+        var place = D.Mono(rank.ToString(), 16, mine ? D.Ink0 : D.Ink1, Forge.W.Bold);
+        place.MinWidth = 34;
+        var title = D.Label(name, 17, D.Ink0, mine ? Forge.W.Bold : Forge.W.Medium);
+        var row = D.Row(10, place, title.Grow(), D.Mono(value, 17, D.Ink0, Forge.W.Bold, TextAlignment.Right), tail);
+        var b = Ui.Button(row, onClick, mine ? D.Mint.WithAlpha(0.14) : Colors.Transparent, 22, 14, 9, stroke: picked);
         b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        b.MinHeight = 56;
+        b.MinHeight = 52;
         System.Windows.Automation.AutomationProperties.SetName(b, spoken);
-        return new Border { BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0), Child = b };
+        return b;
     }
 
-    /// <summary>The "···" between the top of the list and this PC's row.</summary>
-    internal static FrameworkElement Gap() =>
-        new Border
-        {
-            Background = D.Bg.WithAlpha(0.5).Brush(), BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, 1, 0, 0), MinHeight = 30,
-            Child = Ui.Text("···", 14, D.Ink2, Forge.W.Bold, ui: true, align: TextAlignment.Center).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
-        };
-
-    /// <summary>The list's card: the rows inside, clipped to its rounded corners.</summary>
-    internal static Border ListCard(UIElement rows)
+    /// <summary>The three dots between the top of the list and this PC's row.</summary>
+    internal static FrameworkElement Gap()
     {
-        var card = D.Card(rows, 0);
-        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 20, 20);
-        return card;
+        var dots = Ui.HStack(6, D.Dot(D.Ink2, 4), D.Dot(D.Ink2, 4), D.Dot(D.Ink2, 4)).Align(HorizontalAlignment.Center, VerticalAlignment.Center);
+        var g = new Grid { Height = 24 };
+        g.Children.Add(dots);
+        System.Windows.Automation.AutomationProperties.SetName(g, "Rows left out");
+        return g;
     }
+
+    /// <summary>The list's card: 6 px of air around the rows.</summary>
+    internal static Border ListCard(UIElement rows) => D.Card(rows, 6);
 
     /// <summary>
-    /// Where this PC stands: "Your Surface Laptop 5" over "#14 of 86 models" and a "Top 16%" pill — a mint-edged card. [unit]: what the places count.
+    /// Where this PC stands, white on green: "Your Surface Laptop 5" over "#14 of 86 models", and "Top 16%" on a white pill (from five places on).
+    /// [unit]: what the places count.
     /// </summary>
     internal static FrameworkElement OwnCard(string name, int rank, int total, string unit)
     {
-        var line = new WrapPanel { Orientation = Orientation.Horizontal };
-        var place = D.Num($"#{rank}", 36, D.Teal);
-        place.Margin = new Thickness(0, 0, 8, 0);
-        place.VerticalAlignment = VerticalAlignment.Center;
-        line.Children.Add(place);
-        line.Children.Add(Ui.Text($"of {total} {unit}", 18, D.Ink1, ui: true, wrap: true).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
-        var pill = Ui.Box(Ui.Text($"Top {RankingWindow.TopPercent(rank, total)}%", 16, D.Teal, Forge.W.Bold, ui: true), D.Teal.WithAlpha(0.16), 20, 0);
-        pill.Padding = new Thickness(14, 8, 14, 8);
-        pill.VerticalAlignment = VerticalAlignment.Center;
-        var card = Ui.Box(D.Row(12, Ui.VStack(2, Ui.Text($"Your {name}", 14, D.Ink1, Forge.W.Medium, ui: true, wrap: true), line).Grow(), pill),
-            D.Teal.WithAlpha(0.08), 20, 16, D.Teal.WithAlpha(0.4));
+        var line = Ui.HStack(8, D.Num($"#{rank.N0()}", 38, D.OnTeal), Ui.Text($"of {total.N0()} {unit}", 16, D.OnTeal, Forge.W.Medium, ui: true)
+            .Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(0, 0, 0, 7));
+        var row = D.Row(14, Ui.VStack(0, Ui.Text($"Your {name}", 15, D.OnTeal, Forge.W.Medium, ui: true, wrap: true), line).Grow());
+        if (total >= 5)
+        {
+            var pill = Ui.Box(Ui.Text($"Top {RankingWindow.TopPercent(rank, total)}%", 15, D.PlaceBottom, Forge.W.Bold, ui: true), D.Surface, 999, 0);
+            pill.Padding = new Thickness(15, 9, 15, 9);
+            pill.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(pill);
+        }
+        var ground = new LinearGradientBrush(D.PlaceTop, D.PlaceBottom, new Point(0, 0), new Point(1, 1));
+        ground.Freeze();
+        var card = new SoftBorder
+        {
+            Child = row, Background = ground, CornerRadius = new CornerRadius(28), Padding = new Thickness(22, 13, 22, 13), MinHeight = 92, Soft = Soft.Place,
+        };
         System.Windows.Automation.AutomationProperties.SetName(card, $"Your {name}: number {rank} of {total} {unit}, top {RankingWindow.TopPercent(rank, total)} percent");
         return card;
     }
 
     /// <summary>A short honest line where the own-place card would be: this PC is not on the board.</summary>
-    internal static FrameworkElement NotOnBoard(string text) => D.Card(D.Body(text, 14, D.Ink1), 14, radius: 18);
+    internal static FrameworkElement NotOnBoard(string text) => D.Card(D.Body(text));
 
     /// <summary>The YOU tag on this PC's model.</summary>
     internal static FrameworkElement You() => D.Badge("You", D.Teal).Align(HorizontalAlignment.Left, VerticalAlignment.Center);
 
-    /// <summary>A details card over the board: [content] on a raised card with its own header, Esc or a click outside closes it.</summary>
+    /// <summary>A details card over the board: [content] on the ground's colour under its own header, Esc or a click outside closes it.</summary>
     internal static void Popup(Grid host, Func<Action, (FrameworkElement head, FrameworkElement content)> build, double width = 760, Action? closed = null)
     {
         var window = Window.GetWindow(host);
@@ -231,13 +237,19 @@ public sealed class LeaderboardTab : Grid
         esc = (_, k) => { if (k.Key == Key.Escape) { Close(); k.Handled = true; } };
         if (window != null) window.PreviewKeyDown += esc;
         var (head, content) = build(Close);
-        var card = Ui.Box(Ui.VStack(18, head, Ui.Line(D.Divider), content), D.Raised, 20, 24, D.Hair);
+        var card = new SoftBorder
+        {
+            Child = Ui.VStack(18, head, content), Background = D.Bg.Brush(), CornerRadius = new CornerRadius(28), Padding = new Thickness(24), Soft = Soft.Lifted,
+        };
         card.MaxWidth = width;
         card.Margin = new Thickness(30);
         card.VerticalAlignment = VerticalAlignment.Center;
-        var scrim = new Grid { Background = Color.FromArgb(217, 0, 0, 0).Brush() };
+        var scrim = new Grid { Background = D.Scrim.Brush() };
         scrim.MouseLeftButtonUp += (s, a) => { if (a.OriginalSource == scrim) Close(); };
-        scrim.Children.Add(Ui.Scroll(card));
+        var scroller = Ui.Scroll(card);
+        // the space beside the card belongs to the scroller: a click there closes it too
+        scroller.MouseLeftButtonUp += (s, a) => { if (a.OriginalSource is Visual v && !card.IsAncestorOf(v) && a.GetPosition(card) is var p && (p.X < 0 || p.X > card.ActualWidth || p.Y < 0 || p.Y > card.ActualHeight)) Close(); };
+        scrim.Children.Add(scroller);
         host.Children.Clear();
         host.Children.Add(scrim);
         Overlays.FadeIn(card);
@@ -319,17 +331,18 @@ public sealed class BenchmarkBoard : Grid
         var runs = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model).Rows
             .Where(x => x.CanSubmit && x.Record.Complete).Select(x => x.Record).ToList();
         if (runs.Count == 0) return false;
-        var card = Ui.VStack(12, D.Eyebrow(runs.Count == 1 ? "Your run not in the rankings yet" : $"Your {runs.Count} runs not in the rankings yet", D.Amber));
+        var card = Ui.VStack(12, D.Row(14, D.IconCircle(Icons.Cloud, D.Amber),
+            D.Title(runs.Count == 1 ? "Your run isn't in the rankings yet" : $"Your {runs.Count} runs aren't in the rankings yet").Grow()));
         foreach (var r in runs)
         {
-            FrameworkElement action = submittingId == r.Id ? new Spinner(D.Teal, 20)
+            FrameworkElement action = submittingId == r.Id ? new Spinner(D.Mint, 24)
                 : NetworkMonitor.Shared.IsConnected ? D.Small("Add to rankings", () => _ = Submit(r), D.Teal, enabled: submittingId == null)
-                : D.Caption("Turn on the internet to add it", 12, D.Amber);
-            card.Children.Add(D.Row(10, Ui.VStack(2, D.Num(r.Score.N0(), 18),
-                D.Caption(r.Timestamp.ToString("d MMM yyyy · HH:mm", System.Globalization.CultureInfo.InvariantCulture), 12, D.Ink2)).Grow(), action));
+                : D.Caption("Turn on the internet to add it", 14, D.Amber);
+            card.Children.Add(D.Row(10, Ui.VStack(1, D.Num(r.Score.N0(), 18),
+                D.Caption(r.Timestamp.ToString("d MMM yyyy · HH:mm", System.Globalization.CultureInfo.InvariantCulture))).Grow(), action));
         }
-        if (submitNote != null) card.Children.Add(D.Caption(submitNote, 13, D.Ink1));
-        col.Children.Add(D.Card(card, 16, D.Amber.WithAlpha(0.35), D.Amber.WithAlpha(0.06)));
+        if (submitNote != null) card.Children.Add(D.Body(submitNote));
+        col.Children.Add(D.Card(card));
         return true;
     }
 
@@ -339,8 +352,7 @@ public sealed class BenchmarkBoard : Grid
         var h = MyRuns.Build(BenchmarkHistoryStore.Shared.Records, DeviceInfo.Model);
         if (h.Rows.Count == 0) return;
         string runs = h.Rows.Count == 1 ? $"1 run on this {ShareLinks.Device}" : $"{h.Rows.Count} runs on this {ShareLinks.Device}";
-        var row = HomeView.MoreRow("▣", D.Ink1, $"My {ShareLinks.Device}", h.Best is { } b ? $"{runs} · best {b.Score.N0()}" : runs, Nav.ToMyPc);
-        col.Children.Add(D.Card(row, 4));
+        col.Children.Add(D.ListCard(D.ListRow(Icons.Monitor, D.Ink1, $"My {ShareLinks.Device}", h.Best is { } b ? $"{runs} · best {b.Score.N0()}" : runs, Nav.ToMyPc)));
     }
 
     private async Task Submit(BenchmarkRecord r)
@@ -396,34 +408,33 @@ public sealed class BenchmarkBoard : Grid
         else if (!unsent && !sameChip && (platform == null || platform == DeviceInfo.OsPlatform))
             col.Children.Add(LeaderboardTab.NotOnBoard($"Your {ShareLinks.Device} isn't in the rankings yet. A speed test that is verified and complete puts it here."));
         // the list: a short one (the top, a gap, this PC and its neighbour) until asked for all, searched or picking two
-        double max = ofPlatform[0].TotalScore;
         bool full = expanded || q.Length > 0 || picking;
-        if (full) rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e, max, i == 0), keep);
+        if (full) rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e), keep);
         else
             foreach (var item in RankingWindow.Build(ofPlatform.Count, own >= 0 ? own : null))
             {
                 if (item.GapBefore) list.Children.Add(LeaderboardTab.Gap());
-                list.Children.Add(Row(item.Index + 1, ofPlatform[item.Index], max, list.Children.Count == 0));
+                list.Children.Add(Row(item.Index + 1, ofPlatform[item.Index]));
             }
         col.Children.Add(listCard);
         // under it: all of the list (or fewer), Compare, and what the list leaves out
         tools.Children.Clear();
         bool moreToShow = RankingWindow.Build(ofPlatform.Count, own >= 0 ? own : null).Count < ofPlatform.Count;
         if (q.Length == 0 && !picking && (moreToShow || expanded))
-            tools.Children.Add(D.Small(expanded ? "Show fewer" : $"Show all {ofPlatform.Count}", () => { expanded = !expanded; Render(); }, D.Teal));
+            tools.Children.Add(D.Small(expanded ? "Show fewer" : $"Show all {ofPlatform.Count}", () => { expanded = !expanded; Render(); }));
         tools.Children.Add(compareSlot);
         col.Children.Add(tools);
-        col.Children.Add(D.Caption("Runs with power saving on, or a busy or covered window, aren't ranked.", 13, D.Ink2));
+        col.Children.Add(D.Caption("Runs with power saving on, or a busy or covered window, aren't ranked.").Pad(4, 0, 0, 0));
         MyRunsCard();
     }
 
-    /// <summary>One place on the list: the model, its bar against the best score and the score; a mint row is this PC's model.</summary>
-    private FrameworkElement Row(int rank, BenchmarkDto e, double max, bool first)
+    /// <summary>One place on the list: the model and its score; a green row is this PC's model.</summary>
+    private FrameworkElement Row(int rank, BenchmarkDto e)
     {
         bool mine = IsMine(e);
         int slot = picking ? picked.FindIndex(p => p.e.Id == e.Id) : -2;
         Color? pickColor = slot == 0 ? BenchmarkCompareView.ColorA : slot == 1 ? BenchmarkCompareView.ColorB : null;
-        return LeaderboardTab.ListRow(rank, e.Name, e.TotalScore.N0(), RankingWindow.Bar(e.TotalScore, max), mine, first,
+        return LeaderboardTab.ListRow(rank, e.Name, e.TotalScore.N0(), mine,
             () => { if (picking) Pick(e, rank); else OpenDetail(e, rank); },
             $"Number {rank}: {e.Name}, {e.TotalScore.N0()} points{(mine ? ", your model" : "")}", pickColor, slot >= -1 ? PickMark(slot) : null);
     }
@@ -431,13 +442,12 @@ public sealed class BenchmarkBoard : Grid
     // ── picking two runs and comparing them ──
 
     private void RenderCompareButton() =>
-        compareSlot.Content = D.Small(picking ? "Cancel" : "⇄ Compare", () => { if (picking) StopPicking(); else { picking = true; picked.Clear(); Render(true); } },
-            D.Teal, filled: picking);
+        compareSlot.Content = D.Small(picking ? "Cancel" : "Compare two", () => { if (picking) StopPicking(); else { picking = true; picked.Clear(); Render(true); } });
 
     private FrameworkElement PickHint()
     {
         string text = picked.Count == 0 ? "Pick two models to compare them" : $"Now pick the one to compare with {picked[0].e.Name}";
-        return D.Card(D.Row(8, D.Title(text, 15).Grow(), D.Mono($"{picked.Count} of 2", 13, D.Teal, Forge.W.Bold)), 14, D.Teal.WithAlpha(0.3), D.Teal.WithAlpha(0.08), 14);
+        return D.Card(D.Row(12, D.IconCircle(Icons.Compare, D.Teal), D.Title(text, 16).Grow(), D.Mono($"{picked.Count} of 2", 15, D.Teal, Forge.W.Bold), D.Small("Cancel", StopPicking)), 14);
     }
 
     /// <summary>While picking: an empty ring, or the A / B the run was picked as.</summary>
@@ -449,7 +459,7 @@ public sealed class BenchmarkBoard : Grid
             Width = 26, Height = 26, CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Center,
             Background = (color ?? Colors.Transparent).Brush(),
             BorderBrush = color == null ? D.Hair2.Brush() : null, BorderThickness = new Thickness(color == null ? 1.5 : 0),
-            Child = color == null ? null : Ui.Text(slot == 0 ? "A" : "B", 12, D.Bg, Forge.W.Bold, align: TextAlignment.Center)
+            Child = color == null ? null : Ui.Text(slot == 0 ? "A" : "B", 14, D.OnInk, Forge.W.Bold, align: TextAlignment.Center)
                 .Align(HorizontalAlignment.Center, VerticalAlignment.Center),
         };
     }
@@ -497,10 +507,10 @@ public sealed class BenchmarkBoard : Grid
         }
         LeaderboardTab.Popup(popup, close =>
         {
-            var head = D.Row(8, D.Title("Compare", 20).Grow(), D.Icon("✕", "Close", close, 16, D.Ink1));
+            var head = D.Header(Icons.Close, "Close", close, "Compare");
             // the footer: swap the sides, close (Windows has no compare share)
-            var foot = D.Row(8, D.Small("⇄ Swap sides", () => { swapped = !swapped; Show(); }), Ui.Spacer(), D.Small("Close", close));
-            return (head, Ui.VStack(18, content, Ui.Line(D.Divider), foot));
+            var foot = Ui.HStack(12, D.Secondary("Swap sides", () => { swapped = !swapped; Show(); }, height: 60).Grow(), D.Primary("Close", close).Grow());
+            return (head, Ui.VStack(18, content, foot));
         }, 860, StopPicking);
         Show();
         _ = Load();
@@ -523,17 +533,17 @@ public sealed class BenchmarkBoard : Grid
                     new ChallengeOpponent(e.DeviceModel, e.Os, e.TotalScore, new SectionScores(e.CpuScore, e.MemScore, e.Score, e.UxScore, e.AiScore)));
                 onChallenge?.Invoke();
             }, accent);
-            var compare = D.Small("⇄ Compare", () =>
+            var compare = D.Small("Compare", () =>
             {
                 close();
                 picking = true;
                 picked.Clear();
                 picked.Add((e, rank));
                 Render(true);
-            }, D.Teal);
+            });
             string chip = string.Join(" · ", new[] { e.SocModel, e.GpuName, DeviceInfo.OsLabel(e.Os, e.OsVersion) }.Where(s => !string.IsNullOrEmpty(s)));
-            var head = D.Row(10, Ui.VStack(4, D.Row(8, D.Title(e.Name, 22), mine ? LeaderboardTab.You() : null), D.Mono(chip, 12, D.Ink2)
-                .Also(t => t.TextWrapping = TextWrapping.Wrap)).Grow(), D.Icon("✕", "Close", close, 16, D.Ink1));
+            var head = D.Row(10, Ui.VStack(4, D.Row(10, D.H1(e.Name, 26), mine ? LeaderboardTab.You() : null), D.Body(chip)).Grow(),
+                D.Round(Icons.Close, "Close", close).Also(b => b.VerticalAlignment = VerticalAlignment.Top));
             var actions = new WrapPanel();
             foreach (var bt in new[] { take, compare }) if (bt != null) { bt.Margin = new Thickness(0, 0, 8, 0); actions.Children.Add(bt); }
             return (Ui.VStack(12, head, actions), content);
@@ -571,11 +581,12 @@ public sealed class BenchmarkBoard : Grid
         if (HighlightLines.View(d.Highlights, TextAlignment.Left) is { } hl) col.Children.Add(hl);
         var meta = string.Join(" · ", new[] { d.AppVersion is { } av ? $"app {av}" : null, d.OsBuild, d.Date, e.Runs > 1 ? $"best of {e.Runs} runs" : null }
             .Where(s => !string.IsNullOrEmpty(s)));
-        var score = D.Row(10, D.Mono(d.TotalScore.N0(), 40, D.Ink0, Forge.W.Bold), D.Caption("points", 14, D.Ink2).Pad(0, 14, 0, 0));
-        col.Children.Add(Ui.VStack(6, score, rank > 0 ? D.Mono($"#{rank} in the rankings", 14, D.Teal, Forge.W.Bold) : null, D.Caption(meta, 12, D.Ink2)));
-        col.Children.Add(D.Card(Ui.VStack(12, D.Eyebrow("Sections · against the reference"),
-            SectionBars.Plain([("cpu", e.CpuScore), ("mem", e.MemScore), ("gpu", e.Score), ("ux", e.UxScore), ("ai", e.AiScore)]),
-            D.Caption(e.RayTracing ? $"Ray tracing: {e.Test3Fps.F(0)} fps" : "No ray tracing on this device", 12, D.Ink2)), 18));
+        var score = Ui.HStack(8, D.Num(d.TotalScore.N0(), 44), D.Body("points", 16).Align(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(0, 0, 0, 8));
+        col.Children.Add(Ui.VStack(6, score, rank > 0 ? D.Label($"#{rank} in the rankings", 16, D.Teal, Forge.W.Bold) : null, D.Caption(meta)));
+        List<(string, int)> parts = [("cpu", e.CpuScore), ("mem", e.MemScore), ("gpu", e.Score), ("ux", e.UxScore), ("ai", e.AiScore)];
+        col.Children.Add(D.Card(Ui.VStack(4, D.Row(8, D.Title("Each part").Grow(), D.Caption($"Full bar {SectionBars.FullBar(parts).N0()}")),
+            SectionBars.Plain(parts),
+            D.Caption(e.RayTracing ? $"Ray tracing: {e.Test3Fps.F(0)} fps" : "No ray tracing on this device").Pad(0, 6, 0, 0))));
         var tools = new WrapPanel();
         foreach (var bt in new[] { D.Small("Share", () => ShareSheet.Run(showcase)), D.Small("Present", () => PresentWindow.Open(showcase)) })
         { bt.Margin = new Thickness(0, 0, 8, 0); tools.Children.Add(bt); }
@@ -584,30 +595,31 @@ public sealed class BenchmarkBoard : Grid
         if (HardwareCard.Of(d.Hardware) is { } hardware) col.Children.Add(hardware);
         // the heading only over something: a run the server sent without its numbers (or with empty sections) has none
         var withNumbers = (d.Sections ?? []).Where(s => s.Groups?.Any(g => g.Rows?.Count > 0 || g.Points != null) == true).ToList();
-        if (withNumbers.Count > 0) col.Children.Add(D.Eyebrow("Every test's numbers").Pad(0, 6, 0, 0));
+        if (withNumbers.Count > 0) col.Children.Add(D.Title("Every test's numbers").Pad(4, 8, 0, 0));
         foreach (var s in withNumbers)
         {
-            var chevron = Ui.Text("⌄", 16, D.Ink2);
+            var chevron = new ContentControl { Content = Icons.Of(Icons.ChevronDown, D.Ink2, 18, 2), Focusable = false };
             var groups = Ui.VStack(10);
             groups.Visibility = Visibility.Collapsed;
             foreach (var g in s.Groups!)
             {
                 groups.Children.Add(Ui.Line(D.Divider));
-                groups.Children.Add(D.Row(8, D.Eyebrow(g.Title).Grow(), g.Points is { } p ? D.Mono($"{p.N0()} pts", 12, D.Ink1, Forge.W.Bold) : null));
+                groups.Children.Add(D.Row(8, D.Title(RunWords.Nice(g.Title), 15).Grow(), g.Points is { } p ? D.Mono($"{p.N0()} pts", 14, D.Ink1, Forge.W.Bold) : null));
                 foreach (var r in g.Rows ?? [])
-                    groups.Children.Add(D.Row(12, D.Caption(r.Label, 13).Grow(), D.Mono(r.Value, 13, D.Ink0, Forge.W.Bold, TextAlignment.Right)
+                    groups.Children.Add(D.Row(12, D.Caption(r.Label).Grow(), D.Mono(r.Value, 14, D.Ink0, Forge.W.Bold, TextAlignment.Right)
                         .Also(t => { t.TextWrapping = TextWrapping.Wrap; t.MaxWidth = 320; })));
             }
-            var head = D.Row(10, D.Dot(D.Section(s.Key)), D.Title(s.Title, 15).Grow(), D.Mono(s.Score.N0(), 15, D.Ink0, Forge.W.Bold), chevron);
+            var head = D.Row(12, D.Dot(D.Section(s.Key), 10), D.Title(D.SectionName(s.Key)).Grow(), D.Mono(s.Score.N0(), 17, D.Ink0, Forge.W.Bold), chevron);
             var headButton = Ui.Button(head, () =>
             {
                 bool open = groups.Visibility != Visibility.Visible;
                 groups.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-                chevron.Text = open ? "⌃" : "⌄";
-            }, Colors.Transparent, 8, 0, 4);
+                chevron.Content = Icons.Of(open ? Icons.ChevronUp : Icons.ChevronDown, D.Ink2, 18, 2);
+            }, Colors.Transparent, 22, 14, 10);
             headButton.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            System.Windows.Automation.AutomationProperties.SetName(headButton, $"{s.Title}: {s.Score.N0()}. Show its numbers");
-            col.Children.Add(D.Card(Ui.VStack(10, headButton, groups), 14, null, D.Surface, 14));
+            System.Windows.Automation.AutomationProperties.SetName(headButton, $"{D.SectionName(s.Key)}: {s.Score.N0()}. Show its numbers");
+            groups.Margin = new Thickness(14, 0, 14, 12);
+            col.Children.Add(D.Card(Ui.VStack(4, headButton, groups), 6));
         }
         return col;
     }
@@ -741,19 +753,19 @@ public sealed class StressBoard : Grid
                 {
                     bool full = expanded || shown.Count != ranked.Count || compare.Count > 0;
                     var window = RankingWindow.Build(ranked.Count, own >= 0 ? own : null);
-                    if (full) rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e, i == 0), keep);
+                    if (full) rows.Fill(shown.Count, i => Row(shown[i].rank, shown[i].e), keep);
                     else
                         foreach (var item in window)
                         {
                             if (item.GapBefore) list.Children.Add(LeaderboardTab.Gap());
-                            list.Children.Add(Row(ranked[item.Index].rank, ranked[item.Index].e, list.Children.Count == 0));
+                            list.Children.Add(Row(ranked[item.Index].rank, ranked[item.Index].e));
                         }
                     col.Children.Add(listCard);
                     if (shown.Count == ranked.Count && compare.Count == 0 && (window.Count < ranked.Count || expanded))
-                        col.Children.Add(D.Small(expanded ? "Show fewer" : $"Show all {ranked.Count}", () => { expanded = !expanded; Render(); }, D.Teal).Align(HorizontalAlignment.Left));
+                        col.Children.Add(D.Small(expanded ? "Show fewer" : $"Show all {ranked.Count}", () => { expanded = !expanded; Render(); }).Align(HorizontalAlignment.Left));
                 }
             }
-            col.Children.Add(D.Caption("Stays fast is the speed a run kept to its end, against its starting speed.", 13, D.Ink2));
+            col.Children.Add(D.Caption("Stays fast is the speed a run kept to its end, against its starting speed.").Pad(4, 0, 0, 0));
         }
         RenderCompareBar();
     }
@@ -795,44 +807,51 @@ public sealed class StressBoard : Grid
     {
         if (compare.Count == 0) { compareBar.Content = null; return; }
         string mode = Threads(compare[0].TestThreadingType);
-        var text = Ui.VStack(2, Ui.Text($"{compare.Count} of 2 picked · {mode}", 15, D.Bg, Forge.W.Bold, display: true),
-            Ui.Text(compare.Count == 1 ? $"Pick one more {mode} run to compare" : "Open the side-by-side comparison", 13, D.Bg.WithAlpha(0.75)));
-        var open = Ui.Button(D.Row(12, Ui.Text("⇄", 18, D.Bg, Forge.W.Bold), text.Grow()), () => { if (compare.Count >= 2) OpenComparison(); },
-            Colors.Transparent, 12, 0, 0);
+        var text = Ui.VStack(1, Ui.Text($"{compare.Count} of 2 picked · {mode}", 16, D.OnInk, Forge.W.Bold, display: true),
+            Ui.Text(compare.Count == 1 ? $"Pick one more {mode} run to compare" : "Open the side-by-side comparison", 14, D.OnInk.WithAlpha(0.8), ui: true));
+        var open = Ui.Button(D.Row(12, Icons.Of(Icons.Compare, D.OnInk, 22, 2), text.Grow()), () => { if (compare.Count >= 2) OpenComparison(); }, D.Ink0, 20, 8, 4);
         open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        var row = D.Row(8, open.Grow(), Ui.Button("Clear", () => { compare.Clear(); Render(true); }, D.Bg.WithAlpha(0.15), D.Bg, 13, radius: 12, padV: 8));
-        compareBar.Content = Ui.Box(row, D.Teal, 16, 14);
+        open.FocusVisualStyle = Ui.FocusRing(20, D.OnInk);
+        var clear = Ui.Button("Clear", () => { compare.Clear(); Render(true); }, D.Surface, D.Ink0, 15, radius: 22, padV: 10);
+        clear.FocusVisualStyle = Ui.FocusRing(22, D.OnInk);
+        // an ink bar floating over the list
+        compareBar.Content = new SoftBorder
+        {
+            Child = D.Row(8, open.Grow(), clear.Also(b => b.Padding = new Thickness(18, 10, 18, 10))), Background = D.Ink0.Brush(), CornerRadius = new CornerRadius(28),
+            Padding = new Thickness(14, 10, 14, 10), Soft = Soft.Lifted, MaxWidth = 640,
+        };
     }
 
     private void PendingSection()
     {
         var pending = PendingResultStore.Shared.Results;
         if (pending.Count == 0) return;
-        var col = Ui.VStack(14, D.Eyebrow(pending.Count == 1 ? "1 run saved on this PC, not sent yet" : $"{pending.Count} runs saved on this PC, not sent yet", D.Amber));
+        var col = Ui.VStack(14, D.Row(14, D.IconCircle(Icons.Cloud, D.Amber),
+            D.Title(pending.Count == 1 ? "1 run saved on this PC, not sent yet" : $"{pending.Count} runs saved on this PC, not sent yet").Grow()));
         foreach (var p in pending)
         {
             bool selected = compare.Any(r => r.Id == p.Id);
             var top = D.Row(8,
-                Ui.VStack(3, D.Title(p.Name, 15), D.Mono($"{DurationName(p.TestDurationType)} · {Threads(p.TestThreadingType)}", 11, D.Ink2)).Grow(),
-                Ui.VStack(2, D.Mono($"{p.FinalStability:0.0}%", 15, D.Ink0, Forge.W.Bold, TextAlignment.Right),
-                    D.Caption("stability", 12, D.Ink2).Also(t => t.TextAlignment = TextAlignment.Right)));
+                Ui.VStack(3, D.Title(p.Name, 16), D.Caption($"{DurationName(p.TestDurationType)} · {Threads(p.TestThreadingType)}")).Grow(),
+                Ui.VStack(2, D.Mono($"{p.FinalStability:0.0}%", 17, D.Ink0, Forge.W.Bold, TextAlignment.Right),
+                    D.Caption("speed kept", align: TextAlignment.Right)));
             var actions = new WrapPanel();
             void Add(FrameworkElement e) { e.Margin = new Thickness(0, 0, 8, 6); actions.Children.Add(e); }
-            Add(D.Small(selected ? "✓ Picked" : "⇄ Compare", () => ToggleCompare(p), D.Teal, filled: selected));
+            Add(D.Small(selected ? "Picked" : "Compare", () => ToggleCompare(p), selected ? D.Teal : null, filled: selected));
             if (!ValidityFlag.Submittable(p.ValidityFlags ?? 0))
-                Add(D.Caption("Unverified — can't go to the rankings", 13, D.Amber).Align(HorizontalAlignment.Left, VerticalAlignment.Center));
+                Add(D.Caption("Unverified — can't go to the rankings", 14, D.Amber).Align(HorizontalAlignment.Left, VerticalAlignment.Center));
             else if (NetworkMonitor.Shared.IsConnected)
             {
-                if (uploading == p.Id) Add(D.Row(8, new Spinner(D.Teal, 18), D.Caption("Adding…", 13)));
+                if (uploading == p.Id) Add(D.Row(8, new Spinner(D.Mint, 20), D.Body("Adding…")));
                 else Add(D.Small("Add to rankings", () => _ = Submit(p), D.Teal, enabled: uploading == null));
             }
-            else Add(D.Caption("Turn on the internet to add it", 13, D.Amber).Align(HorizontalAlignment.Left, VerticalAlignment.Center));
+            else Add(D.Caption("Turn on the internet to add it", 14, D.Amber).Align(HorizontalAlignment.Left, VerticalAlignment.Center));
             Add(D.Small("Delete", () => PendingResultStore.Shared.Delete(p.Id), D.EmberText));
             var run = Ui.VStack(10, top, actions);
-            if (uploadError != null && uploading == null) run.Children.Add(D.Caption(uploadError, 12, D.EmberText));
+            if (uploadError != null && uploading == null) run.Children.Add(D.Caption(uploadError, 14, D.EmberText));
             col.Children.Add(run);
         }
-        list.Children.Add(D.Card(col, 16, D.Amber.WithAlpha(0.35), D.Amber.WithAlpha(0.06)));
+        this.col.Children.Add(D.Card(col));
     }
 
     private async Task Submit(PendingTestResult p)
@@ -850,22 +869,21 @@ public sealed class StressBoard : Grid
         _ = Load();
     }
 
-    /// <summary>One place on the list: the model, its bar (the speed kept, from 80 % to 100 %) and the percentage; the compare toggle beside it.</summary>
-    private FrameworkElement Row(int rank, HammerDto e, bool first)
+    /// <summary>One place on the list: the model and the share of its speed it kept; the compare toggle beside it.</summary>
+    private FrameworkElement Row(int rank, HammerDto e)
     {
         var run = ToPending(e);
         bool selected = compare.Any(r => Same(r, run));
         bool mine = IsMine(e);
-        var open = LeaderboardTab.ListRow(rank, e.Name, $"{e.StabilityPercentage:0.0}%", RankingWindow.KeptBar(e.StabilityPercentage), mine, first,
+        var open = LeaderboardTab.ListRow(rank, e.Name, $"{e.StabilityPercentage:0.0}%", mine,
             () => OpenDetail(e), $"Number {rank}: {e.Name}, keeps {e.StabilityPercentage:0.0}% of its speed{(mine ? ", your model" : "")}",
             selected ? D.Teal : null);
-        var pick = Ui.Button(Ui.Text(selected ? "✓" : "⇄", 16, selected ? D.OnTeal : D.Teal, Forge.W.Bold), () => ToggleCompare(run),
-            selected ? D.Teal : Colors.Transparent, 14, 0, 0, stroke: selected ? D.Teal : D.Hair2).Size(44, 44);
+        var pick = Ui.Button(Icons.Of(selected ? Icons.Check : Icons.Compare, selected ? D.OnTeal : D.Ink1, 18, selected ? 2.6 : 2)
+                .Align(HorizontalAlignment.Center, VerticalAlignment.Center), () => ToggleCompare(run), selected ? D.Teal : Colors.Transparent, 22, 0, 0).Size(44, 44);
+        pick.ToolTip = selected ? "Remove from the comparison" : "Compare this run";
         System.Windows.Automation.AutomationProperties.SetName(pick, selected ? $"Remove {e.Name} from the comparison" : $"Compare {e.Name}");
         pick.VerticalAlignment = VerticalAlignment.Center;
-        pick.Margin = new Thickness(0, 0, 10, 0);
-        var row = D.Row(0, open.Grow(), pick);
-        return new Border { BorderBrush = D.Divider.Brush(), BorderThickness = new Thickness(0, 0, 0, 0), Child = row };
+        return D.Row(2, open.Grow(), pick);
     }
 
     // ── the run's curve ──
@@ -875,8 +893,8 @@ public sealed class StressBoard : Grid
         var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         LeaderboardTab.Popup(popup, close =>
         {
-            var head = D.Row(8, Ui.VStack(4, D.Title(e.Name, 22), D.Mono($"{e.DeviceManufacturer} · {DeviceInfo.OsLabel(e.Os, e.OsVersion)}", 12, D.Ink2)).Grow(),
-                D.Icon("✕", "Close", close, 16, D.Ink1));
+            var head = D.Row(8, Ui.VStack(4, D.H1(e.Name, 26), D.Body($"{e.DeviceManufacturer} · {DeviceInfo.OsLabel(e.Os, e.OsVersion)}")).Grow(),
+                D.Round(Icons.Close, "Close", close).Also(b => b.VerticalAlignment = VerticalAlignment.Top));
             return (head, content);
         });
         _ = LoadDetail(e, content);
@@ -894,18 +912,18 @@ public sealed class StressBoard : Grid
             int? slowdown = StressSlowdown.FirstSec(stamps.Select(s => (s.ElapsedMs, (double)s.Score)).ToList());
             int minutes = StressCurve.Minutes(e.Type);
             double covered = stamps.Count > 0 ? stamps[^1].ElapsedMs / 1000.0 : 0;
-            FrameworkElement R(string l, string v) => D.Row(8, D.Caption(l, 13).Grow(), D.Mono(v, 13, D.Ink0, Forge.W.Bold));
-            var headline = Ui.VStack(4, D.Title(CompareWords.KeepsLine(e.StabilityPercentage, minutes), 24),
-                D.Caption("stability: average speed ÷ starting speed", 13, D.Ink2));
+            FrameworkElement R(string l, string v) => D.Row(12, D.Body(l).Grow(), D.Mono(v, 15, D.Ink0, Forge.W.Bold));
+            var headline = Ui.VStack(4, D.H1(CompareWords.KeepsLine(e.StabilityPercentage, minutes), 24),
+                D.Caption("Average speed ÷ starting speed"));
             var summary = D.Card(D.Rows(
             [
-                R("Stability", $"{e.StabilityPercentage:0.0}%"),
+                R("Speed kept", $"{e.StabilityPercentage:0.0}%"),
                 R("Length", $"{DurationName(e.Type)} · {Threads(e.TestThreadingType)}"),
                 R("First slowdown", slowdown is { } sl ? StressSlowdown.Clock(sl) : covered >= 70 ? "None" : "—"),
                 R("Lowest point", all.Count > 0 ? $"{all.Min(p => p.Percent):0}% of its start" : "—"),
                 R("Samples recorded", stamps.Count.ToString()),
-            ], 10), 18);
-            var add = D.Secondary("⇄ Add to the comparison", () => { popup.Children.Clear(); ToggleCompare(ToPending(e, stamps)); }, height: 48);
+            ], 10));
+            var add = D.Secondary("Add to the comparison", () => { popup.Children.Clear(); ToggleCompare(ToPending(e, stamps)); });
             var tools = new WrapPanel();
             foreach (var bt in new[]
             {
@@ -915,11 +933,11 @@ public sealed class StressBoard : Grid
                     RunCsv.BoardStress(stamps.Select(x => (x.ElapsedMs, x.Score, x.ThermalState))))),
             }) { bt.Margin = new Thickness(0, 0, 8, 0); tools.Children.Add(bt); }
             var chart = Ui.VStack(12, new SpeedChart(curve, minutes, slowdown),
-                D.Row(16, D.Row(6, D.Dot(D.Teal), D.Caption("Speed, % of its starting speed", 12, D.Ink1)),
-                    slowdown != null ? D.Row(6, D.Mono("┆", 13, D.Amber), D.Caption("First slowdown", 12, D.Ink1)) : null));
+                D.Row(16, D.Row(6, D.Dot(D.Mint, 9), D.Caption("Speed, % of its starting speed")),
+                    slowdown != null ? D.Row(6, D.Dot(D.Amber, 9), D.Caption("First slowdown")) : null));
             if (stamps.Count > 0 && covered < minutes * 60 * 0.9)
-                chart.Children.Add(D.Caption($"The curve covers only the first {StressSlowdown.Clock((int)covered)} of {minutes} min: that's all its app sent.", 12, D.Amber));
-            content.Content = Ui.VStack(18, headline, summary, tools, D.Eyebrow("Speed over the run"), D.Card(chart, 18), add);
+                chart.Children.Add(D.Caption($"The curve covers only the first {StressSlowdown.Clock((int)covered)} of {minutes} min: that's all its app sent.", 14, D.Amber));
+            content.Content = Ui.VStack(16, headline, D.Card(Ui.VStack(12, D.Title("Speed over the run"), chart)), summary, tools, add);
         }
         catch (Exception ex)
         {

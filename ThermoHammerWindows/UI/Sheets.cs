@@ -25,7 +25,7 @@ public static class Sheets
     public static Action Show(FrameworkElement content, bool dismissOnScrim = false, Action? closed = null)
     {
         if (host == null) return () => { };
-        var scrim = new Grid { Background = Color.FromArgb(200, 0, 0, 0).Brush() };
+        var scrim = new Grid { Background = D.Scrim.Brush() };
         content.HorizontalAlignment = HorizontalAlignment.Center;
         content.VerticalAlignment = VerticalAlignment.Center;
         scrim.Children.Add(Ui.Scroll(content).Align(HorizontalAlignment.Stretch, VerticalAlignment.Center));

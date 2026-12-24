@@ -57,7 +57,11 @@
 
   <!-- the phone apps' fonts and the app icon -->
   <ItemGroup>
-    <Resource Include="..\CpuThrottlingTest\Fonts\*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <!-- Geist: every screen. JetBrains Mono (shared with the phones): the numbers on the dark pictures — the share card and Present -->
+    <Resource Include="Assets\Fonts\geist_*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <Resource Include="..\CpuThrottlingTest\Fonts\jetbrainsmono_*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <!-- Geist's licence (SIL OFL 1.1) goes with the app -->
+    <Content Include="Assets\Fonts\Geist-OFL.txt" Link="licenses\Geist-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\AppIcon256.png" />
   </ItemGroup>
 

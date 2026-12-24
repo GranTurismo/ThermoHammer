@@ -7,7 +7,7 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PC CHECK (BuyCheck.dc.html) — the health certificate for selling or buying a
+// PC CHECK — the health certificate for selling or buying a
 // used PC: what it's sold as, a verdict against the verified runs of its model
 // (the result's rules: typical, below typical, or not enough runs yet), the
 // checks the run measured, and the proof — the run's page on the website as a QR
@@ -66,39 +66,39 @@ public sealed class CertificateView : Grid
         string model = PcHealth.Name(stats);
         var v = RunWords.VerdictFor(record, stats, statsCountRun);
         var col = Ui.VStack(18, D.Header(close, $"{ShareLinks.Device} check"));
-        col.Children.Add(Ui.VStack(6, D.Eyebrow("Sold as"), D.H1(model, 28),
-            D.Mono(string.Join(" · ", new[] { DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, record.OsVersion ?? DeviceInfo.OsVersion),
-                DeviceInfo.TotalRamGb > 0 ? $"{DeviceInfo.TotalRamGb} GB RAM" : null }.Where(s => !string.IsNullOrWhiteSpace(s))), 13, D.Ink1),
-            D.Caption($"Checked {record.Timestamp.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}", 13, D.Ink2)));
+        col.Children.Add(Ui.VStack(4, D.Eyebrow("Sold as", D.Ink1), D.H1(model, 30),
+            D.Body(string.Join(" · ", new[] { DeviceInfo.ShortCpu(DeviceInfo.CpuName), DeviceInfo.OsLabel(DeviceInfo.OsPlatform, record.OsVersion ?? DeviceInfo.OsVersion),
+                DeviceInfo.TotalRamGb > 0 ? $"{DeviceInfo.TotalRamGb} GB RAM" : null }.Where(s => !string.IsNullOrWhiteSpace(s)))),
+            D.Body($"Checked {record.Timestamp.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}")).Pad(4, 0, 4, 0));
         // the verdict, by the result's rules
         string line = ResultVerdict.CheckLine(v.State, model) ?? $"Connect to the internet to compare with other {model}s";
-        var accent = v.State == VerdictState.Below ? D.Amber : v.State is VerdictState.Fastest or VerdictState.Normal ? D.Teal : D.Hair2;
-        var verdict = Ui.VStack(6, D.Title(line, 19, v.State == VerdictState.Below ? D.Amber : D.Ink0));
+        bool below = v.State == VerdictState.Below;
+        var tint = below ? D.Amber : v.State is VerdictState.Fastest or VerdictState.Normal ? D.Teal : D.Ink1;
+        var words = Ui.VStack(1, D.Title(line, 17, below ? D.Amber : D.Ink0));
         if (v.State != VerdictState.None)
-            verdict.Children.Add(D.Caption(v.Others == 0 ? $"{v.Pill}." :
-                $"Compared with {v.Others.N0()} verified run{(v.Others == 1 ? "" : "s")} of this model.", 13));
-        if (RunWords.Range(record.Score, v, stats) is { } range) verdict.Children.Add(range.Pad(0, 8, 0, 0));
-        col.Children.Add(D.Card(verdict, 20, accent));
-        col.Children.Add(Checks(model));
+            words.Children.Add(D.Body(v.Others == 0 ? $"{v.Pill}." : $"Compared with {v.Others.N0()} verified run{(v.Others == 1 ? "" : "s")} of this model."));
+        var verdict = Ui.VStack(16, D.Row(14, D.IconCircle(below ? Icons.Alert : Icons.Shield, tint, 48), words.Grow()));
+        if (RunWords.Range(record.Score, v, stats) is { } range) verdict.Children.Add(range);
+        col.Children.Add(D.Card(verdict));
+        col.Children.Add(Checks(model, below));
         col.Children.Add(Proof());
-        col.Children.Add(D.Caption("A below-typical result can also mean wear or heat, so this report says \"below typical\", never \"fake\".", 12, D.Ink2));
-        var actions = Ui.HStack(12, D.Secondary("Done", close).Grow());
+        col.Children.Add(D.Caption("A below-typical result can also mean wear or heat, so this report says \"below typical\", never \"fake\".", align: TextAlignment.Center));
         if (record.ServerId is { } id)
         {
             string url = ShareLinks.Cert(id);
-            actions.Children.Add(D.Primary("Share report", () => ShareSheet.Link(ShareLinks.CertText(model, url), url)).Grow());
+            col.Children.Add(Ui.VStack(6, D.Primary("Share report", () => ShareSheet.Link(ShareLinks.CertText(model, url), url)), D.Quiet("Done", close)));
         }
-        col.Children.Add(actions);
+        else col.Children.Add(D.Secondary("Done", close, height: 60));
         body.Content = D.Column(col, 640, padTop: 20);
     }
 
     /// <summary>What the run measured: the total and each section against the model's median, and storage when the run was just measured.</summary>
-    private FrameworkElement Checks(string model)
+    private FrameworkElement Checks(string model, bool below)
     {
         var rows = new List<UIElement>();
         var s = record.Sections();
         int? median = stats?.Total?.Median is int m && m > 0 ? m : null;
-        rows.Add(Row("Overall score", $"{record.Score.N0()} points", median is { } md ? $"{Math.Round(record.Score * 100.0 / md):0}% of a typical {model}" : null, true));
+        rows.Add(Row("Overall score", $"{record.Score.N0()} points", median is { } md ? $"{Math.Round(record.Score * 100.0 / md):0}% of a typical {model}" : null, !below));
         foreach (var key in SectionScores.Keys)
         {
             if (s[key] <= 0) continue;
@@ -112,17 +112,15 @@ public sealed class CertificateView : Grid
             int d = (int)Math.Round((st / (double)sm - 1) * 100);
             rows.Add(Row("Storage speed", $"{ResultVerdict.DiffText(d)} vs typical", d < -15 ? "drives slow down as they fill" : null, d >= -15));
         }
-        var col = Ui.VStack(14, D.Eyebrow("What was checked"), D.Rows(rows));
-        return D.Card(col);
+        return D.Card(Ui.VStack(14, D.Title("What was checked"), D.Rows(rows, 11)));
     }
 
     private static FrameworkElement Row(string name, string value, string? note, bool ok, Color? dot = null)
     {
-        var mark = Ui.Box(Ui.Text(ok ? "✓" : "!", 13, ok ? D.Teal : D.Amber, Forge.W.Bold).Align(HorizontalAlignment.Center, VerticalAlignment.Center),
-            (ok ? D.Teal : D.Amber).WithAlpha(0.14), 999).Size(26, 26);
-        var words = Ui.VStack(2, D.Row(8, dot is { } c ? D.Dot(c) : null, D.Title(name)));
-        if (note != null) words.Children.Add(D.Caption(note, 12, ok ? D.Ink2 : D.Amber));
-        return D.Row(12, mark, words.Grow(), D.Mono(value, 14, ok ? D.Ink0 : D.Amber, Forge.W.Bold, TextAlignment.Right));
+        var left = Ui.VStack(1, D.Row(9, dot is { } c ? D.Dot(c, 9) : null, D.Title(name, 16)));
+        if (note != null) left.Children.Add(D.Caption(note, 14, ok ? D.Ink1 : D.Amber));
+        return D.Row(12, Icons.Of(ok ? Icons.Check : Icons.Alert, ok ? D.Teal : D.Amber, 20, 2.4), left.Grow(),
+            D.Mono(value, 15, ok ? D.Ink0 : D.Amber, Forge.W.Bold, TextAlignment.Right));
     }
 
     /// <summary>The proof: the run's page on the website as a QR code and a link — or, not on the board yet, the submit.</summary>
@@ -131,8 +129,8 @@ public sealed class CertificateView : Grid
         if (record.ServerId is { } id)
         {
             string url = ShareLinks.Cert(id);
-            var words = Ui.VStack(6, D.Title($"Verified run #{id}"), D.Mono(ShareLinks.Display(url), 13, D.Teal, Forge.W.Bold),
-                D.Caption("The buyer scans it to see the server's copy. The report can't be edited.", 13));
+            var words = Ui.VStack(6, D.Title($"Verified run #{id}"), D.Label(ShareLinks.Display(url), 15, D.Teal, Forge.W.Bold),
+                D.Body("The buyer scans it to see the server's copy. The report can't be edited."));
             var row = Ui.HStack(20);
             if (QrCode(url) is { } qr) row.Children.Add(qr);
             row.Children.Add(words.Grow());
@@ -140,18 +138,18 @@ public sealed class CertificateView : Grid
             words.VerticalAlignment = VerticalAlignment.Center;
             var col = Ui.VStack(10, row);
             if (row.Children.Count == 1)
-                col.Children.Add(D.Caption("The QR code couldn't be drawn here — the link opens the same page.", 12, D.Amber));
+                col.Children.Add(D.Caption("The QR code couldn't be drawn here — the link opens the same page.", 14, D.Amber));
             return D.Card(col);
         }
         var c = Ui.VStack(12, D.Title("Proof needs the run on the rankings"),
-            D.Caption($"The report is a page on {ShareLinks.Display(ShareLinks.Home)} built from the run the server verified, so the run has to be in the rankings first.", 13));
+            D.Body($"The report is a page on {ShareLinks.Display(ShareLinks.Home)} built from the run the server verified, so the run has to be in the rankings first."));
         if (record.Submitted)
-            c.Children.Add(D.Caption("This run went to the rankings before the app kept its page, so it has no report. Your next verified run will.", 13, D.Ink2));
+            c.Children.Add(D.Caption("This run went to the rankings before the app kept its page, so it has no report. Your next verified run will."));
         else if (!NetworkMonitor.Shared.IsConnected)
-            c.Children.Add(D.Caption("Turn on Wi-Fi or Ethernet to add this run to the rankings.", 13, D.Amber));
+            c.Children.Add(D.Caption("Turn on Wi-Fi or Ethernet to add this run to the rankings.", 14, D.Amber));
         else
         {
-            if (error != null) c.Children.Add(D.Caption(error, 13, D.EmberText));
+            if (error != null) c.Children.Add(D.Caption(error, 14, D.EmberText));
             c.Children.Add(D.Small(submitting ? "Adding…" : "Add to rankings", () => _ = Submit(), D.Teal, enabled: !submitting).Align(HorizontalAlignment.Left));
         }
         return D.Card(c);

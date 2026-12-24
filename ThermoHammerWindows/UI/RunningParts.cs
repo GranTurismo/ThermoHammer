@@ -7,7 +7,7 @@ using ThermoHammer.Engine;
 namespace ThermoHammer.UI;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE WAIT, DRAWN (Running.dc.html) — a progress ring with the percent and the
+// THE WAIT, DRAWN, on the dark stage — a progress ring with the percent and the
 // time left, the five steps (Done · Testing now · Next · Waiting), the PC's
 // temperature and battery, and one calm tip. The same panel is the screen between
 // tests (big, in the middle) and the column beside a test's own picture (smaller,
@@ -55,10 +55,10 @@ public sealed class ProgressRing : FrameworkElement
     {
         double r = (size - thickness) / 2;
         var c = new Point(size / 2, size / 2);
-        var track = Color.FromArgb(24, 255, 255, 255).Pen(thickness);
+        var track = Stage.Track.Pen(thickness);
         dc.DrawEllipse(null, track, c, r, r);
         double f = Math.Clamp(percent / 100.0, 0, 1);
-        var pen = D.Teal.Pen(thickness, cap: PenLineCap.Round);
+        var pen = Stage.Teal.Pen(thickness, cap: PenLineCap.Round);
         if (f >= 0.999) dc.DrawEllipse(null, pen, c, r, r);
         else if (f > 0)
         {
@@ -72,8 +72,8 @@ public sealed class ProgressRing : FrameworkElement
             geometry.Freeze();
             dc.DrawGeometry(null, pen, geometry);
         }
-        dc.DrawText($"{percent}%", size * 0.3, D.Ink0, new Point(c.X, c.Y - size * 0.02), 0.5, 0.5, Forge.W.Bold);
-        if (sub.Length > 0) dc.DrawText(sub, Math.Max(12, size * 0.065), D.Ink1, new Point(c.X, c.Y + size * 0.2), 0.5, 0.5);
+        dc.DrawText($"{percent}%", size * 0.3, Stage.Ink0, new Point(c.X, c.Y - size * 0.02), 0.5, 0.5, Forge.W.Bold, tracking: -size * 0.009);
+        if (sub.Length > 0) dc.DrawText(sub, Math.Max(13, size * 0.067), Stage.Ink1, new Point(c.X, c.Y + size * 0.2), 0.5, 0.5);
     }
 }
 
@@ -96,7 +96,7 @@ public sealed class StepMark : FrameworkElement
         switch (state)
         {
             case StepState.Done:
-                dc.DrawEllipse(D.Teal.Brush(), null, c, 13, 13);
+                dc.DrawEllipse(Stage.Teal.Brush(), null, c, 13, 13);
                 var tick = new StreamGeometry();
                 using (var g = tick.Open())
                 {
@@ -105,16 +105,16 @@ public sealed class StepMark : FrameworkElement
                     g.LineTo(new Point(18.5, 9), true, true);
                 }
                 tick.Freeze();
-                var pen = new Pen(D.OnTeal.Brush(), 2.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+                var pen = new Pen(Stage.OnTeal.Brush(), 2.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
                 pen.Freeze();
                 dc.DrawGeometry(null, pen, tick);
                 break;
             case StepState.Now:
-                dc.DrawEllipse(D.Teal.WithAlpha(0.14).Brush(), D.Teal.WithAlpha(0.7).Pen(2), c, 12, 12);
-                dc.DrawEllipse(D.Teal.Brush(), null, c, 5, 5);
+                dc.DrawEllipse(Stage.Teal.WithAlpha(0.14).Brush(), Stage.Teal.WithAlpha(0.7).Pen(2), c, 12, 12);
+                dc.DrawEllipse(Stage.Teal.Brush(), null, c, 5, 5);
                 break;
             default:
-                dc.DrawEllipse(null, D.StepOff.Pen(2), c, 12, 12);
+                dc.DrawEllipse(null, Stage.StepOff.Pen(2), c, 12, 12);
                 break;
         }
     }
@@ -128,11 +128,11 @@ public sealed class RunPanel : Border
 {
     private readonly ProgressRing ring;
     private readonly ContentControl steps = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-    private readonly TextBlock tempValue = Ui.Text("", 26, D.Ink0, Forge.W.Bold, display: true);
-    private readonly TextBlock tempWord = Ui.Text("", 14, D.Teal, Forge.W.Bold, ui: true);
-    private readonly TextBlock batteryValue = Ui.Text("", 26, D.Ink0, Forge.W.Bold, display: true);
-    private readonly TextBlock batteryWord = Ui.Text("", 14, D.Ink1, Forge.W.Medium, ui: true);
-    private readonly TextBlock tip = Ui.Text("", 15, D.Ink1, ui: true, wrap: true, align: TextAlignment.Center);
+    private readonly TextBlock tempValue = Ui.Text("", 26, Stage.Ink0, Forge.W.Bold, display: true);
+    private readonly TextBlock tempWord = Ui.Text("", 14, Stage.Teal, Forge.W.Bold, ui: true);
+    private readonly TextBlock batteryValue = Ui.Text("", 26, Stage.Ink0, Forge.W.Bold, display: true);
+    private readonly TextBlock batteryWord = Ui.Text("", 14, Stage.Ink1, Forge.W.Medium, ui: true);
+    private readonly TextBlock tip = Ui.Text("", 15, Stage.Ink1, ui: true, wrap: true, align: TextAlignment.Center);
     private readonly Border tempTile, batteryTile;
     private readonly System.Windows.Controls.Primitives.UniformGrid tiles = new() { Rows = 1 };
     private string key = "";
@@ -154,8 +154,8 @@ public sealed class RunPanel : Border
         var line = new WrapPanel { Orientation = Orientation.Horizontal };
         line.Children.Add(value);
         line.Children.Add(word);
-        var tile = D.Card(Ui.VStack(2, Ui.Text(label, 13, D.Ink2, Forge.W.Medium, ui: true, wrap: true), line), 12, radius: 18);
-        tile.Padding = new Thickness(16, 12, 16, 12);
+        var tile = D.Card(Ui.VStack(2, Ui.Text(label, 14, Stage.Ink1, Forge.W.Medium, ui: true, wrap: true), line), 12, Stage.Hair, Stage.Surface, 22);
+        tile.Padding = new Thickness(16, 14, 16, 14);
         return tile;
     }
 
@@ -166,14 +166,14 @@ public sealed class RunPanel : Border
         foreach (var r in rows)
         {
             bool now = r.State == StepState.Now, done = r.State == StepState.Done;
-            var name = Ui.Text(r.Name, 17, now || done ? D.Ink0 : D.Ink1, now ? Forge.W.Bold : Forge.W.Medium, ui: true, wrap: true);
-            var word = Ui.Text(r.Word, 14, now ? D.Teal : D.Ink2, now ? Forge.W.Bold : Forge.W.Regular, ui: true);
+            var name = Ui.Text(r.Name, 17, now || done ? Stage.Ink0 : Stage.Ink1, now ? Forge.W.Bold : Forge.W.Medium, ui: true, wrap: true);
+            var word = Ui.Text(r.Word, 15, now ? Stage.Teal : Stage.Ink2, now ? Forge.W.Bold : Forge.W.Regular, ui: true);
             var row = D.Row(14, new StepMark(r.State), name.Grow(), word);
             var line = new Border { Child = row, MinHeight = 44, Padding = new Thickness(0, 7, 0, 7) };
             AutomationProperties.SetName(line, $"{r.Name}: {r.Word}");
             col.Children.Add(line);
         }
-        return D.Card(col, 16).Also(b => b.Padding = new Thickness(18, 8, 18, 8));
+        return D.Card(col, 16, Stage.Hair, Stage.Surface).Also(b => b.Padding = new Thickness(20, 8, 20, 8));
     }
 
     public void Update(RunSnapshot s)

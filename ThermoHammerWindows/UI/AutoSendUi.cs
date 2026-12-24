@@ -47,32 +47,31 @@ public static class AutoSendUi
     public static FrameworkElement SettingRow()
     {
         bool on0 = AutoSend.IsOn(State);
-        var help = D.Caption(on0 ? AutoSend.SettingHelp() : AutoSend.SettingHelpOff(), 13, D.Ink1);
-        var words = Ui.VStack(4, D.Label(AutoSend.SettingLabel, 16, D.Ink0, Forge.W.Bold), help);
+        var help = D.Body(on0 ? AutoSend.SettingHelp() : AutoSend.SettingHelpOff());
+        var words = Ui.VStack(4, D.Title(AutoSend.SettingLabel), help);
         var toggle = Switch(AutoSend.SettingLabel, on0, on =>
         {
             Set(on ? AutoSendState.On : AutoSendState.Off);
             AppTelemetry.LogAutoSendSetting(on);
             help.Text = on ? AutoSend.SettingHelp() : AutoSend.SettingHelpOff();
         });
-        return D.Card(D.Row(14, words.Grow(), toggle), 16);
+        return D.Card(D.Row(16, words.Grow(), toggle));
     }
 
-    /// <summary>A switch: teal with the knob on the right when on. Named for screen readers with its state.</summary>
+    /// <summary>A switch: green with the white knob on the right when on, grey with it on the left when off. Named for screen readers with its state.</summary>
     private static Button Switch(string name, bool on, Action<bool> changed)
     {
         var knob = new Ellipse { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
-        var track = new Border { Width = 52, Height = 32, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), Child = knob };
+        var track = new Border { Width = 52, Height = 32, CornerRadius = new CornerRadius(16), Child = knob };
         Button? button = null;
         void Paint()
         {
             knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            knob.Fill = (on ? D.OnTeal : D.Ink1).Brush();
-            track.Background = (on ? D.Teal : D.Raised).Brush();
-            track.BorderBrush = (on ? D.Teal : D.Hair2).Brush();
+            knob.Fill = D.Surface.Brush();
+            track.Background = (on ? D.Mint : D.SwitchOff).Brush();
             AutomationProperties.SetName(button!, $"{name}, {(on ? "on" : "off")}");
         }
-        button = Ui.Button(track, () => { on = !on; Paint(); changed(on); }, Colors.Transparent, 14, 4, 8);
+        button = Ui.Button(track, () => { on = !on; Paint(); changed(on); }, Colors.Transparent, 20, 4, 6);
         button.MinHeight = 44;
         button.VerticalAlignment = VerticalAlignment.Center;
         Paint();

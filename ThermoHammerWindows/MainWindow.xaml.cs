@@ -43,10 +43,10 @@ public partial class MainWindow : Window
 
     // chrome
     private readonly ContentControl railNav = new(), content = new();
-    private readonly TextBlock onlineText = Ui.Text("", 12, D.Ink2, Forge.W.Medium);
-    private readonly System.Windows.Shapes.Ellipse onlineDot = D.Dot(D.Teal, 7);
-    private readonly TextBlock heatText = Ui.Text("", 12, D.Ink2, Forge.W.Medium);
-    private readonly System.Windows.Shapes.Ellipse heatDot = D.Dot(D.Teal, 7);
+    private readonly TextBlock onlineText = D.Caption("", 14);
+    private readonly System.Windows.Shapes.Ellipse onlineDot = D.Dot(D.Mint);
+    private readonly TextBlock heatText = D.Caption("", 14);
+    private readonly System.Windows.Shapes.Ellipse heatDot = D.Dot(D.Mint);
     private readonly Grid stressLayer = new(), overlays = new(), stageLayer = new(), sheetLayer = new(), welcomeLayer = new(), quitLayer = new();
     private bool quitConfirmed;
     private HomeView? home;
@@ -99,7 +99,7 @@ public partial class MainWindow : Window
         Application.Current.SessionEnding += (_, _) => sessionEnding = true;
         Activated += (_, _) => { bench.WindowActive(true); engine.WindowActive(true); if (tab == 0) RefreshChallenges(); };
         Deactivated += (_, _) => { bench.WindowActive(false); engine.WindowActive(false); };
-        SourceInitialized += (_, _) => { DarkTitleBar(); Forge.PixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip; };
+        SourceInitialized += (_, _) => { LightTitleBar(); Forge.PixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip; };
         DpiChanged += (_, e) => { Forge.PixelsPerDip = e.NewDpi.PixelsPerDip; InvalidateVisualTree(Root); };
 
         // telemetry: the live instruments and the cards follow the machine twice a second
@@ -125,7 +125,7 @@ public partial class MainWindow : Window
             if (App.AutoStress) { runBenchmark = false; engine.StartTest(TestDuration.Minutes5, StressThreadingType.Multi); }
             if (App.Arg("--tab") == "leaderboard") ShowTab(1);
             if (App.Arg("--tab") == "mypc") ShowTab(2);
-            if (App.Arg("--screenshot") is { } shot) _ = Screenshot(shot);
+            if (App.Arg("--screenshot") is { } shot) _ = App.Arg("--pictures") is { } which ? Pictures(shot, which) : Screenshot(shot);
         };
     }
 
@@ -171,7 +171,7 @@ public partial class MainWindow : Window
             ResizeMode = ResizeMode.CanResize;
             Left = windowedBounds.Left; Top = windowedBounds.Top; Width = windowedBounds.Width; Height = windowedBounds.Height;
             if (wasMaximized) WindowState = WindowState.Maximized;
-            DarkTitleBar();
+            LightTitleBar();
         }
     }
 
@@ -200,14 +200,16 @@ public partial class MainWindow : Window
         if (bench.IsRunning) bench.Stop();
     }
 
-    /// <summary>The title bar in the app's dark (Windows 10 2004+; Windows 11 also takes the caption colour).</summary>
-    private void DarkTitleBar()
+    /// <summary>The title bar in the app's light: a light frame even when Windows is set to dark (its buttons are dark then), and on Windows 11 the ground's own colour with ink words.</summary>
+    private void LightTitleBar()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        int on = 1;
-        DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));
-        int caption = 0x00201812;   // COLORREF 0x00BBGGRR — Forge.Surface #121820
+        int dark = 0;
+        DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+        int caption = ColorRef(D.Bg), text = ColorRef(D.Ink0);
         DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));
+        static int ColorRef(Color c) => c.R | c.G << 8 | c.B << 16;   // 0x00BBGGRR
     }
 
     [DllImport("dwmapi.dll")]
@@ -224,7 +226,7 @@ public partial class MainWindow : Window
     private UIElement Body()
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(252) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.Children.Add(Rail());
         Grid.SetColumn(content, 1);
@@ -237,40 +239,41 @@ public partial class MainWindow : Window
     {
         var icon = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon256.png")), Width = 32, Height = 32 };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-        var brand = D.Row(10, icon, Ui.Text("ThermoHammer", 18, D.Ink0, Forge.W.Bold, display: true));
-        var help = HomeView.MoreRow("?", D.Ink1, "Help & about", "How it measures", ShowWelcome);
+        var brand = D.Row(10, icon, Ui.Text("ThermoHammer", 18, D.Ink0, Forge.W.Bold, display: true).Grow()).Pad(6, 0, 0, 0);
+        var help = RailItem(Icons.Help, "Help & about", false, ShowWelcome);
         var col = new Grid();
         col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         col.RowDefinitions.Add(new RowDefinition());
         col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        col.Children.Add(Ui.VStack(24, brand, railNav));
-        var bottom = Ui.VStack(10, D.Row(8, onlineDot, onlineText).Pad(12, 0, 0, 0), D.Row(8, heatDot, heatText).Pad(12, 0, 0, 0), help);
+        col.Children.Add(Ui.VStack(22, brand, railNav));
+        // a dot stays beside the first line when its words wrap
+        foreach (var dot in new[] { onlineDot, heatDot }) { dot.VerticalAlignment = VerticalAlignment.Top; dot.Margin = new Thickness(0, 6, 0, 0); }
+        var bottom = Ui.VStack(8, D.Row(9, onlineDot, onlineText.Grow()).Pad(14, 0, 4, 0), D.Row(9, heatDot, heatText.Grow()).Pad(14, 0, 4, 2), help);
         Grid.SetRow(bottom, 2);
         col.Children.Add(bottom);
         BuildRail();
-        return new Border
-        {
-            Background = D.Surface.Brush(), BorderBrush = D.Hair.Brush(), BorderThickness = new Thickness(0, 0, 1, 0),
-            Padding = new Thickness(16, 22, 16, 16), Child = col,
-        };
+        // a white card floating beside the content, as the phones' tab bar floats over theirs
+        return D.Card(col, 12).Also(b => { b.Margin = new Thickness(16, 16, 0, 16); b.Padding = new Thickness(12, 18, 12, 12); });
+    }
+
+    private static Button RailItem(string icon, string label, bool on, Action pick)
+    {
+        var row = D.Row(12, Icons.Of(icon, on ? D.Ink0 : D.Ink1, 22, 1.8), Ui.Text(label, 16, on ? D.Ink0 : D.Ink1, on ? Forge.W.Bold : Forge.W.Medium, ui: true, wrap: true).Grow());
+        var b = Ui.Button(row, pick, on ? D.Interact : Colors.Transparent, 22, 14, 10);
+        b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        b.MinHeight = 50;
+        AutomationProperties.SetName(b, label + (on ? ", current" : ""));
+        return b;
     }
 
     private void BuildRail()
     {
         var nav = Ui.VStack(4);
-        // the design's tab bar as a rail: the gauge, the bars and a monitor, mint when current and the quiet ink otherwise
-        (string icon, string label)[] items = [(Icons.Gauge, "Test"), (Icons.Bars, "Rankings"), (Icons.Monitor, $"My {ShareLinks.Device}")];
+        (string icon, string label)[] items = [(Icons.Gauge, "Test"), (Icons.Rankings, "Rankings"), (Icons.Monitor, $"My {ShareLinks.Device}")];
         for (int i = 0; i < items.Length; i++)
         {
             int index = i;
-            bool on = tab == i;
-            var color = on ? D.Teal : D.Ink2;
-            var row = D.Row(12, Icons.Of(items[i].icon, color, 22, 1.8), Ui.Text(items[i].label, 16, on ? D.Teal : D.Ink1, Forge.W.Bold, ui: true, wrap: true));
-            var b = Ui.Button(row, () => ShowTab(index), on ? D.Teal.WithAlpha(0.12) : Colors.Transparent, 14, 12, 10);
-            b.HorizontalContentAlignment = HorizontalAlignment.Left;
-            b.MinHeight = 48;
-            AutomationProperties.SetName(b, items[i].label + (on ? ", current" : ""));
-            nav.Children.Add(b);
+            nav.Children.Add(RailItem(items[i].icon, items[i].label, tab == i, () => ShowTab(index)));
         }
         railNav.Content = nav;
     }
@@ -338,10 +341,10 @@ public partial class MainWindow : Window
         var level = engine.IsRunning ? s.Thermal : tel.Thermal;
         if (!engine.IsRunning) s.Thermal = tel.Thermal;
         bool online = NetworkMonitor.Shared.IsConnected;
-        onlineText.Text = online ? "Online" : "Offline — results wait on this PC";
-        onlineDot.Fill = (online ? D.Teal : D.Amber).Brush();
-        heatText.Text = tel.ZoneTempC is { } z ? $"{D.ThermalWord(level)} · {z:0} °C" : $"Thermal state: {D.ThermalWord(level).ToLowerInvariant()}";
-        heatDot.Fill = D.ThermalColor(level).Brush();
+        onlineText.Text = online ? "Online" : "Offline. Results wait on this PC.";
+        onlineDot.Fill = (online ? D.Mint : D.Amber).Brush();
+        heatText.Text = tel.ZoneTempC is { } z ? $"{D.ThermalWord(level)} · {z:0} °C" : $"Heat level: {D.ThermalWord(level).ToLowerInvariant()}";
+        heatDot.Fill = (level == ThermalLevel.Nominal ? D.Mint : D.ThermalColor(level)).Brush();
         // the stress test's live view covers the window while it runs
         bool live = engine.IsRunning;
         if (live != (stressLayer.Children.Count > 0))
@@ -373,7 +376,7 @@ public partial class MainWindow : Window
         if (measured == chipsMeasured && cooling == chipsCooldown && s.Attribution == chipsAttribution && !cooling) return;
         chipsMeasured = measured; chipsCooldown = cooling; chipsAttribution = s.Attribution;
         liveChips.Children.Clear();
-        if (measured) liveChips.Children.Add(D.Chip(AttributionWords(s.Attribution), Forge.AttributionColor(s.Attribution)));
+        if (measured) liveChips.Children.Add(D.Chip(AttributionWords(s.Attribution), D.Readable(Forge.AttributionColor(s.Attribution))));
         if (cooling) liveChips.Children.Add(D.Chip($"Cooling down from {D.ThermalWord(s.Thermal).ToLowerInvariant()} · {(int)s.CooldownElapsed} s", D.Ice));
     }
 
@@ -677,7 +680,7 @@ public partial class MainWindow : Window
         Overlays.FadeIn(w);
     }
 
-    // ── checks: `--screenshot file.png [--after s]` saves the window and quits ──
+    // ── checks: `--screenshot file.png [--after s]` saves the window and quits (with `--pictures`: UI/PictureMode.cs) ──
 
     /// <summary>`--after 45,160` takes one capture per time (seconds from start), as file-1.png, file-2.png….</summary>
     private async Task Screenshot(string path)
