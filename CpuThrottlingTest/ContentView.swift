@@ -669,7 +669,7 @@ struct AppTabBar: View {
         .padding(6)
         .softCard(radius: 35, lift: true)
         .frame(maxWidth: 460)
-        .padding(.horizontal, DS.pad).padding(.top, 14).padding(.bottom, 6)
+        .padding(.horizontal, DS.pad).padding(.top, 14).padding(.bottom, LeaderboardService.isMac ? 16 : 6)   // a Mac window has no safe area below
         .frame(maxWidth: .infinity)
         .background(
             LinearGradient(stops: [.init(color: Forge.bg.opacity(0), location: 0), .init(color: Forge.bg.opacity(0.85), location: 0.45),

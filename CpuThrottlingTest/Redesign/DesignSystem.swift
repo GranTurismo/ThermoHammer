@@ -534,7 +534,7 @@ struct KitScreen<Content: View, Trailing: View, Bottom: View>: View {
             if showsBottom {
                 Rectangle().fill(contentEnd > viewHeight + 24 ? DS.hair : .clear).frame(height: 1)
                 VStack(spacing: 10) { bottom() }
-                    .padding(.horizontal, DS.pad).padding(.top, 10).padding(.bottom, 12)
+                    .padding(.horizontal, DS.pad).padding(.top, 10).padding(.bottom, LeaderboardService.isMac ? 22 : 12)
                     .frame(maxWidth: width)
             }
         }
@@ -592,7 +592,7 @@ struct MessageScreen<Extra: View, Actions: View>: View {
                 }
             }
             VStack(spacing: 10) { actions() }
-                .padding(.horizontal, DS.pad).padding(.top, 10).padding(.bottom, 12)
+                .padding(.horizontal, DS.pad).padding(.top, 10).padding(.bottom, LeaderboardService.isMac ? 22 : 12)
                 .frame(maxWidth: 480)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
